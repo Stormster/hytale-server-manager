@@ -8,8 +8,12 @@ import {
   useRef,
   useState,
 } from "react";
+import { toast } from "sonner";
+import { api } from "@/api/client";
 import { useServerStatus } from "@/api/hooks/useServer";
+import { useSettings } from "@/api/hooks/useSettings";
 import type { ServerStatus } from "@/api/types";
+import { DesktopNotifications } from "@/components/DesktopNotifications";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -28,7 +32,23 @@ import {
   performLifecycleAction,
   type StopOutcome,
   type StopProgress,
+  stopAllServersAndWait,
 } from "@/lib/appLifecycle";
+import {
+  decideCloseAction,
+  shouldShowTrayHint,
+  TRAY_HINT_BODY,
+  TRAY_HINT_TITLE,
+} from "@/lib/closeToTray";
+import {
+  hideToTray,
+  listenShell,
+  notify,
+  setTrayRunning,
+  TRAY_EVENT_QUIT,
+  TRAY_EVENT_STOP_ALL,
+  trayAvailable,
+} from "@/lib/desktopShell";
 import {
   activityFromStatus,
   describeActivity,
@@ -102,6 +122,18 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
     activityFromStatus(serverStatus),
     cachedActivity(queryClient),
   );
+  const runningCount = activityRef.current.running;
+
+  // Close button behaviour ("Background & startup" settings).
+  const { data: settings } = useSettings();
+  const closeToTrayRef = useRef<boolean | undefined>(undefined);
+  closeToTrayRef.current = settings?.close_to_tray;
+  const trayHintShownRef = useRef<boolean | undefined>(undefined);
+  trayHintShownRef.current = settings ? settings.tray_hint_shown === true : undefined;
+  const trayHintSentRef = useRef(false);
+  // Tray "Stop all servers": asked first, then the same graceful stop the exit flow uses.
+  const [stopAllPrompt, setStopAllPrompt] = useState<ServerActivity | null>(null);
+  const stopAllRunningRef = useRef(false);
 
   const closeDialog = useCallback(() => {
     updateStartRef.current = null;
@@ -202,6 +234,24 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
     start();
   }, []);
 
+  /** First hide to the tray: say once that the app still runs there. */
+  const showTrayHintOnce = useCallback(async () => {
+    trayHintSentRef.current = true;
+    await notify(TRAY_HINT_TITLE, TRAY_HINT_BODY);
+    try {
+      // Not useUpdateSettings: its "Settings saved" toast would pop up as the window hides.
+      await api("/api/settings", {
+        method: "PUT",
+        body: JSON.stringify({ tray_hint_shown: true }),
+      });
+      void queryClient.invalidateQueries({ queryKey: ["settings"] });
+    } catch {
+      // Shown again next session at worst.
+    }
+  }, [queryClient]);
+
+  // The one place that decides what the close button does (see src/lib/closeToTray.ts).
+  // The app's own exits (quit, restart, updater) never send a close request.
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     (async () => {
@@ -211,14 +261,94 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
         unlisten = await win.onCloseRequested(async (event) => {
           event.preventDefault();
           if (busyRef.current || dialogOpenRef.current) return;
-          await requestWithServerCheck("exit");
+          const action = decideCloseAction({
+            closeToTray: closeToTrayRef.current,
+            trayAvailable: await trayAvailable(),
+          });
+          if (action === "exit") {
+            await requestWithServerCheck("exit");
+            return;
+          }
+          // The shell hides only with a confirmed tray, else it minimizes.
+          const hidden = await hideToTray();
+          if (shouldShowTrayHint(hidden, trayHintShownRef.current, trayHintSentRef.current)) {
+            void showTrayHintOnce();
+          }
         });
       } catch {
         // Not in Tauri (browser dev)
       }
     })();
     return () => unlisten?.();
-  }, [requestWithServerCheck]);
+  }, [requestWithServerCheck, showTrayHintOnce]);
+
+  const requestStopAll = useCallback(async () => {
+    if (busyRef.current || dialogOpenRef.current || stopAllRunningRef.current) return;
+    let activity = activityRef.current;
+    if (!isBusy(activity)) activity = await getServerActivity(800);
+    if (activity.running === 0 && !activity.starting) {
+      toast.info("No servers are running.");
+      return;
+    }
+    setStopAllPrompt(activity);
+  }, []);
+
+  const confirmStopAll = useCallback(async () => {
+    setStopAllPrompt(null);
+    if (stopAllRunningRef.current) return;
+    stopAllRunningRef.current = true;
+    const id = toast.loading("Stopping all servers. Each one saves its world first…");
+    try {
+      const outcome = await stopAllServersAndWait().catch(
+        (): StopOutcome => ({ kind: "unreachable", sawServers: true }),
+      );
+      if (outcome.kind === "stopped") {
+        toast.success("All servers stopped.", { id });
+      } else if (outcome.kind === "timed_out") {
+        toast.warning(
+          `Still running after their full shutdown time: ${outcome.remaining.join(", ")}`,
+          {
+            id,
+            duration: Number.POSITIVE_INFINITY,
+            description: "Force stopping skips the world save and can lose recent progress.",
+            action: {
+              label: "Force stop",
+              onClick: () => void forceStopAllServers().catch(() => undefined),
+            },
+          },
+        );
+      } else {
+        toast.error("Can't reach the manager's backend to confirm the servers stopped.", { id });
+      }
+    } finally {
+      stopAllRunningRef.current = false;
+    }
+  }, []);
+
+  // Tray menu: Quit runs the normal exit flow (the shell has already shown the window).
+  useEffect(() => {
+    const offs: Array<() => void> = [];
+    let disposed = false;
+    void (async () => {
+      const quit = await listenShell(TRAY_EVENT_QUIT, () => {
+        if (busyRef.current || dialogOpenRef.current) return;
+        setStopAllPrompt(null);
+        void requestWithServerCheck("exit");
+      });
+      const stopAll = await listenShell(TRAY_EVENT_STOP_ALL, () => void requestStopAll());
+      offs.push(quit, stopAll);
+      if (disposed) for (const off of offs) off();
+    })();
+    return () => {
+      disposed = true;
+      for (const off of offs) off();
+    };
+  }, [requestWithServerCheck, requestStopAll]);
+
+  // Tray tooltip: how many servers run.
+  useEffect(() => {
+    void setTrayRunning(runningCount);
+  }, [runningCount]);
 
   const confirm = () => {
     if (!dialog || busy) return;
@@ -256,6 +386,34 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
   return (
     <AppLifecycleContext.Provider value={{ requestRestart, requestUpdate }}>
       {children}
+      <DesktopNotifications />
+      <Dialog
+        open={stopAllPrompt != null}
+        onOpenChange={(open) => {
+          if (!open) setStopAllPrompt(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Stop all servers?</DialogTitle>
+            <DialogDescription asChild>
+              <div className="space-y-2">
+                <p>{describeActivity(stopAllPrompt ?? IDLE)}.</p>
+                <p className="text-xs">
+                  Players will be disconnected. Each server gets time to save its world first. The
+                  manager keeps running.
+                </p>
+              </div>
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setStopAllPrompt(null)}>
+              Cancel
+            </Button>
+            <Button onClick={() => void confirmStopAll()}>Stop all servers</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={dialog != null}
         onOpenChange={(open) => {

@@ -7,6 +7,8 @@ export interface InstanceServerSettings {
   stop_timeout_seconds?: number | null;
   /** Crash auto-restart switch; unset means on. */
   auto_restart?: boolean;
+  /** Start this server when the manager opens (once per app launch; default off). */
+  start_on_launch?: boolean;
 }
 
 export interface AppSettings {
@@ -20,6 +22,12 @@ export interface AppSettings {
   experimental_addon_license_key_set?: boolean;
   /** Masked preview of the saved license key, e.g. HM-E...7890. */
   experimental_addon_license_key_preview?: string | null;
+  /** Close button hides the app to the tray (effective value; default on). */
+  close_to_tray?: boolean;
+  /** Crash and auto-restart desktop notifications (effective value; default on). */
+  desktop_notifications?: boolean;
+  /** The one-time "still running in the tray" notice was shown. */
+  tray_hint_shown?: boolean;
 }
 
 // ---- Instances ----

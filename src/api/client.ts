@@ -319,7 +319,19 @@ export function subscribeSSE(
           eventSource?.close();
         };
 
-        for (const name of ["status", "progress", "done", "ping", "message", "output"]) {
+        for (const name of [
+          "status",
+          "progress",
+          "done",
+          "ping",
+          "message",
+          "output",
+          // GET /api/server/events (src/components/DesktopNotifications.tsx)
+          "crashed",
+          "restarting",
+          "gave_up",
+          "restart_cancelled",
+        ]) {
           eventSource.addEventListener(name, (e: MessageEvent) => {
             if (closed) return;
             if (name === "ping") return;

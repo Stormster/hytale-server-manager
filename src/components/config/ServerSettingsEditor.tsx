@@ -290,6 +290,7 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
   const [ramMin, setRamMin] = useState(String(instanceSettings.ram_min_gb ?? 4));
   const [ramMax, setRamMax] = useState(String(instanceSettings.ram_max_gb ?? 8));
   const [form, setForm] = useState<ParsedArgs>(parsed);
+  const [startOnLaunch, setStartOnLaunch] = useState(instanceSettings.start_on_launch === true);
 
   useEffect(() => {
     const hasRam = instanceSettings.ram_min_gb != null || instanceSettings.ram_max_gb != null;
@@ -297,6 +298,7 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
     setRamMin(String(instanceSettings.ram_min_gb ?? 4));
     setRamMax(String(instanceSettings.ram_max_gb ?? 8));
     setForm(parsed);
+    setStartOnLaunch(instanceSettings.start_on_launch === true);
   }, [instanceSettings, parsed]);
 
   useEffect(() => {
@@ -363,6 +365,7 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
           ram_min_gb: ramUseCustom ? parseInt(ramMin, 10) || null : null,
           ram_max_gb: ramUseCustom ? parseInt(ramMax, 10) || null : null,
           startup_args,
+          start_on_launch: startOnLaunch,
         },
         ...(validGamePort !== undefined && { game_port: validGamePort }),
         ...(validWebPort !== undefined && { webserver_port: validWebPort }),
@@ -377,7 +380,17 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
         },
       },
     );
-  }, [activeInstance, form, gamePort, webserverPort, ramMin, ramMax, ramUseCustom, updateSettings]);
+  }, [
+    activeInstance,
+    form,
+    gamePort,
+    webserverPort,
+    ramMin,
+    ramMax,
+    ramUseCustom,
+    startOnLaunch,
+    updateSettings,
+  ]);
 
   useImperativeHandle(ref, () => ({ save: handleSave, isSaving: updateSettings.isPending }), [
     handleSave,
@@ -440,6 +453,18 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
             after restarting the server.
           </TooltipContent>
         </Tooltip>
+      </div>
+
+      <div className="flex items-center justify-between gap-3">
+        <div className="space-y-0.5">
+          <Label htmlFor="start-on-launch" className="text-xs font-normal">
+            Start when the manager opens
+          </Label>
+          <p className="text-[11px] text-muted-foreground">
+            Once per launch, also when the manager starts with your computer.
+          </p>
+        </div>
+        <Switch id="start-on-launch" checked={startOnLaunch} onCheckedChange={setStartOnLaunch} />
       </div>
 
       <div className="space-y-3">
