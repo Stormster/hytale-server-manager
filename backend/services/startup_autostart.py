@@ -28,6 +28,7 @@ Starts are staggered so several JVMs don't boot at the same instant.
 from __future__ import annotations
 
 import asyncio
+import functools
 import os
 import sys
 import threading
@@ -42,13 +43,15 @@ INITIAL_DELAY_SECONDS = 3.0
 STAGGER_SECONDS = 5.0
 
 STARTED_LINE = (
-    '[Manager] Started automatically: "Start when the manager opens" is on for this server.'
+    '[Manager] Starting automatically: "Start when the manager opens" is on for this server.'
 )
 
 _claim_lock = threading.Lock()
 
-# (instance, line for its console) -> None when started, else why not.
-StartOne = Callable[[str, str], Awaitable[Optional[str]]]
+# A last check, run right before the start reserves the instance: None = go.
+Guard = Callable[[], Optional[str]]
+# (instance, line for its console, guard) -> None when started, else why not.
+StartOne = Callable[[str, str, Guard], Awaitable[Optional[str]]]
 # (instance, line) -> write a line to that server's console.
 NoteFn = Callable[[str, str], None]
 Sleep = Callable[[float], Awaitable[None]]
@@ -125,8 +128,11 @@ async def run(
             note(name, f"[Manager] Not started automatically: {reason}.")
             _log(f"{name}: not started ({reason})")
             continue
+        # Checked again inside the start: a Stop all or shutdown can begin
+        # while the start waits for the start lock and its preflight.
+        guard = functools.partial(_skip_reason, name, run_stamp)
         try:
-            error = await start_one(name, STARTED_LINE)
+            error = await start_one(name, STARTED_LINE, guard)
         except asyncio.CancelledError:
             raise
         except Exception as exc:

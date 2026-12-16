@@ -5,6 +5,7 @@ Server API routes – start / stop / status / live console SSE.
 import asyncio
 import json
 from collections import deque
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Body, Request
@@ -258,10 +259,31 @@ def _start_preflight(requested: str | None) -> tuple[str | None, JSONResponse | 
 _start_lock = asyncio.Lock()
 
 
-async def _start_with_console(requested: str | None, note: str | None = None):
+class _Refused:
+    def __init__(self, reason: str):
+        self.reason = reason
+
+
+def _start_unless(guard: Callable[[], str | None] | None, **kwargs):
+    """services/server.start, unless `guard` (checked right before the start
+    reserves the instance) names a reason not to."""
+    if guard is not None:
+        reason = guard()
+        if reason is not None:
+            return _Refused(reason)
+    return server_svc.start(**kwargs)
+
+
+async def _start_with_console(
+    requested: str | None,
+    note: str | None = None,
+    guard: Callable[[], str | None] | None = None,
+):
     """The Start button's path (also used by startup autostart): preflight,
     console reset, then services/server.start. `note` is written to the
-    server's fresh console before it starts (why it was started)."""
+    server's fresh console before it starts (why it was started). `guard`
+    runs in the same thread right before services/server.start, so a Stop all
+    or a shutdown that began while this waited for the lock is still seen."""
     loop = asyncio.get_running_loop()
     async with _start_lock:
         inst, error = await run_in_threadpool(_start_preflight, requested)
@@ -274,12 +296,15 @@ async def _start_with_console(requested: str | None, note: str | None = None):
             console.push_line(note)
         # Port assignment, config writes and the java command build all block.
         result = await run_in_threadpool(
-            server_svc.start,
+            _start_unless,
+            guard,
             instance_name=inst,
             on_output=console.on_output,
             on_done=console.on_done,
         )
 
+    if isinstance(result, _Refused):
+        return JSONResponse({"ok": False, "error": result.reason}, status_code=409)
     if result is None:
         return JSONResponse({"ok": False, "error": "Failed to start server"}, status_code=500)
 
@@ -291,9 +316,9 @@ async def start(body: dict = Body(default=None)):
     return await _start_with_console((body or {}).get("instance"))
 
 
-async def _autostart_one(name: str, note: str) -> str | None:
+async def _autostart_one(name: str, note: str, guard: Callable[[], str | None]) -> str | None:
     """services/startup_autostart's starter: None when started, else the reason."""
-    result = await _start_with_console(name, note=note)
+    result = await _start_with_console(name, note=note, guard=guard)
     if isinstance(result, JSONResponse):
         try:
             return str(json.loads(bytes(result.body)).get("error") or "the start was refused")

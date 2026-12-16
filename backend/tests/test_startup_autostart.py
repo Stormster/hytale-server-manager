@@ -46,7 +46,10 @@ class Recorder:
         self.sleeps: list[float] = []
         self.refuse = refuse or {}
 
-    async def start_one(self, name, line):
+    async def start_one(self, name, line, guard):
+        reason = guard()
+        if reason is not None:
+            return reason
         self.started.append((name, line))
         return self.refuse.get(name)
 
@@ -234,7 +237,7 @@ def test_refused_start_is_reported_and_not_retried(settings_mod, autorestart_cle
 def test_a_starter_exception_does_not_stop_the_others(settings_mod, autorestart_clean):
     rec = Recorder()
 
-    async def boom(name, line):
+    async def boom(name, line, guard):
         rec.started.append((name, line))
         if name == "Alpha":
             raise RuntimeError("port assignment failed")
@@ -364,3 +367,36 @@ def test_settings_api_returns_effective_flags(settings_mod):
     )
     assert out["close_to_tray"] is False and out["tray_hint_shown"] is True
     assert settings_routes.get_settings()["close_to_tray"] is False
+
+
+def _preflight_then(server_api, monkeypatch, action):
+    """Run `action` while a start is past the pre-check, inside its preflight."""
+    real = server_api._start_preflight
+
+    def preflight(requested):
+        action()
+        return real(requested)
+
+    monkeypatch.setattr(server_api, "_start_preflight", preflight)
+
+
+def test_stop_all_during_a_start_still_prevents_it(real_start_path, monkeypatch):
+    server_api, _svc, _upd, started = real_start_path
+    from services import autorestart
+
+    _preflight_then(server_api, monkeypatch, lambda: autorestart.hold_all("stopped"))
+    results = _run_real(server_api, ["Alpha"])
+    assert started == []
+    assert results["Alpha"].startswith("failed: it was stopped")
+
+
+def test_shutdown_during_a_start_still_prevents_it(real_start_path, monkeypatch):
+    server_api, _svc, _upd, started = real_start_path
+    from services import autorestart
+
+    _preflight_then(
+        server_api, monkeypatch, lambda: monkeypatch.setattr(autorestart, "_shutting_down", True)
+    )
+    results = _run_real(server_api, ["Alpha"])
+    assert started == []
+    assert results["Alpha"] == "failed: the manager is shutting down"

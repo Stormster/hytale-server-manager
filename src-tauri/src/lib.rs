@@ -560,8 +560,10 @@ fn autostart_enabled(app: tauri::AppHandle) -> Result<bool, String> {
     app.autolaunch().is_enabled().map_err(|e| e.to_string())
 }
 
-/// Add or remove the login entry (Windows: the per-user Run key; Linux: an XDG
-/// autostart file pointing at $APPIMAGE for an AppImage). Returns the new state.
+/// Add or remove the login entry. Windows: a Run value, per user (the plugin
+/// writes the machine-wide key instead when the manager runs elevated and may
+/// write it). Linux: an XDG autostart file, pointing at $APPIMAGE for an
+/// AppImage. Returns the new state.
 #[tauri::command]
 fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
     use tauri_plugin_autostart::ManagerExt;
@@ -574,8 +576,9 @@ fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
     launcher.is_enabled().map_err(|e| e.to_string())
 }
 
-/// Show a desktop notification. False when notifications are unavailable
-/// (e.g. no notification daemon on Linux); never an error.
+/// Show a desktop notification. Best effort and never an error: the plugin
+/// sends it in the background, so a missing notification daemon (Linux) only
+/// means nothing appears. False only when it could not even be prepared.
 #[tauri::command]
 fn notify(app: tauri::AppHandle, title: String, body: String) -> bool {
     use tauri_plugin_notification::{NotificationExt, PermissionState};
