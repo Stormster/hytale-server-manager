@@ -4,7 +4,7 @@ import { useInstances, useSetActiveInstance } from "@/api/hooks/useInstances";
 import { useServerStatus } from "@/api/hooks/useServer";
 import { useSettings } from "@/api/hooks/useSettings";
 import type { Instance, ServerStatus } from "@/api/types";
-import { StatusGlyph, StatusIndicator } from "@/components/StatusIndicator";
+import { type ServerState, StatusGlyph, StatusIndicator } from "@/components/StatusIndicator";
 import { Separator } from "@/components/ui/separator";
 import { instanceStatusFromServerStatus, statusText } from "@/lib/instanceStatus";
 import { cn } from "@/lib/utils";
@@ -99,6 +99,16 @@ export function InstanceSwitcher({
   );
 }
 
+/** State and text for one instance; an instance with no server files yet reads "Not installed". */
+function switcherStatus(
+  inst: Instance,
+  serverStatus: ServerStatus | undefined,
+): { state: ServerState; text: string; countdownSeconds?: number | null } {
+  if (!inst.installed) return { state: "warning", text: "Not installed" };
+  const s = instanceStatusFromServerStatus(serverStatus, inst.name);
+  return { ...s, text: statusText(s.state, s.countdownSeconds) };
+}
+
 /** Active server as a panel (mockup A): status shape, name, "Running · Port 5520 · 4 instances". */
 function SwitcherTrigger({
   instance,
@@ -115,9 +125,9 @@ function SwitcherTrigger({
   showChevron: boolean;
   onClick: () => void;
 }) {
-  const status = instance ? instanceStatusFromServerStatus(serverStatus, instance.name) : null;
+  const status = instance ? switcherStatus(instance, serverStatus) : null;
   const detail = [
-    status ? statusText(status.state, status.countdownSeconds) : null,
+    status?.text ?? null,
     instance?.game_port ? `Port ${instance.game_port}` : null,
     count >= 2 ? `${count} instances` : null,
   ]
@@ -217,7 +227,7 @@ function InstancePopoverContent({
         <div className="max-h-[220px] overflow-y-auto p-1">
           {filteredInstances.length > 0 ? (
             filteredInstances.map((inst) => {
-              const status = instanceStatusFromServerStatus(serverStatus, inst.name);
+              const status = switcherStatus(inst, serverStatus);
               const isActive = inst.name === activeInstance;
               return (
                 <button
@@ -237,7 +247,7 @@ function InstancePopoverContent({
                     <p className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground">
                       <StatusIndicator
                         state={status.state}
-                        countdownSeconds={status.countdownSeconds}
+                        label={status.text}
                         className="text-[11px]"
                       />
                       {inst.installed && <span>· v{inst.version}</span>}
