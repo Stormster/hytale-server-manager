@@ -1,9 +1,14 @@
 /**
- * Pure helpers for the backup schedule form (src/components/backups/SchedulePanel.tsx):
+ * Pure helpers for the backup schedule form (src/components/backup/SchedulePanel.tsx):
  * validation to the backend's ranges (backend/services/backup_schedule.py), the partial PUT
  * body, and local-time text. Pure, so they are unit-tested.
  */
-import type { BackupScheduleMode, BackupScheduleSettings, BackupScheduleUpdate } from "@/api/types";
+import type {
+  BackupScheduleList,
+  BackupScheduleMode,
+  BackupScheduleSettings,
+  BackupScheduleUpdate,
+} from "@/api/types";
 
 export const INTERVAL_HOURS_RANGE = { min: 1, max: 168 } as const;
 export const KEEP_LAST_RANGE = { min: 1, max: 1000 } as const;
@@ -143,4 +148,20 @@ export function retentionSummary(keepLast: number, keepDays: number): string {
     return `Keeps the newest ${keepLast} automatic backups and deletes older ones.`;
   }
   return `Keeps an automatic backup if it is one of the newest ${keepLast} or is less than ${keepDays} days old. Only older ones beyond the newest ${keepLast} are deleted.`;
+}
+
+/**
+ * "A backup is taken first" text for an update confirmation, from the schedule's
+ * backup_before_update flag. Null when no target instance takes one (or the list is unknown).
+ * The flag defaults to on in the backend, so an instance missing from the list counts as unknown.
+ */
+export function backupBeforeUpdateNote(
+  names: readonly string[],
+  list: BackupScheduleList | undefined,
+): string | null {
+  if (!list || names.length === 0) return null;
+  const withBackup = names.filter((n) => list.instances[n]?.settings.backup_before_update === true);
+  if (withBackup.length === 0) return null;
+  if (withBackup.length === names.length) return "A backup is taken first.";
+  return `A backup is taken first for ${withBackup.join(", ")}.`;
 }

@@ -5,6 +5,8 @@ export interface InstanceServerSettings {
   startup_args?: string[];
   /** Seconds a stop waits for the world save before the server is killed (backend default if unset). */
   stop_timeout_seconds?: number | null;
+  /** Crash auto-restart switch; unset means on. */
+  auto_restart?: boolean;
 }
 
 export interface AppSettings {

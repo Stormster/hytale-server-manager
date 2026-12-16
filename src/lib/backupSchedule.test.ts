@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { BackupScheduleSettings } from "@/api/types";
+import type { BackupScheduleList, BackupScheduleSettings } from "@/api/types";
 import {
+  backupBeforeUpdateNote,
   buildSchedulePatch,
   deferredText,
   formatIn,
@@ -127,5 +128,34 @@ describe("deferredText and retentionSummary", () => {
   it("explains the either-rule retention", () => {
     expect(retentionSummary(10, 0)).toContain("newest 10");
     expect(retentionSummary(10, 7)).toContain("less than 7 days old");
+  });
+});
+
+describe("backupBeforeUpdateNote", () => {
+  const list = (flags: Record<string, boolean>): BackupScheduleList => ({
+    scheduler_running: true,
+    instances: Object.fromEntries(
+      Object.entries(flags).map(([name, on]) => [
+        name,
+        { instance: name, settings: { ...saved, backup_before_update: on } },
+      ]),
+    ) as BackupScheduleList["instances"],
+  });
+
+  it("says a backup is taken first when every target has it on", () => {
+    expect(backupBeforeUpdateNote(["A", "B"], list({ A: true, B: true }))).toBe(
+      "A backup is taken first.",
+    );
+  });
+  it("names the instances when only some take one", () => {
+    expect(backupBeforeUpdateNote(["A", "B"], list({ A: true, B: false }))).toBe(
+      "A backup is taken first for A.",
+    );
+  });
+  it("says nothing when off, unknown, or nothing is targeted", () => {
+    expect(backupBeforeUpdateNote(["A"], list({ A: false }))).toBeNull();
+    expect(backupBeforeUpdateNote(["A"], undefined)).toBeNull();
+    expect(backupBeforeUpdateNote(["Z"], list({ A: true }))).toBeNull();
+    expect(backupBeforeUpdateNote([], list({ A: true }))).toBeNull();
   });
 });
