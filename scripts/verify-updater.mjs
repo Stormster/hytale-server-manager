@@ -11,11 +11,12 @@
  *       Every *.sig under <bundle-dir> verifies against the file next to it, and the
  *       expected bundle kinds each have one.
  *
- *   node scripts/verify-updater.mjs latest-json <latest.json> <assets-dir> --version X.Y.Z [--pubkey <base64>]
+ *   node scripts/verify-updater.mjs latest-json <latest.json> <assets-dir> --version X.Y.Z [--pubkey <base64>] [--repo owner/name]
  *       latest.json (as uploaded to the release) lists every platform key the app
- *       looks up, each URL points at a file in <assets-dir> (downloaded release
- *       assets, plus assets.json = [{id, name}]), and each signature verifies
- *       against that file.
+ *       looks up, each URL is an asset of this release in this repo (an API asset
+ *       URL listed in <assets-dir>/assets.json = [{id, name}], or the tag's
+ *       download URL), and each signature verifies against that file. The repo
+ *       defaults to the one in plugins.updater.endpoints.
  */
 import { createHash, createPublicKey, verify as edVerify } from "node:crypto";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
@@ -138,16 +139,42 @@ export function verifyBundleDir(dir, { expect = [], pubkey }) {
   return { verified, errors };
 }
 
-/** Map a latest.json URL to a release asset name. */
-export function assetNameForUrl(url, assets) {
-  const api = url.match(/\/releases\/assets\/(\d+)$/);
-  if (api) return assets.find((a) => String(a.id) === api[1])?.name;
-  const dl = url.match(/\/releases\/download\/[^/]+\/([^/?#]+)$/);
-  if (dl) return decodeURIComponent(dl[1]);
-  return undefined;
+/** "owner/name" of the repo the app's updater endpoint points at. */
+export function configuredRepo(root = ROOT) {
+  const conf = JSON.parse(readFileSync(join(root, "src-tauri", "tauri.conf.json"), "utf8"));
+  const endpoint = conf?.plugins?.updater?.endpoints?.[0] || "";
+  const m = endpoint.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/releases\//);
+  if (!m) throw new Error(`plugins.updater.endpoints[0] is not a GitHub release URL: ${endpoint}`);
+  return m[1];
 }
 
-export function verifyLatestJson(latest, assetsDir, { version, pubkey }) {
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Map a latest.json URL to the name of an asset of this release, or undefined.
+ * Only two exact forms count, both in `repo`: the API asset URL tauri-action
+ * writes (id listed in `assets`), and the download URL for tag v<version>.
+ */
+export function assetNameForUrl(url, assets, { repo, version }) {
+  if (typeof url !== "string") return undefined;
+  const r = escapeRegExp(repo);
+  const api = url.match(new RegExp(`^https://api\\.github\\.com/repos/${r}/releases/assets/(\\d+)$`, "i"));
+  if (api) return assets.find((a) => String(a.id) === api[1])?.name;
+  const tag = escapeRegExp(`v${version}`);
+  const dl = url.match(new RegExp(`^https://github\\.com/${r}/releases/download/${tag}/([^/?#]+)$`, "i"));
+  if (!dl) return undefined;
+  let name;
+  try {
+    name = decodeURIComponent(dl[1]);
+  } catch {
+    return undefined;
+  }
+  return assets.some((a) => a.name === name) ? name : undefined;
+}
+
+export function verifyLatestJson(latest, assetsDir, { version, pubkey, repo = configuredRepo() }) {
   const errors = [];
   const assets = JSON.parse(readFileSync(join(assetsDir, "assets.json"), "utf8"));
   if (latest.version?.replace(/^v/, "") !== version) {
@@ -158,7 +185,7 @@ export function verifyLatestJson(latest, assetsDir, { version, pubkey }) {
     if (!platforms[key]) errors.push(`latest.json has no "${key}" entry`);
   }
   for (const [key, entry] of Object.entries(platforms)) {
-    const name = entry?.url && assetNameForUrl(entry.url, assets);
+    const name = assetNameForUrl(entry?.url, assets, { repo, version });
     if (!name) {
       errors.push(`${key}: URL ${entry?.url} is not an asset of this release`);
       continue;
@@ -204,7 +231,8 @@ function main(argv) {
     const version = option(argv, "--version")?.replace(/^v/, "");
     if (!version) throw new Error("--version is required");
     const latest = JSON.parse(readFileSync(resolve(a), "utf8"));
-    const errors = verifyLatestJson(latest, resolve(b), { version, pubkey });
+    const repo = option(argv, "--repo") || configuredRepo();
+    const errors = verifyLatestJson(latest, resolve(b), { version, pubkey, repo });
     if (errors.length) {
       for (const e of errors) console.error(`ERR ${e}`);
       process.exit(1);
@@ -212,7 +240,7 @@ function main(argv) {
     console.log(`latest.json OK: ${Object.keys(latest.platforms).sort().join(", ")}`);
     return;
   }
-  console.error("usage: verify-updater.mjs signatures <dir> [--expect ...] | latest-json <file> <assets-dir> --version X.Y.Z");
+  console.error("usage: verify-updater.mjs signatures <dir> [--expect ...] | latest-json <file> <assets-dir> --version X.Y.Z [--repo owner/name]");
   process.exit(2);
 }
 

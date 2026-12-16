@@ -13,6 +13,7 @@ import {
   verifyBundleDir,
   verifyLatestJson,
   assetNameForUrl,
+  configuredRepo,
   configuredPubkey,
   parsePublicKey,
   REQUIRED_PLATFORM_KEYS,
@@ -126,14 +127,14 @@ function releaseAssets(version, key) {
 
 test("latest.json: complete and correctly signed passes", () => {
   const { out, latest } = releaseAssets("1.2.3", keyA);
-  assert.deepEqual(verifyLatestJson(latest, out, { version: "1.2.3", pubkey: keyA.pub }), []);
+  assert.deepEqual(verifyLatestJson(latest, out, { version: "1.2.3", pubkey: keyA.pub, repo: "o/r" }), []);
 });
 
 test("latest.json: a lost platform key (merge race) fails", () => {
   for (const key of REQUIRED_PLATFORM_KEYS) {
     const { out, latest } = releaseAssets("1.2.3", keyA);
     delete latest.platforms[key];
-    const errors = verifyLatestJson(latest, out, { version: "1.2.3", pubkey: keyA.pub });
+    const errors = verifyLatestJson(latest, out, { version: "1.2.3", pubkey: keyA.pub, repo: "o/r" });
     assert.ok(errors.some((e) => e.includes(`"${key}"`)), key);
   }
 });
@@ -141,23 +142,62 @@ test("latest.json: a lost platform key (merge race) fails", () => {
 test("latest.json: deb key pointing at the AppImage fails", () => {
   const { out, latest } = releaseAssets("1.2.3", keyA);
   latest.platforms["linux-x86_64-deb"] = latest.platforms["linux-x86_64-appimage"];
-  const errors = verifyLatestJson(latest, out, { version: "1.2.3", pubkey: keyA.pub });
+  const errors = verifyLatestJson(latest, out, { version: "1.2.3", pubkey: keyA.pub, repo: "o/r" });
   assert.ok(errors.some((e) => /linux-x86_64-deb.*not a deb bundle/.test(e)));
 });
 
-test("latest.json: wrong version, wrong key, foreign URL all fail", () => {
+test("latest.json: wrong version and wrong key fail", () => {
   const { out, latest } = releaseAssets("1.2.3", keyA);
-  assert.ok(verifyLatestJson(latest, out, { version: "1.2.4", pubkey: keyA.pub }).length > 0);
-  assert.equal(verifyLatestJson(latest, out, { version: "1.2.3", pubkey: keyB.pub }).length, 5);
-  latest.platforms["windows-x86_64"] = { ...latest.platforms["windows-x86_64"], url: "https://example.com/x.exe" };
-  assert.ok(
-    verifyLatestJson(latest, out, { version: "1.2.3", pubkey: keyA.pub }).some((e) => /not an asset of this release/.test(e))
-  );
+  assert.ok(verifyLatestJson(latest, out, { version: "1.2.4", pubkey: keyA.pub, repo: "o/r" }).length > 0);
+  assert.equal(verifyLatestJson(latest, out, { version: "1.2.3", pubkey: keyB.pub, repo: "o/r" }).length, 5);
 });
 
-test("assetNameForUrl handles API and download URLs", () => {
-  const assets = [{ id: 7, name: "A_1.0.0_x64-setup.exe" }];
-  assert.equal(assetNameForUrl("https://api.github.com/repos/o/r/releases/assets/7", assets), "A_1.0.0_x64-setup.exe");
-  assert.equal(assetNameForUrl("https://github.com/o/r/releases/download/v1.0.0/B_1.0.0_amd64.deb", assets), "B_1.0.0_amd64.deb");
-  assert.equal(assetNameForUrl("https://api.github.com/repos/o/r/releases/assets/8", assets), undefined);
+test("latest.json: a URL outside this repo's release fails, even with a real asset name", () => {
+  const { out, latest } = releaseAssets("1.2.3", keyA);
+  const assets = JSON.parse(readFileSync(join(out, "assets.json"), "utf8"));
+  const exe = assets.find((a) => a.name.endsWith("-setup.exe"));
+  const foreign = [
+    `https://example.com/releases/download/x/${exe.name}`,
+    `https://example.com/releases/download/v1.2.3/${exe.name}`,
+    `https://github.com/other/r/releases/download/v1.2.3/${exe.name}`,
+    `https://github.com/o/r/releases/download/v1.2.2/${exe.name}`,
+    `https://api.github.com/repos/other/r/releases/assets/${exe.id}`,
+    `https://evil.example/https://api.github.com/repos/o/r/releases/assets/${exe.id}`,
+    `http://api.github.com/repos/o/r/releases/assets/${exe.id}`,
+  ];
+  for (const url of foreign) {
+    const bad = structuredClone(latest);
+    bad.platforms["windows-x86_64"] = { ...bad.platforms["windows-x86_64"], url };
+    const errors = verifyLatestJson(bad, out, { version: "1.2.3", pubkey: keyA.pub, repo: "o/r" });
+    assert.ok(
+      errors.some((e) => e.startsWith("windows-x86_64:") && /not an asset of this release/.test(e)),
+      url
+    );
+  }
+  // The tag's own download URL is accepted.
+  const ok = structuredClone(latest);
+  ok.platforms["windows-x86_64"] = {
+    ...ok.platforms["windows-x86_64"],
+    url: `https://github.com/o/r/releases/download/v1.2.3/${encodeURIComponent(exe.name)}`,
+  };
+  assert.deepEqual(verifyLatestJson(ok, out, { version: "1.2.3", pubkey: keyA.pub, repo: "o/r" }), []);
+});
+
+test("assetNameForUrl accepts only this repo's asset and tag URLs", () => {
+  const assets = [
+    { id: 7, name: "A_1.0.0_x64-setup.exe" },
+    { id: 9, name: "B_1.0.0_amd64.deb" },
+  ];
+  const opts = { repo: "o/r", version: "1.0.0" };
+  assert.equal(assetNameForUrl("https://api.github.com/repos/o/r/releases/assets/7", assets, opts), "A_1.0.0_x64-setup.exe");
+  assert.equal(assetNameForUrl("https://github.com/o/r/releases/download/v1.0.0/B_1.0.0_amd64.deb", assets, opts), "B_1.0.0_amd64.deb");
+  assert.equal(assetNameForUrl("https://api.github.com/repos/o/r/releases/assets/8", assets, opts), undefined);
+  assert.equal(assetNameForUrl("https://github.com/o/r/releases/download/v1.0.0/C_1.0.0_amd64.deb", assets, opts), undefined);
+  assert.equal(assetNameForUrl("https://github.com/o/r/releases/download/v1.0.0/B_1.0.0_amd64.deb?x=1", assets, opts), undefined);
+  assert.equal(assetNameForUrl("https://github.com/o/rr/releases/download/v1.0.0/B_1.0.0_amd64.deb", assets, opts), undefined);
+  assert.equal(assetNameForUrl(undefined, assets, opts), undefined);
+});
+
+test("configuredRepo reads the updater endpoint", () => {
+  assert.equal(configuredRepo(), "Stormster/hytale-server-manager");
 });
