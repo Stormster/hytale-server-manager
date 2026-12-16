@@ -288,6 +288,9 @@ export function subscribeSSE(
       try {
         const base = await getBaseUrl();
         const token = await getBackendAuthToken();
+        // EventSource cannot send headers, so the token goes in ?token=. The backend
+        // accepts that only for the GET SSE routes in SSE_QUERY_TOKEN_PATHS
+        // (backend/auth_middleware.py); a new GET SSE route must be added there.
         const sep = path.includes("?") ? "&" : "?";
         const url = token ? `${base}${path}${sep}token=${encodeURIComponent(token)}` : `${base}${path}`;
         eventSource = new EventSource(url);

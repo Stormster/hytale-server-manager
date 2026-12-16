@@ -368,9 +368,17 @@ def main():
                         port=port,
                         log_level="warning",
                         reload=True,
+                        access_log=False,
                     )
                 else:
-                    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+                    uvicorn.run(
+                        app,
+                        host="127.0.0.1",
+                        port=port,
+                        log_level="warning",
+                        # No access log: SSE URLs carry ?token= (see auth_middleware).
+                        access_log=False,
+                    )
             except Exception as e:
                 import traceback
                 print(
