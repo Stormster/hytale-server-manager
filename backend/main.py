@@ -224,6 +224,7 @@ def create_app():
     from api.debug_routes import router as debug_router
     from api.info import router as info_router
     from api.instances import router as instances_router
+    from api.metrics import router as metrics_router
     from api.mods import router as mods_router
     from api.server import router as server_router
     from api.settings_routes import router as settings_router
@@ -259,6 +260,12 @@ def create_app():
             backup_schedule.start_scheduler()
         except Exception as e:
             print(f"[Backend] Backup scheduler did not start: {e}", file=sys.stderr, flush=True)
+        try:
+            from services import metrics
+
+            metrics.start_sampler()
+        except Exception as e:
+            print(f"[Backend] Metrics sampler did not start: {e}", file=sys.stderr, flush=True)
         yield
         # No crash restart may start a server while we stop them all.
         try:
@@ -274,6 +281,12 @@ def create_app():
             backup_schedule.stop_scheduler()
         except Exception as e:
             print(f"[Backend] Backup scheduler did not stop: {e}", file=sys.stderr, flush=True)
+        try:
+            from services import metrics
+
+            metrics.stop_sampler()
+        except Exception as e:
+            print(f"[Backend] Metrics sampler did not stop: {e}", file=sys.stderr, flush=True)
         # Shutdown: stop any game servers we spawned so they aren't orphaned
         # (POSIX) or hard-killed by Tauri's job object (Windows) mid-write.
         try:
@@ -312,6 +325,7 @@ def create_app():
     app.include_router(upnp_router, prefix="/api/upnp", tags=["upnp"])
     app.include_router(instances_router, prefix="/api/instances", tags=["instances"])
     app.include_router(mods_router, prefix="/api/mods", tags=["mods"])
+    app.include_router(metrics_router, prefix="/api/metrics", tags=["metrics"])
     app.include_router(debug_router, prefix="/api/debug", tags=["debug"])
     app.include_router(addon_router)
     if remote_enabled:
