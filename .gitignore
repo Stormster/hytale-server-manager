@@ -72,3 +72,6 @@ server info/output.txt
 
 # ---- Local review notes ----
 REVIEW.md
+
+# ---- Tauri generated ----
+src-tauri/gen/

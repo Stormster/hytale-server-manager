@@ -1,14 +1,15 @@
 # Development cheat sheet
 
-**Repo:** `hytale-setup` (Hytale Server Manager).
+**Repo:** `hytale-server-manager` (Hytale Server Manager).
 
 ## One-time setup
 
 ```bash
-cd hytale-setup
+cd hytale-server-manager
 npm ci
 pip install -r backend/requirements.txt
-copy .env.example .env    # Windows — optional local overrides
+npm run build:backend    # builds the sidecar that `npm run dev` copies and runs
+copy .env.example .env    # Windows — optional local overrides (cp on Linux)
 ```
 
 ## Commands to remember
@@ -19,10 +20,10 @@ copy .env.example .env    # Windows — optional local overrides
 | Dev with Remote UI (frozen feature) | `npm run dev:remote` |
 | Backend tests | `npm run test` |
 | Bump manager version | `npm run bump:patch` (or `bump:minor` / `bump:major`) |
-| Build Windows installer | `npm run release` |
+| Build installer (Windows or Linux package) | `npm run release` |
 | Installer + VirusTotal | `npm run release:full` |
 
-Same tasks via CLI: `.\scripts\hsm.ps1 dev` or `npm run hsm -- dev`
+Same tasks via CLI: `.\scripts\hsm.ps1 dev` or `npm run hsm -- dev` (`npm run hsm -- help` lists everything)
 
 ## Ship a manager release
 
@@ -35,7 +36,7 @@ Same tasks via CLI: `.\scripts\hsm.ps1 dev` or `npm run hsm -- dev`
 
 | Command | When |
 |---------|------|
-| `npm run build:backend` | Only as part of `release` |
+| `npm run build:backend` | Once before the first `dev`, and after backend code changes. `release` runs it too |
 | `npm run version:sync` | Auto-runs on bump and release |
 | `npm run dev:vite` | Started automatically by Tauri during `dev` |
 
@@ -43,8 +44,19 @@ Same tasks via CLI: `.\scripts\hsm.ps1 dev` or `npm run hsm -- dev`
 
 Old names still work: `tauri:dev`, `build:release:no-vt`, `build:release`, `version:bump:patch`, etc.
 
+## Maintainer-only: experimental addon
+
+These need files that are not in this repo, so they fail for other contributors. Ignore them unless you maintain the addon.
+
+| Command | Needs |
+|---------|-------|
+| `npm run dev:addon` / `npm run tauri:dev:addons` | `scripts/tauri-dev-addons.js` (gitignored) and the private sibling repo `../hytale-server-manager-experimental` |
+| `npm run hsm -- addon build` / `addon test` | The same sibling repo (override the path with `HSM_EXPERIMENTAL_ADDON_REPO`) |
+
+`scripts/hsm.mjs` also has `website` and `remote` commands that expect sibling checkouts (`../hytale-manager-website`, `../hytale-remote`).
+
 ## Related repos
 
 | Repo | `hsm` shortcuts |
 |------|-----------------|
-| [hytale-remote](../hytale-remote) | `hsm remote build` |
+| hytale-remote (private) | `hsm remote build` |
