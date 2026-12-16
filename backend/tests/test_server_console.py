@@ -152,3 +152,41 @@ def test_stdin_commands_reach_the_server_as_utf8(fake_server):
     assert got.wait(20)
     assert done.wait(20)
     assert "got:say héllo" in lines
+
+
+# -- JVM stdio encoding --------------------------------------------------------
+
+@pytest.fixture
+def installed(monkeypatch, tmp_path):
+    settings_dir = tmp_path / "appdata" / "HytaleServerManager"
+    settings_dir.mkdir(parents=True)
+    monkeypatch.setattr(settings, "_SETTINGS_DIR", str(settings_dir))
+    monkeypatch.setattr(settings, "_SETTINGS_FILE", str(settings_dir / "settings.json"))
+    monkeypatch.setattr(settings, "_cache", None)
+    monkeypatch.setattr(settings, "_migrated", False)
+    root = tmp_path / "servers"
+    server = root / INSTANCE / "Server"
+    server.mkdir(parents=True)
+    (server / "HytaleServer.jar").write_bytes(b"jar")
+    (root / INSTANCE / "Assets.zip").write_bytes(b"zip")
+    settings.set_root_dir(str(root))
+    return root
+
+
+def test_java_cmd_asks_for_utf8_stdio_before_jar(installed):
+    settings.set_instance_server_settings(INSTANCE, {"ram_max_gb": 4})
+    cmd = server_svc._build_java_cmd(INSTANCE, 5520)
+    jar = cmd.index("-jar")
+    assert "-Dstdout.encoding=UTF-8" in cmd[:jar]
+    assert "-Dstderr.encoding=UTF-8" in cmd[:jar]
+    assert cmd[0] == "java" and cmd[jar + 1] == "HytaleServer.jar"
+
+
+def test_java_cmd_keeps_user_encoding_choice(installed):
+    settings.set_instance_server_settings(
+        INSTANCE, {"startup_args": ["--bare -Dstdout.encoding=Cp1252"]}
+    )
+    cmd = server_svc._build_java_cmd(INSTANCE, 5520)
+    assert not any(a.startswith("-Dstdout.encoding=UTF-8") for a in cmd)
+    assert cmd.count("-Dstderr.encoding=UTF-8") == 1
+    assert "-Dstdout.encoding=Cp1252" in cmd
