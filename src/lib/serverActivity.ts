@@ -158,3 +158,29 @@ export function createStopDeadline(startedAt: number): (status: ServerStatus | n
     return Math.max(base, ...ends.values());
   };
 }
+
+/**
+ * How a wait for every server to stop ended (src/lib/appLifecycle.ts).
+ * - `stopped`: nothing is running or starting.
+ * - `timed_out`: servers are still up after the backend's whole graceful
+ *   window plus its kill phase. Nothing was force-stopped by the frontend.
+ * - `unreachable`: the backend stopped answering. `sawServers`: it had
+ *   reported running servers earlier in this wait.
+ * - `aborted`: the caller's signal fired.
+ */
+export type StopOutcome =
+  | { kind: "stopped" }
+  | { kind: "timed_out"; remaining: string[] }
+  | { kind: "unreachable"; sawServers: boolean }
+  | { kind: "aborted" };
+
+/**
+ * Whether closing or restarting the app is safe after this outcome. Exiting
+ * kills whatever is still running (on Windows the sidecar's Job Object takes
+ * the game servers with it), so only when they are confirmed stopped, or when
+ * the backend was never reachable in this wait (nothing known to be running,
+ * as before).
+ */
+export function canExitAfter(outcome: StopOutcome): boolean {
+  return outcome.kind === "stopped" || (outcome.kind === "unreachable" && !outcome.sawServers);
+}

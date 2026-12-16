@@ -267,6 +267,7 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
                       <p>
                         Waiting for your servers to save their worlds and shut down. The manager{" "}
                         {lifecycleAction === "restart" ? "restarts" : "closes"} as soon as they have stopped.
+                        If you keep the manager open, they still finish stopping.
                       </p>
                     ) : phase === "timed_out" ? (
                       <p>

@@ -8,6 +8,7 @@ import {
   KILL_GRACE_SECONDS,
   STOP_WAIT_SLACK_SECONDS,
   activityFromStatus,
+  canExitAfter,
   countRunningFromStatus,
   createStopDeadline,
   describeActivity,
@@ -176,4 +177,15 @@ test("stop deadline: late servers get their own window, a stuck one can't extend
     ],
   });
   assert.equal(deadlineFor(restarted, t0 + 500_000), d2);
+});
+
+test("close/restart exits only once servers are confirmed stopped", () => {
+  assert.equal(canExitAfter({ kind: "stopped" }), true);
+  // Still saving after the whole window: ask the user, never exit (the Job Object would kill it).
+  assert.equal(canExitAfter({ kind: "timed_out", remaining: ["a"] }), false);
+  // Backend lost after it reported running servers: ask, don't exit.
+  assert.equal(canExitAfter({ kind: "unreachable", sawServers: true }), false);
+  // Backend never answered: nothing known to be running (previous behaviour).
+  assert.equal(canExitAfter({ kind: "unreachable", sawServers: false }), true);
+  assert.equal(canExitAfter({ kind: "aborted" }), false);
 });
