@@ -86,11 +86,15 @@ export function buildSchedulePatch(
   const intervalHours = Number(form.intervalHours);
   const keepLast = Number(form.keepLast);
   const keepDays = Number(form.keepDays);
+  // A field the chosen mode ignores may hold junk the user never meant to save; the backend
+  // validates every field it receives, so leave those unchanged.
+  const intervalOk = !rangeError("", form.intervalHours, INTERVAL_HOURS_RANGE);
+  const timeOk = TIME_RE.test(form.dailyTime);
   const diff = <T>(next: T, prev: T): T | null => (next === prev ? null : next);
   const patch: BackupScheduleUpdate = {
     mode: diff(form.mode, saved.mode),
-    interval_hours: diff(intervalHours, saved.interval_hours),
-    daily_time: diff(form.dailyTime, saved.daily_time),
+    interval_hours: intervalOk ? diff(intervalHours, saved.interval_hours) : null,
+    daily_time: timeOk ? diff(form.dailyTime, saved.daily_time) : null,
     keep_last: diff(keepLast, saved.keep_last),
     keep_days: diff(keepDays, saved.keep_days),
     backup_before_update: diff(form.backupBeforeUpdate, saved.backup_before_update),

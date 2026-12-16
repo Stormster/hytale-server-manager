@@ -12,7 +12,7 @@ const TRIGGERS: Record<BackupTrigger, { icon: LucideIcon; text: string }> = {
 
 /** Small outlined tag: icon + text, never colour alone. */
 export function TriggerTag({ trigger }: { trigger: BackupTrigger }) {
-  const { icon: Icon, text } = TRIGGERS[trigger];
+  const { icon: Icon, text } = TRIGGERS[trigger] ?? TRIGGERS.manual;
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[3px] border border-input px-1.5 text-xs text-muted-foreground">
       <Icon aria-hidden="true" className="h-3 w-3 shrink-0" />

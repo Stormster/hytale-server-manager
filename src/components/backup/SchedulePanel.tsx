@@ -183,7 +183,9 @@ function ScheduleBody({ instance, status }: { instance: string; status: BackupSc
   };
   const save = () => {
     if (!patch) return;
-    update.mutate(patch, { onSuccess: () => setDraft(null) });
+    const sent = draft;
+    // Keep edits typed while the save was in flight.
+    update.mutate(patch, { onSuccess: () => setDraft((cur) => (cur === sent ? null : cur)) });
   };
   const toggleBeforeUpdate = (checked: boolean) => {
     const p = buildSchedulePatch(

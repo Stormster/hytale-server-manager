@@ -180,7 +180,10 @@ export function ServerCard({
   const accent = ACCENT[state];
   const sparkColor = SPARK_COLOR[state];
   const live = thisRunning;
-  const players = live ? (spark?.latest?.players ?? serverStatus?.players ?? null) : null;
+  // serverStatus.players is the active instance's only; never show it for another server.
+  const players = live
+    ? (spark?.latest?.players ?? (isActive ? (serverStatus?.players ?? null) : null))
+    : null;
   const cpu = live ? (runInfo?.cpu_percent ?? null) : null;
   const ram = live ? (runInfo?.ram_mb ?? null) : null;
   const uptime = live ? (runInfo?.uptime_seconds ?? null) : null;
@@ -256,7 +259,8 @@ export function ServerCard({
       aria-pressed={isActive}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
-          if ((e.target as HTMLElement).closest("button")) return;
+          // Only the card itself selects; keys on its buttons, switch and drag handle are theirs.
+          if (e.target !== e.currentTarget) return;
           e.preventDefault();
           if (!isActive) onSelect();
         }

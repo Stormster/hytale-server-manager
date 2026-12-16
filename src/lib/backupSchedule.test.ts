@@ -94,6 +94,25 @@ describe("buildSchedulePatch", () => {
   });
 });
 
+describe("buildSchedulePatch with hidden invalid fields", () => {
+  it("leaves an unused, invalid interval or time unchanged", () => {
+    const form = {
+      ...formFromSettings(saved),
+      mode: "off" as const,
+      intervalHours: "",
+      dailyTime: "",
+    };
+    expect(buildSchedulePatch(form, saved)).toEqual({
+      mode: "off",
+      interval_hours: null,
+      daily_time: null,
+      keep_last: null,
+      keep_days: null,
+      backup_before_update: null,
+    });
+  });
+});
+
 describe("formatLocalWhen", () => {
   const now = new Date(2026, 11, 16, 10, 0, 0);
   it("shows the time in the machine's zone, with a day word near today", () => {
