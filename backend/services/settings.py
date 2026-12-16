@@ -295,6 +295,43 @@ def set_experimental_addon_feature_flags(flags: dict) -> None:
     _save(s)
 
 
+# -- Background & startup (desktop app behaviour) ------------------------------
+# Read by the frontend (src/components/AppLifecycleProvider.tsx and
+# src/components/DesktopNotifications.tsx); the backend only stores them.
+#   close_to_tray: the window's close button hides the app to the tray.
+#   desktop_notifications: crash and auto-restart notifications.
+#   tray_hint_shown: the one-time "still running in the tray" notice was shown.
+
+APP_FLAG_DEFAULTS: dict[str, bool] = {
+    "close_to_tray": True,
+    "desktop_notifications": True,
+    "tray_hint_shown": False,
+}
+
+
+def get_app_flags() -> dict[str, bool]:
+    """The effective value of every app flag (stored, or its default)."""
+    s = load()
+    out: dict[str, bool] = {}
+    for key, default in APP_FLAG_DEFAULTS.items():
+        value = s.get(key)
+        out[key] = value if isinstance(value, bool) else default
+    return out
+
+
+def set_app_flags(values: dict) -> None:
+    """Store app flags. Unknown keys and non-boolean values are ignored."""
+    updates = {
+        k: v for k, v in (values or {}).items() if k in APP_FLAG_DEFAULTS and isinstance(v, bool)
+    }
+    if not updates:
+        return
+    with _lock:
+        s = load()
+        s.update(updates)
+        _save(s)
+
+
 # -- Instance server settings (RAM limits, startup args) ---------------------------------
 
 STOP_TIMEOUT_MIN_SECONDS = 10.0
@@ -318,7 +355,7 @@ def clamp_stop_timeout(value) -> Optional[float]:
 
 def get_instance_server_settings() -> dict:
     """Return { instance_name: { ram_min_gb?, ram_max_gb?, startup_args?, stop_timeout_seconds?,
-    auto_restart? } }."""
+    auto_restart?, start_on_launch? } }."""
     return dict(load().get("instance_server_settings", {}))
 
 
@@ -362,6 +399,14 @@ def set_instance_server_settings(instance_name: str, data: dict) -> None:
             current["auto_restart"] = value
         else:
             current.pop("auto_restart", None)
+    if "start_on_launch" in data:
+        # "Start when the manager opens" (services/startup_autostart.py).
+        # Unset = off; only a real boolean is stored.
+        value = data["start_on_launch"]
+        if isinstance(value, bool):
+            current["start_on_launch"] = value
+        else:
+            current.pop("start_on_launch", None)
 
     all_settings[instance_name] = current
     s["instance_server_settings"] = all_settings

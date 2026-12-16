@@ -631,6 +631,11 @@ def forget(instance_name: str) -> None:
             _clear_pending(st)
 
 
+def is_shutting_down() -> bool:
+    """The manager is stopping: nothing may start a server any more."""
+    return _shutting_down
+
+
 def shutdown() -> None:
     """Manager shutdown: cancel every pending restart, schedule no more."""
     global _shutting_down

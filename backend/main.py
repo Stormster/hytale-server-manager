@@ -266,7 +266,23 @@ def create_app():
             metrics.start_sampler()
         except Exception as e:
             print(f"[Backend] Metrics sampler did not start: {e}", file=sys.stderr, flush=True)
+        # "Start when the manager opens": only when the Tauri shell asked for it,
+        # i.e. the first backend of this app process, never a crash respawn.
+        autostart_task = None
+        try:
+            from services import startup_autostart
+
+            if startup_autostart.claim_first_boot():
+                import asyncio
+
+                from api.server import run_startup_autostart
+
+                autostart_task = asyncio.create_task(run_startup_autostart())
+        except Exception as e:
+            print(f"[Backend] Server autostart did not run: {e}", file=sys.stderr, flush=True)
         yield
+        if autostart_task is not None and not autostart_task.done():
+            autostart_task.cancel()
         # No crash restart may start a server while we stop them all.
         try:
             from services import autorestart

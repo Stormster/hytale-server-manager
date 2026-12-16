@@ -258,16 +258,20 @@ def _start_preflight(requested: str | None) -> tuple[str | None, JSONResponse | 
 _start_lock = asyncio.Lock()
 
 
-@router.post("/start")
-async def start(body: dict = Body(default=None)):
+async def _start_with_console(requested: str | None, note: str | None = None):
+    """The Start button's path (also used by startup autostart): preflight,
+    console reset, then services/server.start. `note` is written to the
+    server's fresh console before it starts (why it was started)."""
     loop = asyncio.get_running_loop()
     async with _start_lock:
-        inst, error = await run_in_threadpool(_start_preflight, (body or {}).get("instance"))
+        inst, error = await run_in_threadpool(_start_preflight, requested)
         if error is not None:
             return error
 
         console = _get_console(inst)
         console.reset(loop)
+        if note:
+            console.push_line(note)
         # Port assignment, config writes and the java command build all block.
         result = await run_in_threadpool(
             server_svc.start,
@@ -280,6 +284,35 @@ async def start(body: dict = Body(default=None)):
         return JSONResponse({"ok": False, "error": "Failed to start server"}, status_code=500)
 
     return {"ok": True}
+
+
+@router.post("/start")
+async def start(body: dict = Body(default=None)):
+    return await _start_with_console((body or {}).get("instance"))
+
+
+async def _autostart_one(name: str, note: str) -> str | None:
+    """services/startup_autostart's starter: None when started, else the reason."""
+    result = await _start_with_console(name, note=note)
+    if isinstance(result, JSONResponse):
+        try:
+            return str(json.loads(bytes(result.body)).get("error") or "the start was refused")
+        except (ValueError, AttributeError):
+            return "the start was refused"
+    return None
+
+
+def _autostart_note(name: str, line: str) -> None:
+    """A line in the server's console (on the event loop's thread)."""
+    _get_console(name).push_line(line)
+
+
+async def run_startup_autostart() -> dict[str, str]:
+    """Start the servers marked "Start when the manager opens" (first boot only;
+    main.py's lifespan decides). See services/startup_autostart.py."""
+    from services import startup_autostart
+
+    return await startup_autostart.run(_autostart_one, _autostart_note)
 
 
 @router.post("/stop")
