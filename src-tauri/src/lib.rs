@@ -910,6 +910,25 @@ mod app_update {
                 assert!(busy_reason(&status).is_some());
             }
 
+            /// Manual check against a real, idle backend. Start it with APPDATA
+            /// pointing at an empty temp dir, or its startup will reconcile (stop)
+            /// servers from your real manager's running_servers.json:
+            /// HSM_LIVE_BACKEND_PORT=<port> HSM_LIVE_BACKEND_TOKEN=<token> \
+            ///   cargo test --lib live_backend -- --ignored
+            #[test]
+            #[ignore = "needs a running backend"]
+            fn live_backend_idle_status_and_token_check() {
+                let port: u16 = std::env::var("HSM_LIVE_BACKEND_PORT")
+                    .expect("HSM_LIVE_BACKEND_PORT")
+                    .parse()
+                    .unwrap();
+                let token = std::env::var("HSM_LIVE_BACKEND_TOKEN").expect("HSM_LIVE_BACKEND_TOKEN");
+                let status = fetch(port, Some(&token), Duration::from_secs(3)).unwrap();
+                assert_eq!(busy_reason(&status), None, "{status}");
+                assert!(fetch(port, Some("wrong-token"), Duration::from_secs(3)).is_err());
+                assert!(fetch(port, None, Duration::from_secs(3)).is_err());
+            }
+
             #[test]
             fn unreachable_backend_is_an_error() {
                 let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
