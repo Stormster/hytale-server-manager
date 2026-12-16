@@ -1,10 +1,12 @@
-import { ChevronDown, FolderInput, Plus, Search, Server } from "lucide-react";
+import { ChevronDown, FolderInput, Plus, Search, Server, Settings2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useInstances, useSetActiveInstance } from "@/api/hooks/useInstances";
 import { useServerStatus } from "@/api/hooks/useServer";
 import { useSettings } from "@/api/hooks/useSettings";
-import type { Instance } from "@/api/types";
+import type { Instance, ServerStatus } from "@/api/types";
+import { StatusGlyph, StatusIndicator } from "@/components/StatusIndicator";
 import { Separator } from "@/components/ui/separator";
+import { instanceStatusFromServerStatus, statusText } from "@/lib/instanceStatus";
 import { cn } from "@/lib/utils";
 
 interface InstanceSwitcherProps {
@@ -30,11 +32,9 @@ export function InstanceSwitcher({
   const popoverRef = useRef<HTMLDivElement>(null);
 
   const activeInstance = settings?.active_instance || "";
-  const instanceNames = (instances ?? []).map((i) => i.name);
-  const activeInstanceLabel =
-    activeInstance && instanceNames.includes(activeInstance) ? activeInstance : "No instance";
-  const hasMultiple = (instances?.length ?? 0) >= 2;
-  const running = serverStatus?.running ?? false;
+  const activeEntry = (instances ?? []).find((i) => i.name === activeInstance);
+  const count = instances?.length ?? 0;
+  const hasMultiple = count >= 2;
 
   // Close on outside click
   useEffect(() => {
@@ -63,111 +63,110 @@ export function InstanceSwitcher({
     setOpen(false);
   };
 
-  const getInstanceStatus = (inst: Instance) => {
-    if (inst.name !== activeInstance) return "Stopped";
-    return running ? "Running" : "Stopped";
+  const closeThen = (fn: () => void) => () => {
+    setOpen(false);
+    fn();
   };
 
-  // Single instance: show name, no chevron; whole area clickable to open popover (Add/Import/Manage)
-  if (!hasMultiple) {
-    return (
-      <div ref={popoverRef} className="relative px-2 pt-3">
-        <button
-          onClick={() => setOpen(!open)}
-          className={cn(
-            "flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left transition-colors",
-            "hover:bg-accent/50",
-            open && "bg-accent/50",
-          )}
-        >
-          <Server className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <div className="min-w-0 flex-1">
-            <p className="line-clamp-3 text-sm font-medium leading-tight">{activeInstanceLabel}</p>
-          </div>
-          {/* No chevron for single instance */}
-        </button>
-
-        {open && (
-          <InstancePopoverContent
-            filteredInstances={filteredInstances}
-            activeInstance={activeInstance}
-            getInstanceStatus={getInstanceStatus}
-            onSelect={handleSelectInstance}
-            onAddServer={() => {
-              setOpen(false);
-              onAddServer();
-            }}
-            onImportServer={() => {
-              setOpen(false);
-              onImportServer();
-            }}
-            onManageInstances={() => {
-              setOpen(false);
-              onManageInstances();
-            }}
-            search={search}
-            onSearchChange={setSearch}
-            showSearch={false}
-            showInstanceList={false}
-          />
-        )}
-      </div>
-    );
-  }
-
-  // Multi instance: show chevron, full popover
   return (
-    <div ref={popoverRef} className="relative px-2 pt-3">
-      <button
+    <div ref={popoverRef} className="relative">
+      <SwitcherTrigger
+        instance={activeEntry}
+        count={count}
+        serverStatus={serverStatus}
+        open={open}
+        showChevron={hasMultiple}
         onClick={() => setOpen(!open)}
-        className={cn(
-          "flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left transition-colors",
-          "hover:bg-accent/50",
-          open && "bg-accent/50",
-        )}
-      >
-        <Server className="h-4 w-4 shrink-0 text-muted-foreground" />
-        <div className="min-w-0 flex-1">
-          <p className="line-clamp-3 text-sm font-medium leading-tight">{activeInstanceLabel}</p>
-        </div>
-        <ChevronDown
-          className={cn(
-            "h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform",
-            open && "rotate-180",
-          )}
-        />
-      </button>
+      />
 
       {open && (
         <InstancePopoverContent
           filteredInstances={filteredInstances}
           activeInstance={activeInstance}
-          getInstanceStatus={getInstanceStatus}
+          serverStatus={serverStatus}
           onSelect={handleSelectInstance}
-          onAddServer={() => {
-            setOpen(false);
-            onAddServer();
-          }}
-          onImportServer={() => {
-            setOpen(false);
-            onImportServer();
-          }}
-          onManageInstances={() => {
-            setOpen(false);
-            onManageInstances();
-          }}
+          onAddServer={closeThen(onAddServer)}
+          onImportServer={closeThen(onImportServer)}
+          onManageInstances={closeThen(onManageInstances)}
           search={search}
           onSearchChange={setSearch}
+          // Single instance: only Add / Import / Manage.
+          showSearch={hasMultiple}
+          showInstanceList={hasMultiple}
         />
       )}
     </div>
   );
 }
 
+/** Active server as a panel (mockup A): status shape, name, "Running · Port 5520 · 4 instances". */
+function SwitcherTrigger({
+  instance,
+  count,
+  serverStatus,
+  open,
+  showChevron,
+  onClick,
+}: {
+  instance: Instance | undefined;
+  count: number;
+  serverStatus: ServerStatus | undefined;
+  open: boolean;
+  showChevron: boolean;
+  onClick: () => void;
+}) {
+  const status = instance ? instanceStatusFromServerStatus(serverStatus, instance.name) : null;
+  const detail = [
+    status ? statusText(status.state, status.countdownSeconds) : null,
+    instance?.game_port ? `Port ${instance.game_port}` : null,
+    count >= 2 ? `${count} instances` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-expanded={open}
+      className={cn(
+        "flex w-full items-center gap-2.5 rounded-md border border-input bg-card px-2.5 py-2 text-left transition-colors",
+        "hover:bg-accent",
+        open && "bg-accent",
+      )}
+    >
+      {status ? (
+        <StatusGlyph state={status.state} />
+      ) : (
+        <Server aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+      )}
+      <div className="min-w-0 flex-1">
+        <p className="line-clamp-2 text-sm leading-tight font-extrabold">
+          {instance ? instance.name : "No instance"}
+        </p>
+        {detail && (
+          <p className="truncate text-[11.5px] leading-4 text-muted-foreground tabular-nums">
+            {detail}
+          </p>
+        )}
+      </div>
+      {showChevron && (
+        <ChevronDown
+          aria-hidden="true"
+          className={cn(
+            "h-4 w-4 shrink-0 text-muted-foreground transition-transform",
+            open && "rotate-180",
+          )}
+        />
+      )}
+    </button>
+  );
+}
+
 function InstancePopoverContent({
   filteredInstances,
   activeInstance,
-  getInstanceStatus,
+  serverStatus,
   onSelect,
   onAddServer,
   onImportServer,
@@ -179,7 +178,7 @@ function InstancePopoverContent({
 }: {
   filteredInstances: Instance[];
   activeInstance: string;
-  getInstanceStatus: (inst: Instance) => string;
+  serverStatus: ServerStatus | undefined;
   onSelect: (name: string) => void;
   onAddServer: () => void;
   onImportServer: () => void;
@@ -189,19 +188,25 @@ function InstancePopoverContent({
   showSearch?: boolean;
   showInstanceList?: boolean;
 }) {
+  const actionClass =
+    "flex w-full items-center gap-2 rounded-sm px-2.5 py-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
   return (
-    <div className="absolute left-2 right-2 top-full z-50 mt-1 w-[260px] rounded-lg border bg-popover p-0 shadow-lg">
+    <div className="absolute top-full right-0 left-0 z-50 mt-1 rounded-md border border-input bg-popover p-0 shadow-lg">
       {/* Search */}
       {showSearch && (
-        <div className="p-2 border-b">
+        <div className="border-b border-border p-2">
           <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Search
+              aria-hidden="true"
+              className="absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+            />
             <input
               type="text"
               placeholder="Search instances…"
+              aria-label="Search instances"
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
-              className="w-full rounded-md border-0 bg-muted/50 py-2 pl-8 pr-3 text-sm placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-ring"
+              className="w-full rounded-sm border border-input bg-background py-1.5 pr-3 pl-8 text-sm placeholder:text-muted-foreground focus:border-ring focus:outline-hidden"
             />
           </div>
         </div>
@@ -212,24 +217,30 @@ function InstancePopoverContent({
         <div className="max-h-[220px] overflow-y-auto p-1">
           {filteredInstances.length > 0 ? (
             filteredInstances.map((inst) => {
-              const status = getInstanceStatus(inst);
+              const status = instanceStatusFromServerStatus(serverStatus, inst.name);
+              const isActive = inst.name === activeInstance;
               return (
                 <button
+                  type="button"
                   key={inst.name}
                   onClick={() => onSelect(inst.name)}
+                  aria-current={isActive ? "true" : undefined}
                   className={cn(
-                    "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors",
-                    inst.name === activeInstance
-                      ? "bg-accent text-accent-foreground"
-                      : "text-popover-foreground hover:bg-accent/50",
+                    "flex w-full items-start gap-2 rounded-sm px-2.5 py-2 text-left text-sm transition-colors",
+                    isActive
+                      ? "bg-accent text-foreground"
+                      : "text-popover-foreground hover:bg-accent/60",
                   )}
                 >
-                  <Server className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                   <div className="min-w-0 flex-1">
-                    <p className="line-clamp-3 font-medium">{inst.name}</p>
-                    <p className="text-[10px] text-muted-foreground">
-                      {status}
-                      {inst.installed && ` · v${inst.version}`}
+                    <p className="line-clamp-3 font-semibold">{inst.name}</p>
+                    <p className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground">
+                      <StatusIndicator
+                        state={status.state}
+                        countdownSeconds={status.countdownSeconds}
+                        className="text-[11px]"
+                      />
+                      {inst.installed && <span>· v{inst.version}</span>}
                     </p>
                   </div>
                 </button>
@@ -247,24 +258,16 @@ function InstancePopoverContent({
 
       {/* Bottom actions */}
       <div className="p-1">
-        <button
-          onClick={onAddServer}
-          className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-sm text-muted-foreground hover:bg-accent/50 hover:text-accent-foreground transition-colors"
-        >
-          <Plus className="h-3.5 w-3.5" />
+        <button type="button" onClick={onAddServer} className={actionClass}>
+          <Plus aria-hidden="true" className="h-3.5 w-3.5" />
           Add new
         </button>
-        <button
-          onClick={onImportServer}
-          className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-sm text-muted-foreground hover:bg-accent/50 hover:text-accent-foreground transition-colors"
-        >
-          <FolderInput className="h-3.5 w-3.5" />
+        <button type="button" onClick={onImportServer} className={actionClass}>
+          <FolderInput aria-hidden="true" className="h-3.5 w-3.5" />
           Import existing
         </button>
-        <button
-          onClick={onManageInstances}
-          className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-sm text-muted-foreground hover:bg-accent/50 hover:text-accent-foreground transition-colors"
-        >
+        <button type="button" onClick={onManageInstances} className={actionClass}>
+          <Settings2 aria-hidden="true" className="h-3.5 w-3.5" />
           Manage instances…
         </button>
       </div>
