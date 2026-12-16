@@ -3,6 +3,8 @@ export interface InstanceServerSettings {
   ram_min_gb?: number | null;
   ram_max_gb?: number | null;
   startup_args?: string[];
+  /** Seconds a stop waits for the world save before the server is killed (backend default if unset). */
+  stop_timeout_seconds?: number | null;
 }
 
 export interface AppSettings {
@@ -36,6 +38,12 @@ export interface RunningInstanceInfo {
   uptime_seconds: number | null;
   ram_mb: number | null;
   cpu_percent: number | null;
+  /** Shutting down (saving the world); the process is still up. */
+  stopping?: boolean;
+  /** Seconds since the stop began, while stopping. */
+  stop_elapsed_seconds?: number | null;
+  /** Graceful window before the backend kills it (of the stop in progress, else the configured one). */
+  stop_timeout_seconds?: number | null;
 }
 
 export interface InstanceExitInfo {

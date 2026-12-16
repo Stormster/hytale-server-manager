@@ -30,6 +30,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { ViewName } from "@/components/AppSidebar";
 import type { Instance } from "@/api/types";
 import { timeAgo, isStale, formatUptime } from "@/lib/timeAgo";
+import { waitForServerStopped } from "@/lib/appLifecycle";
 import {
   ExternalLink,
   Download,
@@ -63,7 +64,7 @@ interface SortableInstanceCardProps {
   inst: Instance;
   activeInstance: string;
   running: boolean;
-  runningInstances: Array<{ name: string; game_port?: number | null; uptime_seconds?: number | null; ram_mb?: number | null; cpu_percent?: number | null }>;
+  runningInstances: Array<{ name: string; game_port?: number | null; uptime_seconds?: number | null; ram_mb?: number | null; cpu_percent?: number | null; stopping?: boolean; stop_elapsed_seconds?: number | null }>;
   serverStatus: { uptime_seconds?: number | null; ram_mb?: number | null; cpu_percent?: number | null; players?: number | null; last_exit_code?: number | null; last_exit_time?: string | null; last_exits?: Record<string, { exit_time: string; exit_code: number }>; update_in_progress?: string | null } | undefined;
   updateAvailable: boolean;
   hasUpdateStatus: boolean;
@@ -121,6 +122,8 @@ function SortableInstanceCard({
   const isActive = inst.name === activeInstance;
   const thisInstalled = inst.installed;
   const thisRunning = runningInstances.some((r) => r.name === inst.name);
+  const thisStopInfo = runningInstances.find((r) => r.name === inst.name && r.stopping === true);
+  const thisStopping = thisStopInfo !== undefined;
   const statusVariant = !thisInstalled
     ? "warning"
     : thisRunning
@@ -334,24 +337,27 @@ function SortableInstanceCard({
                     disabled={
                       startServer.isPending ||
                       stopServer.isPending ||
+                      thisStopping ||
                       !!serverStatus?.update_in_progress
                     }
                   >
-                    {thisRunning ? "Stop" : "Start"}
+                    {thisStopping ? "Stopping…" : thisRunning ? "Stop" : "Start"}
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>
-                  {serverStatus?.update_in_progress
-                    ? "Update in progress – cannot start"
-                    : thisRunning
-                      ? "Stop server"
-                      : "Start server"}
+                  {thisStopping
+                    ? `Stopping… saving world (${Math.round(thisStopInfo?.stop_elapsed_seconds ?? 0)} s)`
+                    : serverStatus?.update_in_progress
+                      ? "Update in progress – cannot start"
+                      : thisRunning
+                        ? "Stop server"
+                        : "Start server"}
                 </TooltipContent>
               </Tooltip>
               <div className="flex flex-1 gap-1">
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => onRestart(inst.name)} disabled={!thisRunning}>
+                    <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => onRestart(inst.name)} disabled={!thisRunning || thisStopping}>
                       <RotateCw className="h-3.5 w-3.5" />
                     </Button>
                   </TooltipTrigger>
@@ -492,7 +498,15 @@ export function DashboardView({ onNavigate, onAddServer, onImportServer }: Dashb
 
   const handleRestart = (instanceName: string) => {
     stopServer.mutate(instanceName, {
-      onSuccess: () => {
+      onSuccess: async () => {
+        // The stop runs in the background while the world saves; start again
+        // only once the old process is gone.
+        if (!(await waitForServerStopped(instanceName))) {
+          toast.error("Restart cancelled", {
+            description: `${instanceName} did not stop, so it was not started again. Check its console.`,
+          });
+          return;
+        }
         setTimeout(() => {
           startServer.mutate(instanceName, {
             onSuccess: () => onNavigate("server"),

@@ -20,9 +20,14 @@ import {
 import { useServerStatus } from "@/api/hooks/useServer";
 import type { ServerStatus } from "@/api/types";
 import {
+  canExitAfter,
+  finishLifecycleAction,
+  forceStopAllServers,
   getServerActivity,
   performLifecycleAction,
   type LifecycleAction,
+  type StopOutcome,
+  type StopProgress,
 } from "@/lib/appLifecycle";
 import {
   IDLE,
@@ -45,6 +50,14 @@ type AppLifecycleContextValue = {
 };
 
 type DialogAction = LifecycleAction | "update";
+
+/**
+ * confirm: asking before stopping. stopping: waiting for the servers to save
+ * and exit. timed_out / unreachable: they haven't been confirmed stopped, so
+ * the app stays open until the user picks what to do. Nothing is ever
+ * force-stopped without the user pressing "Force stop now".
+ */
+type Phase = "confirm" | "stopping" | "timed_out" | "unreachable";
 
 const AppLifecycleContext = createContext<AppLifecycleContextValue | null>(null);
 
@@ -77,6 +90,10 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
   } | null>(null);
   const updateStartRef = useRef<(() => void) | null>(null);
   const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<Phase>("confirm");
+  const [progress, setProgress] = useState<StopProgress | null>(null);
+  const [forcing, setForcing] = useState(false);
+  const waitAbortRef = useRef<AbortController | null>(null);
   const busyRef = useRef(false);
   const dialogOpenRef = useRef(false);
   const activityRef = useRef<ServerActivity>(IDLE);
@@ -86,18 +103,56 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
     cachedActivity(queryClient)
   );
 
+  const closeDialog = useCallback(() => {
+    updateStartRef.current = null;
+    setDialog(null);
+    setPhase("confirm");
+    setProgress(null);
+  }, []);
+
   const runAction = useCallback(async (action: LifecycleAction) => {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
+    setPhase("stopping");
+    setProgress(null);
+    const ctrl = new AbortController();
+    waitAbortRef.current = ctrl;
+    let outcome: StopOutcome = { kind: "aborted" };
     try {
-      await performLifecycleAction(action);
+      outcome = await performLifecycleAction(action, {
+        signal: ctrl.signal,
+        onProgress: (p) => {
+          setProgress(p);
+          // Opened straight from an idle check: show the wait once servers turn up.
+          setDialog((d) => d ?? { action, activity: IDLE });
+        },
+      });
     } finally {
+      waitAbortRef.current = null;
       busyRef.current = false;
       setBusy(false);
-      setDialog(null);
     }
-  }, []);
+    if (canExitAfter(outcome) || outcome.kind === "aborted" || outcome.kind === "stopped") {
+      closeDialog();
+      return;
+    }
+    // Servers not confirmed stopped: stay open and let the user decide.
+    setDialog((d) => d ?? { action, activity: IDLE });
+    setPhase(outcome.kind === "timed_out" ? "timed_out" : "unreachable");
+  }, [closeDialog]);
+
+  const forceStop = useCallback(async (action: LifecycleAction) => {
+    setForcing(true);
+    try {
+      await forceStopAllServers().catch(() => undefined);
+    } finally {
+      setForcing(false);
+    }
+    // A wait still running sees the servers go and finishes the action;
+    // otherwise start a new wait to confirm they are gone first.
+    if (!busyRef.current) await runAction(action);
+  }, [runAction]);
 
   const requestWithServerCheck = useCallback(
     async (action: LifecycleAction) => {
@@ -159,6 +214,7 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
 
   const confirm = () => {
     if (!dialog || busy) return;
+    if (phase !== "confirm") return;
     if (dialog.action === "update") {
       const start = updateStartRef.current;
       updateStartRef.current = null;
@@ -181,6 +237,9 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
     dialog?.action === "update" ? "Updating" : dialog?.action === "restart" ? "Restarting" : "Closing";
   const activity = dialog?.activity ?? IDLE;
   const isUpdate = dialog?.action === "update";
+  const lifecycleAction: LifecycleAction | null =
+    dialog && dialog.action !== "update" ? dialog.action : null;
+  const waiting = phase !== "confirm" && lifecycleAction !== null;
 
   return (
     <AppLifecycleContext.Provider value={{ requestRestart, requestUpdate }}>
@@ -188,62 +247,156 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
       <Dialog
         open={dialog != null}
         onOpenChange={(open) => {
-          if (!open && !busy) {
-            updateStartRef.current = null;
-            setDialog(null);
-          }
+          if (!open && !busy && phase !== "stopping") closeDialog();
         }}
       >
         <DialogContent hideClose={busy}>
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-            <DialogDescription asChild>
-              <div className="space-y-2">
-                <p>{describeActivity(activity)}.</p>
-                {activity.running > 0 ? (
-                  <p>
-                    {actionGerund} the manager will safely shut{" "}
-                    {activity.running === 1 ? "it" : "them"} down first
-                    {isUpdate ? ", after the update has downloaded." : "."}
-                  </p>
-                ) : activity.starting ? (
-                  <p>
-                    {isUpdate
-                      ? "Once the update has downloaded, the manager will stop it when it has started, and won't install while it is still starting."
-                      : `${actionGerund} the manager now will try to stop it as it comes up, and may cut its start short. You can cancel and wait for it to finish starting.`}
-                  </p>
-                ) : null}
-                {activity.updating !== null ? (
-                  <p>
-                    {isUpdate
-                      ? "The manager can't be updated until the game server update finishes; it will tell you if it is still running."
-                      : `${actionGerund} the manager now will interrupt the game server update. You can cancel and wait for it to finish.`}
-                  </p>
-                ) : null}
-                <p className="text-xs">
-                  Players will be disconnected when the server stops. You can
-                  cancel and stop servers yourself first if you prefer.
-                </p>
-              </div>
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => {
-                updateStartRef.current = null;
-                setDialog(null);
-              }}
-              disabled={busy}
-            >
-              Cancel
-            </Button>
-            <Button onClick={confirm} disabled={busy}>
-              {busy ? "Shutting down…" : `${actionVerb} manager`}
-            </Button>
-          </DialogFooter>
+          {waiting && lifecycleAction ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>
+                  {phase === "stopping"
+                    ? `${actionGerund} manager…`
+                    : phase === "timed_out"
+                      ? "Servers haven't stopped"
+                      : "Can't reach the manager's backend"}
+                </DialogTitle>
+                <DialogDescription asChild>
+                  <div className="space-y-2">
+                    {phase === "stopping" ? (
+                      <p>
+                        Waiting for your servers to save their worlds and shut down. The manager{" "}
+                        {lifecycleAction === "restart" ? "restarts" : "closes"} as soon as they have stopped.
+                      </p>
+                    ) : phase === "timed_out" ? (
+                      <p>
+                        These servers are still running after their full shutdown time. You can keep
+                        waiting, or force them to stop.
+                      </p>
+                    ) : (
+                      <p>
+                        The manager can't confirm that your servers have stopped. {actionGerund} anyway
+                        may cut a world save short.
+                      </p>
+                    )}
+                    <StopProgressList progress={progress} />
+                    {phase !== "unreachable" ? (
+                      <p className="text-xs">
+                        Force stopping skips the world save and can lose recent progress.
+                      </p>
+                    ) : null}
+                  </div>
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                {phase === "stopping" ? (
+                  <Button variant="outline" onClick={() => waitAbortRef.current?.abort()} disabled={forcing}>
+                    Keep manager open
+                  </Button>
+                ) : (
+                  <>
+                    <Button variant="outline" onClick={closeDialog} disabled={forcing}>
+                      Cancel
+                    </Button>
+                    <Button variant="outline" onClick={() => void runAction(lifecycleAction)} disabled={forcing}>
+                      {phase === "timed_out" ? "Keep waiting" : "Try again"}
+                    </Button>
+                  </>
+                )}
+                {phase === "unreachable" ? (
+                  <Button
+                    variant="destructive"
+                    onClick={() => {
+                      closeDialog();
+                      void finishLifecycleAction(lifecycleAction);
+                    }}
+                  >
+                    {actionVerb} anyway
+                  </Button>
+                ) : (
+                  <Button
+                    variant="destructive"
+                    onClick={() => void forceStop(lifecycleAction)}
+                    disabled={forcing}
+                  >
+                    {forcing ? "Force stopping…" : "Force stop now"}
+                  </Button>
+                )}
+              </DialogFooter>
+            </>
+          ) : (
+            <>
+              <DialogHeader>
+                <DialogTitle>{title}</DialogTitle>
+                <DialogDescription asChild>
+                  <div className="space-y-2">
+                    <p>{describeActivity(activity)}.</p>
+                    {activity.running > 0 ? (
+                      <p>
+                        {actionGerund} the manager will safely shut{" "}
+                        {activity.running === 1 ? "it" : "them"} down first
+                        {isUpdate ? ", after the update has downloaded." : "."}
+                      </p>
+                    ) : activity.starting ? (
+                      <p>
+                        {isUpdate
+                          ? "Once the update has downloaded, the manager will stop it when it has started, and won't install while it is still starting."
+                          : `${actionGerund} the manager now will try to stop it as it comes up, and may cut its start short. You can cancel and wait for it to finish starting.`}
+                      </p>
+                    ) : null}
+                    {activity.updating !== null ? (
+                      <p>
+                        {isUpdate
+                          ? "The manager can't be updated until the game server update finishes; it will tell you if it is still running."
+                          : `${actionGerund} the manager now will interrupt the game server update. You can cancel and wait for it to finish.`}
+                      </p>
+                    ) : null}
+                    <p className="text-xs">
+                      Players will be disconnected when the server stops. Each server gets time to
+                      save its world first. You can cancel and stop servers yourself first if you prefer.
+                    </p>
+                  </div>
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button variant="outline" onClick={closeDialog} disabled={busy}>
+                  Cancel
+                </Button>
+                <Button onClick={confirm} disabled={busy}>
+                  {busy ? "Shutting down…" : `${actionVerb} manager`}
+                </Button>
+              </DialogFooter>
+            </>
+          )}
         </DialogContent>
       </Dialog>
     </AppLifecycleContext.Provider>
+  );
+}
+
+/** Which servers are still up while the manager waits for them to stop. */
+function StopProgressList({ progress }: { progress: StopProgress | null }) {
+  if (!progress) return null;
+  const stopping = new Map(progress.stopping.map((s) => [s.name, s]));
+  return (
+    <ul className="space-y-1 rounded-md border bg-muted/40 px-3 py-2 text-sm text-foreground">
+      {progress.remaining.map((name) => {
+        const s = stopping.get(name);
+        return (
+          <li key={name} className="flex items-center justify-between gap-3">
+            <span className="truncate font-medium">{name}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {s
+                ? `Stopping… saving world (${Math.round(s.elapsedSeconds)} s of up to ${Math.round(s.timeoutSeconds)} s)`
+                : "Waiting to stop"}
+            </span>
+          </li>
+        );
+      })}
+      {progress.starting ? (
+        <li className="text-xs text-muted-foreground">A server is still starting; it will be stopped once it is up.</li>
+      ) : null}
+      <li className="pt-1 text-xs text-muted-foreground">Waited {progress.waitedSeconds} s</li>
+    </ul>
   );
 }

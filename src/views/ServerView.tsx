@@ -270,9 +270,11 @@ export function ServerView({
         <Button
           variant="destructive"
           onClick={handleStop}
-          disabled={!running}
+          disabled={!running || displayRunInfo?.stopping === true}
         >
-          Stop Server
+          {displayRunInfo?.stopping
+            ? `Stopping… saving world (${Math.round(displayRunInfo.stop_elapsed_seconds ?? 0)} s)`
+            : "Stop Server"}
         </Button>
         <Button
           variant="outline"

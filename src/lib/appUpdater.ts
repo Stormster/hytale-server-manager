@@ -24,9 +24,6 @@ const DOWNLOAD_CANCELLED = "DOWNLOAD_CANCELLED";
 /** Ids for download attempts, so a cancel only hits the download it was meant for. Never 0. */
 let lastAttempt = Date.now();
 
-/** Game servers get this long to stop gracefully before the update is abandoned. */
-const STOP_SERVERS_TIMEOUT_MS = 120_000;
-
 export type Installer = "nsis" | "msi" | "deb" | "rpm" | "appimage" | "unknown";
 
 export interface AppUpdateInfo {
@@ -175,7 +172,10 @@ export async function downloadAndInstallAppUpdate(handlers: {
     activity = await serverActivityStrict();
     // Stopping servers can't end a game server update, so don't stop anything for one.
     if (activity.updating === null && isBusy(activity)) {
-      await stopAllServersAndWait(STOP_SERVERS_TIMEOUT_MS).catch(() => undefined);
+      // Waits as long as the backend may take to stop every server (each
+      // one's graceful window plus the kill phase), never a fixed shorter bound.
+      // If they still aren't stopped, the check below refuses to install.
+      await stopAllServersAndWait().catch(() => undefined);
       activity = await serverActivityStrict();
     }
   } catch (err) {
