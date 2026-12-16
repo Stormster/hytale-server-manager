@@ -89,7 +89,7 @@ test("third-party actions are pinned to a full commit SHA with the version in a 
   for (const file of [WORKFLOW, ...actionFiles()]) {
     for (const [, ref] of read(file).matchAll(/^\s*(?:-\s+)?uses:\s*(.+)$/gm)) {
       if (ref.startsWith("./")) continue;
-      assert.match(ref, /^[\w.-]+\/[\w.\/-]+@[0-9a-f]{40} # \S+/, `${file}: ${ref}`);
+      assert.match(ref, /^[\w.-]+\/[\w./-]+@[0-9a-f]{40} # \S+/, `${file}: ${ref}`);
     }
   }
 });

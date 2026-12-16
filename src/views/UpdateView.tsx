@@ -2,8 +2,6 @@ import { useState, useCallback, useRef, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { Separator } from "@/components/ui/separator";
-import { InfoRow } from "@/components/InfoRow";
 import { InstallServerDialog } from "@/components/InstallServerDialog";
 import {
   Dialog,
@@ -15,8 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { useUpdaterLocalStatus, useAllInstancesUpdateStatus } from "@/api/hooks/useUpdater";
-import { useSettings, useUpdateSettings } from "@/api/hooks/useSettings";
-import { useInstances } from "@/api/hooks/useInstances";
+import { useSettings } from "@/api/hooks/useSettings";
 import { useServerStatus } from "@/api/hooks/useServer";
 import { useAppInfo } from "@/api/hooks/useInfo";
 import { ManagerUpdateItem } from "@/components/ManagerUpdateItem";
@@ -24,12 +21,9 @@ import { useAppUpdate } from "@/components/AppUpdateProvider";
 import { useAllNitradoUpdateStatus } from "@/api/hooks/useMods";
 import { useAggregatedPendingUpdates } from "@/api/hooks/useAggregatedUpdates";
 import { useQueryClient } from "@tanstack/react-query";
-import { subscribeSSE } from "@/api/client";
 import { useUpdateFlow, useUpdateRefresh } from "@/api/hooks/useUpdateFlow";
 import type { ViewName } from "@/components/AppSidebar";
 import { Download, Loader2, RefreshCw, Package, Sparkles } from "lucide-react";
-import { buildSignInUrl, parseAuthOutput } from "@/lib/authOutput";
-import { openExternalUrl } from "@/lib/openUrl";
 import {
   ACTION_HIGHLIGHT_CLASS,
   ACTION_HIGHLIGHT_MS,
@@ -43,9 +37,7 @@ export interface UpdateViewProps {
 
 export function UpdateView({ onNavigate }: UpdateViewProps = {}) {
   const { data: settings } = useSettings();
-  const updateSettings = useUpdateSettings();
   const queryClient = useQueryClient();
-  const { data: instances } = useInstances();
   const refreshOnUpdateComplete = useUpdateRefresh();
   const {
     updating,
@@ -73,8 +65,6 @@ export function UpdateView({ onNavigate }: UpdateViewProps = {}) {
   const activeStatus = activeInstance !== "None" ? allUpdateStatus?.instances?.[activeInstance] : undefined;
   const rr = allUpdateStatus?.remote_release ?? null;
   const rp = allUpdateStatus?.remote_prerelease ?? null;
-  const remoteError = allUpdateStatus?.remote_error ?? null;
-  const remoteErrorKind = allUpdateStatus?.remote_error_kind ?? null;
   const updateAvailable = activeStatus?.update_available ?? false;
   const hasStatus = !!allUpdateStatus;
 
@@ -101,9 +91,6 @@ export function UpdateView({ onNavigate }: UpdateViewProps = {}) {
   const [updateLeaveDontShow, setUpdateLeaveDontShow] = useState(false);
   const [updateCurrentChoiceOpen, setUpdateCurrentChoiceOpen] = useState(false);
   const [pendingUpdateCurrentPatchline, setPendingUpdateCurrentPatchline] = useState<string>("release");
-  const [reauthRunning, setReauthRunning] = useState(false);
-  const authLinesRef = useRef<string[]>([]);
-  const autoOpenedAuthRef = useRef(false);
   const [pendingUpdate, setPendingUpdate] = useState<{
     type: "current";
     patchline: string;
@@ -155,51 +142,6 @@ export function UpdateView({ onNavigate }: UpdateViewProps = {}) {
       }
     };
   }, []);
-
-  const handleReauth = useCallback(() => {
-    if (reauthRunning) return;
-    setReauthRunning(true);
-    authLinesRef.current = [];
-    autoOpenedAuthRef.current = false;
-
-    subscribeSSE(
-      "/api/auth/refresh",
-      {
-        onEvent(event, data) {
-          const d = data as Record<string, unknown>;
-          if (event === "output") {
-            const line = String(d.line ?? "");
-            authLinesRef.current = [...authLinesRef.current, line];
-            if (!autoOpenedAuthRef.current) {
-              const { authUrl } = parseAuthOutput(authLinesRef.current);
-              if (authUrl) {
-                autoOpenedAuthRef.current = true;
-                void openExternalUrl(buildSignInUrl(authUrl));
-              }
-            }
-          } else if (event === "done") {
-            const code = Number(d.code ?? 1);
-            setReauthRunning(false);
-            queryClient.invalidateQueries({ queryKey: ["auth", "status"] });
-            queryClient.invalidateQueries({ queryKey: ["auth", "health"] });
-            queryClient.invalidateQueries({ queryKey: ["updater", "all-instances"] });
-            if (code === 0) {
-              toast.success("Auth refreshed successfully");
-            } else {
-              toast.error("Auth refresh failed. Please try again.");
-            }
-          }
-        },
-        onError() {
-          setReauthRunning(false);
-          toast.error("Connection error");
-        },
-      },
-      { method: "POST" }
-    );
-  }, [queryClient, reauthRunning]);
-
-  const doUpdate = doUpdateActual;
 
   const confirmAndRunUpdate = useCallback(
     (update: { type: "current"; patchline: string; graceful?: boolean } | { type: "all"; graceful?: boolean }) => {

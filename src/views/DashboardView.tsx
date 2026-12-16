@@ -87,7 +87,6 @@ interface SortableInstanceCardProps {
 function SortableInstanceCard({
   inst,
   activeInstance,
-  running,
   runningInstances,
   serverStatus,
   updateAvailable,

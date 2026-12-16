@@ -121,7 +121,7 @@ test("release pushes main and only its own tag; untracked files don't block it",
 test("a modified tracked file blocks the release", () => {
   const s = sandbox();
   try {
-    writeFileSync(join(s.work, "backend/config.py"), readFileSync(join(s.work, "backend/config.py"), "utf8") + "\n# edit\n");
+    writeFileSync(join(s.work, "backend/config.py"), `${readFileSync(join(s.work, "backend/config.py"), "utf8")}\n# edit\n`);
     const r = release(s.work, "patch");
     assert.equal(r.status, 1);
     assert.match(r.stderr, /tracked files have changes/);

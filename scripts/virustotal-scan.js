@@ -191,7 +191,7 @@ async function main() {
 
   try {
     await stat(BUNDLE_DIR);
-  } catch (e) {
+  } catch {
     console.error("Bundle directory not found:", BUNDLE_DIR);
     console.error("Run 'npm run tauri build' first.");
     process.exit(1);

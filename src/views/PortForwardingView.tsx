@@ -107,7 +107,7 @@ export function PortForwardingView() {
   const [upnpRunning, setUpnpRunning] = useState(false);
   const [upnpResult, setUpnpResult] = useState<{ results: Record<string, boolean>; discovery_ok: boolean } | null>(null);
   const [showPublicIp, setShowPublicIp] = useState(false);
-  const [upnpStatus, setUpnpStatus] = useState<{ available: boolean } | null>(null);
+  const [, setUpnpStatus] = useState<{ available: boolean } | null>(null);
   const [routerExpanded, setRouterExpanded] = useState(false);
   const [addRulesRunning, setAddRulesRunning] = useState(false);
   const [addRulesResult, setAddRulesResult] = useState<{ ok: boolean; added: number; message: string } | null>(null);

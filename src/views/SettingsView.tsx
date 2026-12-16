@@ -3,7 +3,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { AuthFlowDisplay } from "@/components/AuthFlowDisplay";
 import { InfoRow } from "@/components/InfoRow";
 import {

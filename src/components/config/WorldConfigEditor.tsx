@@ -43,7 +43,6 @@ export function WorldConfigEditor({
   statusMsg,
   onSave,
   isSaving,
-  worldName,
 }: WorldConfigEditorProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
 

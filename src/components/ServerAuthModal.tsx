@@ -46,7 +46,7 @@ export function ServerAuthModal({
     try {
       await api("/api/server/command", {
         method: "POST",
-        body: JSON.stringify({ command: cmd + "\n" }),
+        body: JSON.stringify({ command: `${cmd}\n` }),
       });
     } catch {
       // Ignore

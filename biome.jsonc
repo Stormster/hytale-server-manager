@@ -1,0 +1,81 @@
+{
+  // Biome is the single linter and formatter for TS/TSX/JS/CSS/JSON. Rust uses cargo fmt,
+  // Python uses ruff (see pyproject.toml).
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    "includes": [
+      "**",
+      "!**/node_modules",
+      "!**/dist",
+      "!**/src-tauri",
+      "!**/backend",
+      "!**/release",
+      "!package-lock.json"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100,
+    "lineEnding": "auto"
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "double",
+      "semicolons": "always",
+      "trailingCommas": "all",
+      "arrowParentheses": "always"
+    }
+  },
+  "css": { "parser": { "tailwindDirectives": true } },
+  "assist": { "actions": { "source": { "organizeImports": "on" } } },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "correctness": {
+        // ~25 existing effects list extra deps on purpose (re-run when a view becomes active,
+        // refetch on id change) or omit stable callbacks. Rewriting them blind could cause
+        // loops, so they warn for now; clear them one effect at a time, then set "error".
+        "useExhaustiveDependencies": "warn",
+        "useHookAtTopLevel": "error"
+      },
+      "a11y": {
+        // Plain <button>s here are never inside a <form>, so the implicit type="submit" is
+        // harmless. Warn so new code adds type="button", but don't block on the old code.
+        "useButtonType": "warn",
+        // Click handlers on divs for focus/scroll bookkeeping, not real controls.
+        "noStaticElementInteractions": "warn"
+      },
+      "suspicious": {
+        // Keys on append-only or reorder-free lists (console lines, editor rows).
+        "noArrayIndexKey": "off",
+        // The few `any`s are at untyped addon/JSON boundaries. Warn, don't block.
+        "noExplicitAny": "warn",
+        "noAssignInExpressions": "warn",
+        "useIterableCallbackReturn": "warn",
+        // scripts/tests/release-workflow.test.mjs exports helpers that other tests import.
+        "noExportsInTest": "off",
+        // src/index.css is Tailwind v3: @tailwind and @apply are not standard at-rules.
+        "noUnknownAtRules": "off"
+      },
+      "style": {
+        // `!` after getElementById and refs that are set before use; tsc strict covers the rest.
+        "noNonNullAssertion": "off"
+      },
+      "complexity": {
+        // index.css uses !important deliberately to override third-party (Radix/sonner) styles.
+        "noImportantStyles": "off"
+      }
+    }
+  },
+  "overrides": [
+    {
+      // TEMPORARY: fix/graceful-stop is editing these files. Once it has merged, delete this
+      // override and fix what Biome reports.
+      "includes": ["src/views/DashboardView.tsx"],
+      "linter": { "rules": { "complexity": { "noUselessFragments": "off" } } }
+    }
+  ]
+}

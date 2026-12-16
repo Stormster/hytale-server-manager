@@ -152,7 +152,6 @@ export function ServerConsole({
   const [customCommands, setCustomCommands] = useState<ConsoleCommand[]>([]);
 
   const builtInCommands = getMainCommandsList([]);
-  const mainCommands = getMainCommandsList(customCommands);
   const allFlat = getAllCommandsFlat(customCommands);
 
   const refreshCustomCommands = useCallback(async () => {
@@ -246,7 +245,7 @@ export function ServerConsole({
     try {
       await api("/api/server/command", {
         method: "POST",
-        body: JSON.stringify({ command: cmd + "\n" }),
+        body: JSON.stringify({ command: `${cmd}\n` }),
       });
     } catch {
       // Ignore - server might not support stdin
