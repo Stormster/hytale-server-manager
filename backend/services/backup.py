@@ -445,6 +445,7 @@ def restore_backup(entry: BackupEntry) -> None:
 
 
 def _restore_backup(entry: BackupEntry) -> None:
+    from services import autorestart
     from services.server import is_instance_running
     from services.settings import get_active_instance
 
@@ -459,9 +460,15 @@ def _restore_backup(entry: BackupEntry) -> None:
         )
 
     active = get_active_instance()
-    if active and is_instance_running(active):
-        raise ValueError("Stop the server before restoring a backup.")
-    _ensure_not_stopping_elsewhere(active)
+
+    def _check_stopped() -> None:
+        if active and is_instance_running(active):
+            raise ValueError("Stop the server before restoring a backup.")
+        _ensure_not_stopping_elsewhere(active)
+
+    # Cancels and holds a crash restart, so none can start the server
+    # mid-restore, also for a crash reported only after this check.
+    autorestart.hold_checked(active, "restore", _check_stopped)
 
     server_dir = resolve_instance(SERVER_DIR)
 
@@ -644,13 +651,18 @@ def restore_hytale_world_backup(filename: str) -> None:
 
 def _restore_hytale_world_backup(filename: str) -> None:
     from config import SERVER_DIR
+    from services import autorestart
     from services.server import is_instance_running
     from services.settings import get_active_instance
 
     active = get_active_instance()
-    if active and is_instance_running(active):
-        raise ValueError("Stop the server before restoring a world backup.")
-    _ensure_not_stopping_elsewhere(active)
+
+    def _check_stopped() -> None:
+        if active and is_instance_running(active):
+            raise ValueError("Stop the server before restoring a world backup.")
+        _ensure_not_stopping_elsewhere(active)
+
+    autorestart.hold_checked(active, "restore", _check_stopped)  # see restore_backup
 
     server_dir = resolve_instance(SERVER_DIR)
     backups_root = os.path.join(server_dir, "backups")

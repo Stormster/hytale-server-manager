@@ -7,10 +7,11 @@ import json
 from collections import deque
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
+from services import autorestart
 from services import server as server_svc
 
 router = APIRouter()
@@ -58,6 +59,13 @@ class _ConsoleManager:
             except Exception:
                 pass
 
+    def prepare_restart(self, line: str):
+        """A crash restart: the console is live again. Keeps the buffer, so the
+        crash output stays visible above the new boot log."""
+        self.server_active = True
+        self.last_exit_code = None
+        self.push_line(line)
+
     def on_output(self, line: str):
         if self._loop:
             self._loop.call_soon_threadsafe(self.push_line, line)
@@ -76,6 +84,28 @@ def _get_console(instance_name: str) -> _ConsoleManager:
     return _consoles[instance_name]
 
 
+def _auto_restart_start(instance_name: str, on_output, on_done) -> bool:
+    """services/autorestart's starter: restart after a crash with the console
+    attached (also for a server first started by the addon without one)."""
+    console = _consoles.get(instance_name)
+    loop = console._loop if console is not None else None
+    if console is not None and loop is not None and not loop.is_closed():
+        try:
+            loop.call_soon_threadsafe(
+                console.prepare_restart, "[Manager] Restarting the server after a crash..."
+            )
+            on_output, on_done = console.on_output, console.on_done
+        except RuntimeError:
+            pass  # loop closed meanwhile: restart with the original callbacks
+    thread = server_svc.start(
+        instance_name, on_output=on_output, on_done=on_done, auto_restart=True
+    )
+    return thread is not None
+
+
+autorestart.set_starter(_auto_restart_start)
+
+
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
@@ -83,6 +113,9 @@ def _get_console(instance_name: str) -> _ConsoleManager:
 
 @router.get("/status")
 def status():
+    # First: a restart firing during this call then shows as running below
+    # instead of in neither field.
+    auto_restart = autorestart.get_status()
     running_instance = server_svc.get_running_instance()
     running_instances = []
     # Cache resource usage per instance so we don't call get_resource_usage
@@ -155,6 +188,9 @@ def status():
         "update_in_progress": update_in_progress,
         # Instances an old manager backend is still stopping (can't start yet).
         "stopping_elsewhere": sorted(server_svc.get_servers_stopping_elsewhere()),
+        # Crash and auto-restart state per instance (only instances with
+        # something to show); see services/autorestart.py.
+        "auto_restart": auto_restart,
     }
 
 
@@ -261,6 +297,73 @@ def stop(body: dict = Body(default=None)):
             status_code=500,
         )
     return {"ok": True}
+
+
+@router.post("/auto-restart/cancel")
+def cancel_auto_restart(body: dict = Body(default=None)):
+    """ "Stop restarting": cancel the pending crash restart of `instance`
+    (default: the active instance). The crash state stays visible in /status."""
+    from services.settings import get_active_instance
+
+    inst = (body or {}).get("instance") or get_active_instance()
+    if not inst or not isinstance(inst, str):
+        return JSONResponse({"ok": False, "error": "No instance specified"}, status_code=400)
+    return {"ok": True, "cancelled": autorestart.cancel(inst, reason="user")}
+
+
+@router.put("/auto-restart")
+def set_auto_restart(body: dict = Body(...)):
+    """Turn crash auto-restart on or off for `instance` (`enabled`: bool, default on).
+    Turning it off also cancels a pending restart."""
+    inst = body.get("instance")
+    enabled = body.get("enabled")
+    if not inst or not isinstance(inst, str):
+        return JSONResponse({"ok": False, "error": "instance is required"}, status_code=400)
+    if not isinstance(enabled, bool):
+        return JSONResponse(
+            {"ok": False, "error": "enabled must be true or false"}, status_code=400
+        )
+    from services.settings import _validate_instance_name_for_settings
+
+    try:
+        _validate_instance_name_for_settings(inst)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    autorestart.set_enabled(inst, enabled)
+    return {"ok": True, "instance": inst, "enabled": autorestart.is_enabled(inst)}
+
+
+@router.get("/events")
+async def events(request: Request, last_event_id: str | None = None):
+    """SSE stream of server lifecycle events for desktop notifications.
+
+    Events: `crashed`, `restarting`, `gave_up`, `restart_cancelled`; data is
+    the instance's auto-restart state (as in /status `auto_restart`) plus `at`.
+    Each event has an `id:`; a reconnecting EventSource sends Last-Event-ID
+    (or pass ?last_event_id=) and gets the events it missed replayed.
+    """
+    if last_event_id is None:
+        last_event_id = request.headers.get("last-event-id")
+    queue, backlog = autorestart.subscribe(asyncio.get_running_loop(), last_event_id)
+
+    def _format(event) -> str:
+        event_id, event_type, data = event
+        return f"id: {event_id}\nevent: {event_type}\ndata: {json.dumps(data)}\n\n"
+
+    async def generate():
+        try:
+            for event in backlog:
+                yield _format(event)
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=30)
+                    yield _format(event)
+                except TimeoutError:
+                    yield "event: ping\ndata: {}\n\n"
+        finally:
+            autorestart.unsubscribe(queue)
+
+    return StreamingResponse(generate(), media_type="text/event-stream")
 
 
 @router.post("/command")

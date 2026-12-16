@@ -47,12 +47,31 @@ def get_last_update_finished() -> Optional[tuple[float, str]]:
         return _last_update_finished
 
 
+# The instances an update of all ("__update_all__") is updating, once known.
+_update_targets: Optional[frozenset[str]] = None
+
+
+def get_update_targets() -> Optional[frozenset[str]]:
+    """Instances the running update of all instances updates (and may stop),
+    or None when no such update runs or it hasn't picked them yet."""
+    with _update_lock:
+        return _update_targets
+
+
+def _set_update_targets(names: Optional[set[str]]) -> None:
+    global _update_targets
+    with _update_lock:
+        _update_targets = frozenset(names) if names is not None else None
+
+
 def _set_update_in_progress(instance_name: Optional[str]) -> None:
     with _update_lock:
-        global _update_in_progress, _last_update_finished
+        global _update_in_progress, _last_update_finished, _update_targets
         if instance_name is None and _update_in_progress is not None:
             _last_update_finished = (time.monotonic(), _update_in_progress)
         _update_in_progress = instance_name
+        if instance_name is None:
+            _update_targets = None
 
 
 CACHE_ZIP = "server.zip"
@@ -581,6 +600,8 @@ def perform_update_all(
                 if on_done:
                     on_done(True, "All instances are already up to date.", None)
                 return
+            # Crash auto-restart: only these instances' exits are the update's.
+            _set_update_targets({name for name, _ in to_update})
 
             # Group by patchline to minimize downloads
             by_patchline: dict[str, list[tuple[str, dict]]] = {}

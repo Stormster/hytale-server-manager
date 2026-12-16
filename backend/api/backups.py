@@ -50,8 +50,13 @@ def restore_world_snapshot(filename: str):
 
 @router.post("")
 def create_backup(body: CreateBackupRequest):
+    from services import autorestart
+    from services.settings import get_active_instance
+
     try:
-        entry = bk.create_backup(label=body.label)
+        # A crash restart that comes due mid-copy waits until the copy is done.
+        with autorestart.postponing(get_active_instance()):
+            entry = bk.create_backup(label=body.label)
         return entry.to_dict()
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))

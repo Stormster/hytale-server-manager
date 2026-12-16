@@ -329,16 +329,20 @@ def delete_instance(name: str, delete_files: bool = True) -> None:
     if not os.path.isdir(dest):
         raise ValueError(f"Instance '{name}' not found")
 
+    from services import autorestart
     from services import server as server_svc
 
     # Refuses while a scheduled backup or restore works on this instance.
     with server_svc.instance_operation(name, "delete"):
-        _ensure_instance_stopped(name)
+        # No crash restart may start it while it goes, also for a crash
+        # reported only after this check (the hold outlives forget()).
+        autorestart.hold_checked(name, "delete", lambda: _ensure_instance_stopped(name))
 
         if settings.get_active_instance() == name:
             settings.set_active_instance("")
 
         if delete_files:
+            autorestart.forget(name)
             shutil.rmtree(dest)
             order = [n for n in settings.get_instance_order() if n != name]
             settings.set_instance_order(order)
@@ -368,16 +372,18 @@ def rename_instance(old_name: str, new_name: str) -> dict:
     if os.path.exists(new_path):
         raise ValueError(f"Instance '{new_name}' already exists")
 
-    from services import backup_schedule
+    from services import autorestart, backup_schedule
     from services import server as server_svc
 
     # Refuses while a scheduled backup or restore works on this instance.
     with server_svc.instance_operation(old_name, "rename"):
-        _ensure_instance_stopped(old_name)
+        # No crash restart may start it mid-rename (see delete_instance).
+        autorestart.hold_checked(old_name, "rename", lambda: _ensure_instance_stopped(old_name))
 
         os.rename(old, new_path)
         settings.rename_instance_data(old_name, new_name)
         backup_schedule.rename_state(old_name, new_name)
+        autorestart.forget(old_name)
 
     # Update active if it was the renamed one
     if settings.get_active_instance() == old_name:

@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from config import SERVER_DIR
+from services import autorestart
 from services import mods as mods_svc
 from services import server as server_svc
 from utils.paths import resolve_instance
@@ -137,6 +138,28 @@ def ensure_webserver_port():
     return {"ok": True}
 
 
+def _running_or_hold(inst: str | None) -> bool:
+    """True when the instance's server runs (the caller refuses). Otherwise
+    cancels and holds a pending crash restart, so the JVM can't start while
+    mod files are being changed (a locked jar on Windows, a half-copied mod)."""
+    if not inst:
+        return False
+    try:
+        autorestart.hold_checked(inst, "mods", lambda: _raise_if_running(inst))
+    except _Running:
+        return True
+    return False
+
+
+class _Running(Exception):
+    pass
+
+
+def _raise_if_running(inst: str) -> None:
+    if server_svc.is_instance_running(inst):
+        raise _Running
+
+
 @router.post("/upload")
 def upload_mods(files: list[UploadFile] = File(...)):
     """Upload .jar file(s) to the mods folder. Requires server stopped.
@@ -147,7 +170,7 @@ def upload_mods(files: list[UploadFile] = File(...)):
     from services.settings import get_active_instance
 
     inst = get_active_instance()
-    if inst and server_svc.is_instance_running(inst):
+    if _running_or_hold(inst):
         return JSONResponse(
             {"ok": False, "error": "Stop the server before adding mods."},
             status_code=409,
@@ -187,7 +210,7 @@ def install_required_mods():
     from services.settings import get_active_instance
 
     inst = get_active_instance()
-    if inst and server_svc.is_instance_running(inst):
+    if _running_or_hold(inst):
         return JSONResponse(
             {"ok": False, "error": "Stop this instance's server before installing required mods."},
             status_code=409,
@@ -214,7 +237,7 @@ def toggle_mod(body: ToggleRequest):
     from services.settings import get_active_instance
 
     inst = get_active_instance()
-    if inst and server_svc.is_instance_running(inst):
+    if _running_or_hold(inst):
         return JSONResponse(
             {
                 "ok": False,
