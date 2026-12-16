@@ -27,6 +27,12 @@ def is_remote_enabled() -> bool:
 
 DOWNLOADER_WINDOWS = "hytale-downloader-windows-amd64.exe"
 DOWNLOADER_LINUX = "hytale-downloader-linux-amd64"
+# Downloader builds known to exist, by platform.machine() (lowercased). Hytale only
+# publishes linux-amd64 today; add an arm64 entry here when one is released.
+DOWNLOADER_LINUX_BY_ARCH = {
+    "x86_64": DOWNLOADER_LINUX,
+    "amd64": DOWNLOADER_LINUX,
+}
 DOWNLOADER_ZIP_URL = "https://downloader.hytale.com/hytale-downloader.zip"
 CREDENTIALS_FILE = ".hytale-downloader-credentials.json"
 VERSION_FILE = "server_version.txt"

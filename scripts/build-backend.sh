@@ -27,7 +27,14 @@ if [ ! -f "$ROOT_DIR/backend/dist/server-manager-backend" ]; then
 fi
 
 mkdir -p "$ROOT_DIR/src-tauri/binaries"
-SIDECAR="server-manager-backend-x86_64-unknown-linux-gnu"
+# Tauri names sidecars after the Rust host triple (x86_64-unknown-linux-gnu,
+# aarch64-unknown-linux-gnu, ...), so ask rustc instead of assuming x86-64.
+TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
+if [ -z "$TRIPLE" ]; then
+    echo "ERROR: could not read the host target triple from 'rustc -vV'. Is Rust installed?"
+    exit 1
+fi
+SIDECAR="server-manager-backend-${TRIPLE}"
 cp -f "$ROOT_DIR/backend/dist/server-manager-backend" "$ROOT_DIR/src-tauri/binaries/${SIDECAR}"
 cp -f "$ROOT_DIR/backend/dist/server-manager-backend" "$ROOT_DIR/src-tauri/${SIDECAR}"
 

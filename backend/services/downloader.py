@@ -9,6 +9,7 @@ Credentials stay in root_dir (user's servers folder) as the downloader uses cwd.
 
 import os
 import io
+import platform
 import sys
 import subprocess
 import zipfile
@@ -20,6 +21,7 @@ import requests
 from config import (
     DOWNLOADER_WINDOWS,
     DOWNLOADER_LINUX,
+    DOWNLOADER_LINUX_BY_ARCH,
     DOWNLOADER_ZIP_URL,
     CREDENTIALS_FILE,
 )
@@ -55,8 +57,22 @@ def cancel_auth() -> bool:
 def get_downloader_exe() -> str:
     """Return the downloader binary name for the current platform."""
     if sys.platform == "linux":
-        return DOWNLOADER_LINUX
+        # Unsupported CPUs fall back to the amd64 name; downloader_unsupported_reason()
+        # explains why it can't work there.
+        return DOWNLOADER_LINUX_BY_ARCH.get(platform.machine().lower(), DOWNLOADER_LINUX)
     return DOWNLOADER_WINDOWS
+
+
+def downloader_unsupported_reason() -> str | None:
+    """Why the Hytale downloader can't run on this machine, or None if it can."""
+    if sys.platform == "linux":
+        machine = platform.machine().lower()
+        if machine not in DOWNLOADER_LINUX_BY_ARCH:
+            return (
+                f"The Hytale downloader is only published for x86-64 Linux (this machine is {machine or 'unknown'}). "
+                "Download the server files on an x86-64 machine and copy them into the instance folder."
+            )
+    return None
 
 
 def _program_dir() -> str:
@@ -102,6 +118,9 @@ def has_credentials() -> bool:
 
 def check_downloader_runnable() -> tuple[bool, str | None]:
     """Verify the downloader exists and can run. Returns (ok, error_message)."""
+    unsupported = downloader_unsupported_reason()
+    if unsupported:
+        return False, unsupported
     if not has_downloader():
         return False, "Hytale downloader is missing. Go to Settings and download it first."
     from services.settings import get_root_dir
@@ -133,6 +152,11 @@ def fetch_downloader(
 ) -> threading.Thread:
     def _worker():
         try:
+            unsupported = downloader_unsupported_reason()
+            if unsupported:
+                if on_done:
+                    on_done(False, unsupported)
+                return
             if on_status:
                 on_status("Downloading Hytale downloader...")
             headers = {
@@ -164,7 +188,7 @@ def fetch_downloader(
                             break
                 if not exe_name and sys.platform == "linux":
                     for name in zf.namelist():
-                        if "linux" in name.lower() and "amd64" in name:
+                        if "linux" in name.lower() and "amd64" in name:  # only amd64 is published
                             exe_name = name
                             break
 
