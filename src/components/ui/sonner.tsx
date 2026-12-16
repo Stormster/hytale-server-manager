@@ -18,13 +18,15 @@ const Toaster = ({ ...props }: ToasterProps) => {
         error: <OctagonX className="h-4 w-4" />,
         loading: <LoaderCircle className="h-4 w-4 animate-spin" />,
       }}
+      // Sonner injects its own unlayered CSS, which beats Tailwind 4's layered utilities, so
+      // these classes are important (Tailwind 3 won on specificity alone).
       toastOptions={{
         classNames: {
           toast:
-            "group toast group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg",
-          description: "group-[.toast]:text-muted-foreground",
-          actionButton: "group-[.toast]:bg-primary group-[.toast]:text-primary-foreground",
-          cancelButton: "group-[.toast]:bg-muted group-[.toast]:text-muted-foreground",
+            "group toast group-[.toaster]:bg-background! group-[.toaster]:text-foreground! group-[.toaster]:border-border! group-[.toaster]:shadow-lg!",
+          description: "group-[.toast]:text-muted-foreground!",
+          actionButton: "group-[.toast]:bg-primary! group-[.toast]:text-primary-foreground!",
+          cancelButton: "group-[.toast]:bg-muted! group-[.toast]:text-muted-foreground!",
         },
       }}
       {...props}

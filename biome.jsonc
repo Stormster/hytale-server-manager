@@ -56,9 +56,7 @@
         "noAssignInExpressions": "warn",
         "useIterableCallbackReturn": "warn",
         // scripts/tests/release-workflow.test.mjs exports helpers that other tests import.
-        "noExportsInTest": "off",
-        // src/index.css is Tailwind v3: @tailwind and @apply are not standard at-rules.
-        "noUnknownAtRules": "off"
+        "noExportsInTest": "off"
       },
       "style": {
         // `!` after getElementById and refs that are set before use; tsc strict covers the rest.
