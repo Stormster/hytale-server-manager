@@ -20,6 +20,14 @@ from utils.atomic_io import atomic_write_json
 from utils.paths import ensure_dir, resolve_instance, resolve_instance_by_name
 
 _META_FILE = "backup_info.json"
+# A backup is copied into "<_STAGING_PREFIX><pid>-<name>" and renamed into place
+# only after its metadata is written, so an interrupted copy never shows up as a
+# (restorable-looking) manual backup. list_backups skips these folders.
+_STAGING_PREFIX = ".incomplete-"
+# Backup types. Only SCHEDULED backups are ever deleted automatically (retention).
+BACKUP_TYPE_MANUAL = "manual"
+BACKUP_TYPE_PRE_UPDATE = "pre-update"
+BACKUP_TYPE_SCHEDULED = "scheduled"
 
 
 # ---------------------------------------------------------------------------
@@ -35,7 +43,9 @@ class BackupEntry:
         self.folder_name = os.path.basename(path)
 
         # Defaults
-        self.backup_type = "manual"  # "manual" | "pre-update"
+        # "manual" | "pre-update" | "scheduled". Missing or unreadable metadata
+        # stays "manual", so retention (scheduled only) never deletes it.
+        self.backup_type = "manual"
         self.label = "Manual backup"
         self.from_version: str | None = None
         self.from_patchline: str | None = None
@@ -206,17 +216,27 @@ def _copy_server_for_backup(
 # ---------------------------------------------------------------------------
 
 
-def list_backups() -> list[BackupEntry]:
-    backup_root = resolve_instance(BACKUP_DIR)
-    if not os.path.isdir(backup_root):
+def _list_backups_in(backup_root: str) -> list[BackupEntry]:
+    if not backup_root or not os.path.isdir(backup_root):
         return []
     entries = []
     for name in os.listdir(backup_root):
+        if name.startswith(_STAGING_PREFIX):
+            continue  # a backup still being written (or an interrupted one)
         full = os.path.join(backup_root, name)
         if os.path.isdir(full):
             entries.append(BackupEntry(full))
     entries.sort(key=lambda e: e.created, reverse=True)
     return entries
+
+
+def list_backups() -> list[BackupEntry]:
+    return _list_backups_in(resolve_instance(BACKUP_DIR))
+
+
+def list_backups_for_instance(instance_name: str) -> list[BackupEntry]:
+    """Backups of a specific instance, newest first."""
+    return _list_backups_in(resolve_instance_by_name(instance_name, BACKUP_DIR))
 
 
 def find_backup(folder_name: str) -> BackupEntry | None:
@@ -227,24 +247,59 @@ def find_backup(folder_name: str) -> BackupEntry | None:
     return None
 
 
+def _staging_pid(name: str) -> Optional[int]:
+    rest = name[len(_STAGING_PREFIX) :]
+    pid, _, _ = rest.partition("-")
+    return int(pid) if pid.isdigit() else None
+
+
+def cleanup_stale_staging(instance_name: str) -> list[str]:
+    """Remove half-written backup folders left by a manager process that died.
+
+    Only folders whose writer process is gone are removed; a live writer (this
+    process, or another manager backend still running) keeps its folder.
+    """
+    from services.server import _pid_alive
+
+    backup_root = resolve_instance_by_name(instance_name, BACKUP_DIR)
+    if not backup_root or not os.path.isdir(backup_root):
+        return []
+    removed = []
+    for name in os.listdir(backup_root):
+        if not name.startswith(_STAGING_PREFIX):
+            continue
+        pid = _staging_pid(name)
+        if pid is None or pid == os.getpid() or _pid_alive(pid):
+            continue
+        path = os.path.join(backup_root, name)
+        if os.path.isdir(path) and not os.path.islink(path):
+            shutil.rmtree(path, ignore_errors=True)
+            removed.append(name)
+    return removed
+
+
 def create_backup_for_instance(
     instance_name: str,
     label: Optional[str] = None,
     *,
     exclude_server_cache: bool = False,
+    backup_type: Optional[str] = None,
 ) -> BackupEntry:
-    """Create a backup for a specific instance."""
+    """Create a backup for a specific instance.
+
+    ``backup_type`` is inferred from the label ("update from ..." is a
+    pre-update backup, anything else manual) unless given; only the scheduler
+    passes BACKUP_TYPE_SCHEDULED.
+
+    The copy goes into a staging folder that is renamed into place after its
+    metadata is written, so a failed or interrupted backup never appears in the
+    list. A failed copy is removed.
+    """
     from services.server import is_instance_running
 
     backup_root = ensure_dir(resolve_instance_by_name(instance_name, BACKUP_DIR))
     now = datetime.now()
     folder_name = now.strftime("backup_%Y-%m-%d_%I%M%p")
-
-    dest = os.path.join(backup_root, folder_name)
-    counter = 1
-    while os.path.exists(dest):
-        dest = os.path.join(backup_root, f"{folder_name}_{counter}")
-        counter += 1
 
     server_dir = resolve_instance_by_name(instance_name, SERVER_DIR)
     if not os.path.isdir(server_dir):
@@ -256,40 +311,77 @@ def create_backup_for_instance(
 
     server_was_running = is_instance_running(instance_name) or is_stopping_elsewhere(instance_name)
 
-    os.makedirs(dest, exist_ok=True)
-    _copy_server_for_backup(
-        server_dir,
-        os.path.join(dest, "Server"),
-        exclude_server_cache=exclude_server_cache,
-    )
+    staging = os.path.join(backup_root, f"{_STAGING_PREFIX}{os.getpid()}-{folder_name}")
+    counter = 1
+    while True:
+        try:
+            os.makedirs(staging)  # no exist_ok: each backup owns its staging folder
+            break
+        except FileExistsError:
+            staging = os.path.join(
+                backup_root, f"{_STAGING_PREFIX}{os.getpid()}-{folder_name}_{counter}"
+            )
+            counter += 1
 
-    for name in ("Assets.zip", "start.bat", "start.sh", VERSION_FILE, PATCHLINE_FILE):
-        src = resolve_instance_by_name(instance_name, name)
-        if os.path.isfile(src):
-            shutil.copy2(src, dest)
-
-    extra = {"server_was_running": True} if server_was_running else {}
-    if label and "update from" in label.lower():
-        m = re.match(
-            r"update from\s+(\S+)\s+\(([^)]+)\)\s+to\s+(\S+)\s+\(([^)]+)\)",
-            label,
-            re.IGNORECASE,
+    try:
+        _copy_server_for_backup(
+            server_dir,
+            os.path.join(staging, "Server"),
+            exclude_server_cache=exclude_server_cache,
         )
-        if m:
+
+        for name in ("Assets.zip", "start.bat", "start.sh", VERSION_FILE, PATCHLINE_FILE):
+            src = resolve_instance_by_name(instance_name, name)
+            if os.path.isfile(src):
+                shutil.copy2(src, staging)
+
+        extra = {"server_was_running": True} if server_was_running else {}
+        if backup_type == BACKUP_TYPE_SCHEDULED:
             _save_meta(
-                dest,
-                backup_type="pre-update",
-                label="Pre-update backup",
-                from_version=m.group(1),
-                from_patchline=m.group(2),
-                to_version=m.group(3),
-                to_patchline=m.group(4),
+                staging,
+                backup_type=BACKUP_TYPE_SCHEDULED,
+                label=label or "Scheduled backup",
                 **extra,
             )
+        elif label and "update from" in label.lower():
+            m = re.match(
+                r"update from\s+(\S+)\s+\(([^)]+)\)\s+to\s+(\S+)\s+\(([^)]+)\)",
+                label,
+                re.IGNORECASE,
+            )
+            if m:
+                _save_meta(
+                    staging,
+                    backup_type="pre-update",
+                    label="Pre-update backup",
+                    from_version=m.group(1),
+                    from_patchline=m.group(2),
+                    to_version=m.group(3),
+                    to_patchline=m.group(4),
+                    **extra,
+                )
+            else:
+                _save_meta(staging, backup_type="pre-update", label=label, **extra)
         else:
-            _save_meta(dest, backup_type="pre-update", label=label, **extra)
-    else:
-        _save_meta(dest, backup_type="manual", label=label or "Manual backup", **extra)
+            _save_meta(staging, backup_type="manual", label=label or "Manual backup", **extra)
+
+        # Rename into the first free final name. os.rename never replaces a
+        # non-empty folder, so two backups in the same minute can't collide.
+        dest = os.path.join(backup_root, folder_name)
+        counter = 1
+        while True:
+            if not os.path.exists(dest):
+                try:
+                    os.rename(staging, dest)
+                    break
+                except OSError:
+                    if not os.path.exists(dest):
+                        raise
+            dest = os.path.join(backup_root, f"{folder_name}_{counter}")
+            counter += 1
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
 
     return BackupEntry(dest)
 
@@ -316,7 +408,26 @@ def _ensure_not_stopping_elsewhere(instance_name: Optional[str]) -> None:
         raise ValueError(server_svc.STOPPING_ELSEWHERE_MESSAGE)
 
 
+def _restore_operation(instance_name: Optional[str]):
+    """Hold the instance's "restore" operation (refuses while a scheduled backup,
+    delete or rename runs; start() refuses while it is held)."""
+    import contextlib
+
+    from services import server as server_svc
+
+    if not instance_name:
+        return contextlib.nullcontext()
+    return server_svc.instance_operation(instance_name, "restore")
+
+
 def restore_backup(entry: BackupEntry) -> None:
+    from services.settings import get_active_instance
+
+    with _restore_operation(get_active_instance()):
+        _restore_backup(entry)
+
+
+def _restore_backup(entry: BackupEntry) -> None:
     from services.server import is_instance_running
     from services.settings import get_active_instance
 
@@ -366,7 +477,11 @@ def restore_backup(entry: BackupEntry) -> None:
 
 
 def rename_backup(entry: BackupEntry, new_label: str) -> None:
-    """Update the backup's label in backup_info.json."""
+    """Update the backup's label in backup_info.json.
+
+    Renaming a scheduled backup makes it a manual one: the user has picked it
+    out, so retention must not delete it any more.
+    """
     meta_path = os.path.join(entry.path, _META_FILE)
     data = {}
     if os.path.isfile(meta_path):
@@ -379,6 +494,9 @@ def rename_backup(entry: BackupEntry, new_label: str) -> None:
     data["label"] = new_label.strip() or "Manual backup"
     if "type" not in data:
         data["type"] = entry.backup_type
+    if data.get("type") == BACKUP_TYPE_SCHEDULED:
+        data["type"] = BACKUP_TYPE_MANUAL
+        data["was_scheduled"] = True
     if "created" not in data and entry.created:
         data["created"] = entry.created.isoformat()
     atomic_write_json(meta_path, data)
@@ -387,6 +505,45 @@ def rename_backup(entry: BackupEntry, new_label: str) -> None:
 def delete_backup(entry: BackupEntry) -> None:
     if os.path.isdir(entry.path):
         shutil.rmtree(entry.path)
+
+
+def _is_link_or_junction(path: str) -> bool:
+    if os.path.islink(path):
+        return True
+    isjunction = getattr(os.path, "isjunction", None)
+    return bool(isjunction and isjunction(path))
+
+
+def delete_scheduled_backup(instance_name: str, folder_name: str) -> None:
+    """Delete one scheduled backup of *instance_name* (retention only).
+
+    Refuses (ValueError) anything that is not plainly a scheduled backup folder
+    directly inside the instance's backups folder: the type is re-read from
+    disk right before deleting, so a backup renamed (made manual) meanwhile, or
+    one with unreadable metadata, is kept.
+    """
+    if (
+        not folder_name
+        or folder_name in (".", "..")
+        or "/" in folder_name
+        or "\\" in folder_name
+        or folder_name.startswith(_STAGING_PREFIX)
+    ):
+        raise ValueError(f"Refusing to delete backup {folder_name!r}: invalid name.")
+    backup_root = resolve_instance_by_name(instance_name, BACKUP_DIR)
+    if not backup_root:
+        raise ValueError("No servers folder configured.")
+    path = os.path.join(backup_root, folder_name)
+    if _is_link_or_junction(path) or not os.path.isdir(path):
+        raise ValueError(f"Refusing to delete backup {folder_name!r}: not a backup folder.")
+    if os.path.normcase(os.path.realpath(os.path.dirname(path))) != os.path.normcase(
+        os.path.realpath(backup_root)
+    ):
+        raise ValueError(f"Refusing to delete backup {folder_name!r}: outside the backups folder.")
+    entry = BackupEntry(path)
+    if entry.backup_type != BACKUP_TYPE_SCHEDULED:
+        raise ValueError(f"Refusing to delete backup {folder_name!r}: not a scheduled backup.")
+    shutil.rmtree(path)
 
 
 # ---------------------------------------------------------------------------
@@ -462,6 +619,13 @@ def restore_hytale_world_backup(filename: str) -> None:
     Creates a pre-restore backup of current universe first.
     Server must be stopped.
     """
+    from services.settings import get_active_instance
+
+    with _restore_operation(get_active_instance()):
+        _restore_hytale_world_backup(filename)
+
+
+def _restore_hytale_world_backup(filename: str) -> None:
     from config import SERVER_DIR
     from services.server import is_instance_running
     from services.settings import get_active_instance

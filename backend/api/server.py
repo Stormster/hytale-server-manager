@@ -175,6 +175,13 @@ def _start_preflight(requested: str | None) -> tuple[str | None, JSONResponse | 
         return None, JSONResponse(
             {"ok": False, "error": "That instance is already running"}, status_code=409
         )
+    busy_op = server_svc.get_instance_operation(inst)
+    if busy_op is not None:
+        # A scheduled backup copy, restore, delete or rename is working on the files.
+        return None, JSONResponse(
+            {"ok": False, "error": server_svc.OPERATION_BUSY_MESSAGES.get(busy_op, busy_op)},
+            status_code=409,
+        )
     if server_svc.is_stopping_elsewhere(inst):
         # An old backend (the manager was relaunched) is still saving this
         # world; a second JVM would share its world files and port.

@@ -16,7 +16,8 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -42,6 +43,9 @@ class _ProcessEntry:
     done_callback: Callable[[int], None]
     psutil_process: object = None  # persistent psutil.Process for CPU tracking
     psutil_children: dict = field(default_factory=dict)  # pid -> psutil.Process for CPU tracking
+    # The command line the process was started with (scheduled backups read the
+    # Hytale backup directory from it: it is what the running server uses).
+    cmd: list[str] = field(default_factory=list)
 
 
 _server_processes: dict[str, _ProcessEntry] = {}
@@ -54,6 +58,80 @@ _stop_requested: set[str] = set()
 _last_exit_time: Optional[float] = None
 _last_exit_code: Optional[int] = None
 _per_instance_exit: dict[str, tuple[float, int]] = {}  # instance -> (time, code)
+
+# ---------------------------------------------------------------------------
+# Per-instance file operations. A scheduled backup, a restore, a delete or a
+# rename works on an instance's folder for a while; only one may run at a time,
+# and the server must not start meanwhile (a start during a backup copy would
+# tear the copy; a start during a restore would run a half-swapped world).
+# ---------------------------------------------------------------------------
+_ops_lock = threading.Lock()
+_ops_changed = threading.Condition(_ops_lock)
+_instance_ops: dict[str, str] = {}
+
+OPERATION_BUSY_MESSAGES = {
+    "backup": "A scheduled backup of this server is running. Try again when it finishes.",
+    "restore": "A backup is being restored for this server. Try again when it finishes.",
+    "delete": "This server is being deleted.",
+    "rename": "This server is being renamed. Try again in a moment.",
+}
+
+
+class InstanceBusyError(ValueError):
+    """Another file operation is running on this instance."""
+
+    def __init__(self, instance_name: str, operation: str):
+        self.instance_name = instance_name
+        self.operation = operation
+        super().__init__(
+            OPERATION_BUSY_MESSAGES.get(
+                operation, "Another operation is running on this server. Try again in a moment."
+            )
+        )
+
+
+@contextmanager
+def instance_operation(instance_name: str, operation: str) -> Iterator[None]:
+    """Hold *operation* on *instance_name* for the duration of the block.
+
+    Raises InstanceBusyError at once (never waits) when another operation holds
+    the instance. start() refuses while any operation is held.
+    """
+    with _ops_lock:
+        current = _instance_ops.get(instance_name)
+        if current is not None:
+            raise InstanceBusyError(instance_name, current)
+        _instance_ops[instance_name] = operation
+    try:
+        yield
+    finally:
+        with _ops_changed:
+            if _instance_ops.get(instance_name) == operation:
+                del _instance_ops[instance_name]
+            _ops_changed.notify_all()
+
+
+def get_instance_operation(instance_name: Optional[str]) -> Optional[str]:
+    """The file operation running on this instance ("backup", "restore", ...), else None."""
+    if not instance_name:
+        return None
+    with _ops_lock:
+        return _instance_ops.get(instance_name)
+
+
+def wait_for_instance_operation(instance_name: Optional[str], timeout: float) -> bool:
+    """Block until no file operation holds the instance. True when it is free."""
+    if not instance_name:
+        return True
+    deadline = time.monotonic() + max(0.0, timeout)
+    with _ops_changed:
+        while instance_name in _instance_ops:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            _ops_changed.wait(timeout=min(remaining, 1.0))
+    return True
+
 
 # ---------------------------------------------------------------------------
 # Graceful stop. A Hytale server saves the world while it shuts down, so a
@@ -295,6 +373,21 @@ def is_running() -> bool:
         if _starting:
             return True
         return any(p.process.poll() is None for p in _server_processes.values())
+
+
+def is_starting(instance_name: str) -> bool:
+    """True while a start (or the restart after exit code 8) is on its way up."""
+    with _server_lock:
+        return instance_name in _starting
+
+
+def get_running_command(instance_name: str) -> Optional[list[str]]:
+    """The command line of the instance's running server process, else None."""
+    with _server_lock:
+        entry = _server_processes.get(instance_name)
+        if entry is None or entry.process.poll() is not None:
+            return None
+        return list(entry.cmd)
 
 
 def is_instance_running(instance_name: str) -> bool:
@@ -648,6 +741,15 @@ def start(
             if on_done:
                 on_done(-1)
             return None
+        busy_op = get_instance_operation(inst)
+        if busy_op is not None:
+            # A scheduled backup copy, restore, delete or rename is working on
+            # this instance's files; a JVM now would tear or corrupt them.
+            if on_output:
+                on_output(f"[Manager] {OPERATION_BUSY_MESSAGES.get(busy_op, busy_op)}")
+            if on_done:
+                on_done(-1)
+            return None
         # Reserve the slot before any slow work so a double-click can't spawn
         # two JVMs on the same port/world.
         _starting.add(inst)
@@ -744,6 +846,7 @@ def start(
                         game_port=game_port,
                         console_callback=on_output or (lambda _: None),
                         done_callback=on_done or (lambda _: None),
+                        cmd=list(start_cmd),
                     )
                     with _server_lock:
                         _server_processes[inst] = entry
