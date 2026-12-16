@@ -1,3 +1,5 @@
+import sys
+
 import pytest
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse, StreamingResponse
@@ -8,7 +10,9 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from auth_middleware import (
     SSE_QUERY_TOKEN_PATHS,
     BackendAuthMiddleware,
+    dev_no_auth_allowed,
     query_token_allowed,
+    resolve_startup_token,
     set_expected_token,
 )
 
@@ -163,14 +167,97 @@ def test_websocket_with_query_token_connects(client):
         assert ws.receive_text() == "hello"
 
 
-# --- No token configured: unchanged (auth off) -----------------------------------
+# --- No token configured: fail closed unless HSM_DEV_NO_AUTH=1 (source only) -------
 
 
-def test_no_token_configured_allows_requests(monkeypatch):
+@pytest.fixture
+def no_token(monkeypatch):
     monkeypatch.delenv("HYTALE_BACKEND_TOKEN", raising=False)
+    monkeypatch.delenv("HSM_DEV_NO_AUTH", raising=False)
+    monkeypatch.delattr(sys, "frozen", raising=False)
     set_expected_token(None)
+    yield monkeypatch
+    set_expected_token(None)
+
+
+def test_no_token_without_dev_flag_returns_503(no_token):
+    c = TestClient(_build_app())
+    assert c.get("/api/settings").status_code == 503
+    assert c.get("/api/server/console").status_code == 503
+    # Health stays reachable so the app can tell "up but misconfigured" apart.
+    assert c.get("/api/health").status_code == 200
+
+
+def test_no_token_without_dev_flag_closes_websocket(no_token):
+    c = TestClient(_build_app())
+    with pytest.raises(WebSocketDisconnect):
+        with c.websocket_connect("/ws") as ws:
+            ws.receive_text()
+
+
+def test_no_token_with_dev_flag_allows_requests(no_token):
+    no_token.setenv("HSM_DEV_NO_AUTH", "1")
     c = TestClient(_build_app())
     assert c.get("/api/settings").status_code == 200
+
+
+@pytest.mark.parametrize("value", ["", "0", "true", "yes", " 2 "])
+def test_dev_flag_must_be_exactly_1(no_token, value):
+    no_token.setenv("HSM_DEV_NO_AUTH", value)
+    c = TestClient(_build_app())
+    assert c.get("/api/settings").status_code == 503
+
+
+def test_dev_flag_ignored_in_frozen_build(no_token):
+    no_token.setenv("HSM_DEV_NO_AUTH", "1")
+    no_token.setattr(sys, "frozen", True, raising=False)
+    c = TestClient(_build_app())
+    assert c.get("/api/settings").status_code == 503
+
+
+def test_dev_flag_does_not_bypass_a_configured_token(no_token):
+    no_token.setenv("HSM_DEV_NO_AUTH", "1")
+    set_expected_token(TOKEN)
+    c = TestClient(_build_app())
+    assert c.get("/api/settings").status_code == 401
+    assert c.get("/api/settings", headers={"X-Backend-Token": TOKEN}).status_code == 200
+
+
+# --- Startup token resolution (main() uses this) ----------------------------------
+
+
+def test_startup_prefers_cli_token():
+    assert resolve_startup_token(" cli ", environ={"HYTALE_BACKEND_TOKEN": "env"}, frozen=False) == "cli"
+
+
+def test_startup_uses_env_token():
+    assert resolve_startup_token(None, environ={"HYTALE_BACKEND_TOKEN": " env "}, frozen=True) == "env"
+
+
+def test_startup_without_token_refuses_to_start():
+    with pytest.raises(SystemExit) as exc:
+        resolve_startup_token(None, environ={}, frozen=False)
+    assert exc.value.code == 2
+
+
+def test_startup_blank_token_counts_as_missing():
+    with pytest.raises(SystemExit):
+        resolve_startup_token("  ", environ={"HYTALE_BACKEND_TOKEN": "   "}, frozen=False)
+
+
+def test_startup_dev_flag_allows_no_token_from_source():
+    assert resolve_startup_token(None, environ={"HSM_DEV_NO_AUTH": "1"}, frozen=False) is None
+
+
+def test_startup_dev_flag_refused_in_frozen_build():
+    with pytest.raises(SystemExit):
+        resolve_startup_token(None, environ={"HSM_DEV_NO_AUTH": "1"}, frozen=True)
+
+
+def test_dev_no_auth_allowed_helper():
+    assert dev_no_auth_allowed({"HSM_DEV_NO_AUTH": "1"}, frozen=False)
+    assert not dev_no_auth_allowed({"HSM_DEV_NO_AUTH": "1"}, frozen=True)
+    assert not dev_no_auth_allowed({}, frozen=False)
 
 
 # --- The allowlist matches the real EventSource routes ---------------------------
