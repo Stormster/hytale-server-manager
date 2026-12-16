@@ -69,13 +69,5 @@
         "noImportantStyles": "off"
       }
     }
-  },
-  "overrides": [
-    {
-      // TEMPORARY: fix/graceful-stop is editing these files. Once it has merged, delete this
-      // override and fix what Biome reports.
-      "includes": ["src/views/DashboardView.tsx"],
-      "linter": { "rules": { "complexity": { "noUselessFragments": "off" } } }
-    }
-  ]
+  }
 }

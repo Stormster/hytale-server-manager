@@ -6,6 +6,7 @@ Nitrado WebServer runs on game_port + 100.
 """
 
 import os
+
 try:
     import psutil
 except ImportError:
@@ -15,8 +16,9 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable, Optional
+from typing import Optional
 
 from config import SERVER_DIR, SERVER_JAR
 from services.settings import (
@@ -101,7 +103,7 @@ def _read_registry() -> Optional[dict]:
     import json as _json
 
     try:
-        with open(_registry_path(), "r", encoding="utf-8") as f:
+        with open(_registry_path(), encoding="utf-8") as f:
             data = _json.load(f)
     except (OSError, ValueError):
         return None
@@ -638,8 +640,8 @@ def start(
         _starting.add(inst)
         _stop_requested.discard(inst)
 
-    from services.ports import assign_port_for_instance
     from services.nitrado_plugins import set_webserver_port_from_game
+    from services.ports import assign_port_for_instance
     from services.settings import get_root_dir
 
     game_port, webserver_port = assign_port_for_instance(inst)

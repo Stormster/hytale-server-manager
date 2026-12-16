@@ -7,17 +7,16 @@ import shutil
 import sys
 import threading
 import time
-import zipfile
-from typing import Callable, Optional
+from collections.abc import Callable
+from typing import Optional
 
 from config import SERVER_DIR
 from services import backup as bk
 from services import downloader as dl
 from services import nitrado_plugins as nitrado
-from services.update_progress import make_dl_output_handler, parse_progress
+from services.update_progress import make_dl_output_handler
 from services.version_check import (
     get_all_instances_update_status,
-    get_update_status,
     read_installed_patchline,
     read_installed_version,
     read_patchline_for_instance,
@@ -42,13 +41,12 @@ def _set_update_in_progress(instance_name: Optional[str]) -> None:
         _update_in_progress = instance_name
 
 
-from services.version_check import check_remote_versions, version_greater, version_less
 
 
 CACHE_ZIP = "server.zip"
 CACHE_VERSION_FILE = "version.txt"
 
-from utils.paths import resolve_cache, ensure_dir
+from utils.paths import ensure_dir, resolve_cache
 
 
 def _clear_patchline_cache(patchline: str) -> None:
@@ -74,7 +72,7 @@ def _get_cached_zip(patchline: str) -> str | None:
     if rc != 0 or not remote:
         return None
     remote = remote.strip()
-    with open(version_path, "r") as f:
+    with open(version_path) as f:
         cached_ver = f.read().strip()
     return zip_path if cached_ver == remote else None
 
@@ -200,8 +198,8 @@ def perform_update(
     skip_backup: bool = False,
 ) -> threading.Thread:
     def _worker():
-        from services.settings import get_active_instance, get_root_dir
         from services import server as server_svc
+        from services.settings import get_active_instance, get_root_dir
 
         instance_name = get_active_instance()
         root = get_root_dir()
@@ -311,8 +309,9 @@ def perform_first_time_setup(
     as long as it's still the latest. Checks remote version before deciding."""
     def _worker():
         import sys
-        from services.settings import get_active_instance
+
         from services import server as server_svc
+        from services.settings import get_active_instance
 
         instance_name = get_active_instance()
         try:
@@ -478,8 +477,8 @@ def perform_update_all(
     """Update installed instances that have updates available. Uses cache – downloads each version once.
     If instance_filter is provided, only update those instances. Otherwise update all with updates."""
     def _worker():
-        from services.settings import get_root_dir
         from services import server as server_svc
+        from services.settings import get_root_dir
 
         try:
             _set_update_in_progress("__update_all__")
@@ -524,7 +523,7 @@ def perform_update_all(
                 if rc != 0 or not new_ver:
                     new_ver = "unknown"
 
-                for instance_name, info in items:
+                for instance_name, _info in items:
                     if server_svc.is_stopping_elsewhere(instance_name):
                         # Skip it, never touch its files; the rest of the run goes on.
                         skipped_names.append(instance_name)

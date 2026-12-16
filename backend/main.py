@@ -7,10 +7,9 @@ import argparse
 
 # Capture stderr to in-memory buffer for debug log collection (when SSE fails)
 from utils.log_buffer import install_stderr_tee
+
 install_stderr_tee()
-import asyncio
 import contextlib
-import logging
 import os
 import socket
 import sys
@@ -210,19 +209,19 @@ def create_app():
     from fastapi import FastAPI
     from fastapi.middleware.cors import CORSMiddleware
 
-    from auth_middleware import BackendAuthMiddleware, set_expected_token
-    from api.server import router as server_router
-    from api.updater import router as updater_router
+    from api.addon_routes import router as addon_router
+    from api.auth import router as auth_router
     from api.backups import router as backups_router
     from api.config_files import router as config_router
-    from api.auth import router as auth_router
+    from api.debug_routes import router as debug_router
     from api.info import router as info_router
-    from api.settings_routes import router as settings_router
-    from api.upnp_routes import router as upnp_router
     from api.instances import router as instances_router
     from api.mods import router as mods_router
-    from api.debug_routes import router as debug_router
-    from api.addon_routes import router as addon_router
+    from api.server import router as server_router
+    from api.settings_routes import router as settings_router
+    from api.updater import router as updater_router
+    from api.upnp_routes import router as upnp_router
+    from auth_middleware import BackendAuthMiddleware
 
     remote_enabled = os.environ.get("HSM_ENABLE_REMOTE", "").strip() == "1"
     if remote_enabled:

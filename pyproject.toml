@@ -25,11 +25,9 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # Import-order hacks: these modules set up sys.path, env vars or logging before importing.
 "backend/api/addon_routes.py" = ["E402"]
-# TEMPORARY: fix/graceful-stop is rewriting these three files. Once it has merged, delete this
-# entry and run `ruff check --fix backend` (unused imports, import order, E402 and pyupgrade).
-"backend/main.py" = ["E402", "F401", "I", "UP"]
-"backend/services/server.py" = ["E402", "F401", "I", "UP"]
-"backend/services/updater.py" = ["E402", "F401", "I", "UP", "B007"]
+# main.py installs the stderr tee before importing the rest; updater.py imports mid-module.
+"backend/main.py" = ["E402"]
+"backend/services/updater.py" = ["E402"]
 
 [tool.mypy]
 python_version = "3.12"
