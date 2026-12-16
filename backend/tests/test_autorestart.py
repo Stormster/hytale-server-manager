@@ -854,3 +854,68 @@ def test_refused_operation_keeps_a_pending_restart(env, monkeypatch):
         ar.hold_checked("A", "restore", refuse)
     assert env.state("A")["restart_pending"] and "restart_cancelled" not in env.types()
     env.wait_ready("A", 2)
+
+
+def test_restart_due_during_a_refused_check_still_happens(env):
+    """The restart comes due while an operation holds and checks; the check
+    then refuses. The restart waits through the check and then goes on."""
+    checking, refuse = threading.Event(), threading.Event()
+
+    def slow_check():
+        checking.set()
+        assert refuse.wait(10)
+        raise ValueError("stopping elsewhere")
+
+    env.start("A", crasher(), stays_up())
+    env.wait(lambda: env.state("A") and env.state("A")["restart_pending"], what="pending")
+    errors = []
+
+    def op():
+        try:
+            ar.hold_checked("A", "restore", slow_check)
+        except ValueError as exc:
+            errors.append(exc)
+
+    t = threading.Thread(target=op)
+    t.start()
+    assert checking.wait(10)
+    env.wait(lambda: env.state("A")["postponed_reason"] == "held", what="held postpone")
+    refuse.set()
+    t.join(10)
+    assert len(errors) == 1
+    env.wait_ready("A", 2)
+    assert "restart_cancelled" not in env.types()
+
+
+def test_restart_due_during_an_accepted_operation_is_cancelled_visibly(env):
+    checking, go = threading.Event(), threading.Event()
+
+    def slow_ok():
+        checking.set()
+        assert go.wait(10)
+
+    env.start("A", crasher(), stays_up())
+    env.wait(lambda: env.state("A") and env.state("A")["restart_pending"], what="pending")
+    t = threading.Thread(target=lambda: ar.hold_checked("A", "restore", slow_ok))
+    t.start()
+    assert checking.wait(10)
+    env.wait(lambda: env.state("A")["postponed_reason"] == "held", what="held postpone")
+    go.set()
+    t.join(10)
+    env.settle()
+    assert env.types()[-1] == "restart_cancelled"
+    assert env.events[-1][1]["reason"] == "restore"
+    st = env.state("A")
+    assert st["cancelled"] and not st["restart_pending"] and "restore" in st["message"]
+    assert not server_svc.is_instance_running("A")
+
+
+def test_old_hold_cancels_a_due_restart_with_an_event(env, monkeypatch):
+    monkeypatch.setattr(ar, "HOLD_SETTLE_SECONDS", 0.0)
+    env.start("A", crasher(), stays_up())
+    env.wait(lambda: "crashed" in env.types(), what="crash")
+    with ar._lock:  # a hold whose pending-restart cancel never came
+        ar._holds["A"] = [ar.Hold("A", "mods", ar.stamp())]
+    env.settle()
+    assert env.types()[-1] == "restart_cancelled"
+    assert not server_svc.is_instance_running("A")

@@ -113,6 +113,12 @@ class Hold:
     instance: str
     reason: str
     stamp: int
+    at: float = field(default_factory=time.monotonic)
+
+
+# A due restart that meets a hold younger than this waits (the operation's
+# check may still refuse and release it); an older hold cancels it.
+HOLD_SETTLE_SECONDS = 30.0
 
 
 _lock = threading.RLock()
@@ -390,8 +396,14 @@ def _fire(instance_name: str, generation: int) -> None:
             return
         held = _held(instance_name, st.run_stamp)
         if held is not None:
-            _clear_pending(st)
-            st.cancelled = True
+            if time.monotonic() - held.at < HOLD_SETTLE_SECONDS:
+                # An operation took the hold and is still checking: wait. If it
+                # goes ahead it cancels this restart (with an event); if it
+                # refuses, it releases the hold and the restart goes on.
+                _schedule(st, instance_name, POSTPONE_SECONDS)
+                st.postponed_reason = "held"
+                return
+            _cancel_pending(instance_name, held.reason)
             return
         reason = _postpone_reason(instance_name)
         if reason:
