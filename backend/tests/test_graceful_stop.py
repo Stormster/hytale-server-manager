@@ -84,7 +84,7 @@ def servers(monkeypatch, tmp_path):
             self.exit_codes: dict[str, int] = {}
             self.done: dict[str, threading.Event] = {}
 
-        def start(self, name: str, script: str) -> None:
+        def start(self, name: str, script: str, wait_ready: bool = True) -> None:
             (root / name / "Server").mkdir(parents=True, exist_ok=True)
             scripts[name] = script
             lines = self.lines.setdefault(name, [])
@@ -95,6 +95,8 @@ def servers(monkeypatch, tmp_path):
                 done.set()
 
             assert server_svc.start(name, on_output=lines.append, on_done=on_done) is not None
+            if not wait_ready:
+                return
             deadline = time.monotonic() + 15
             while "ready" not in lines:
                 assert time.monotonic() < deadline, f"{name} never became ready: {lines}"
@@ -178,11 +180,11 @@ def test_stop_all_hung_servers_take_one_timeout(servers):
     for name in ("A", "B", "C"):
         servers.start(name, IGNORES_STOP)
     t0 = time.monotonic()
-    assert server_svc.stop_all(timeout=2) is True
+    assert server_svc.stop_all(timeout=4) is True
     elapsed = time.monotonic() - t0
 
-    # Sequential would take 3 x (2 s + kill).
-    assert 2 <= elapsed < 2 + server_svc.KILL_GRACE_SECONDS, elapsed
+    # Sequential would take 3 x (4 s + kill) >= 12 s.
+    assert 4 <= elapsed < 8, elapsed
     assert len(servers.kills) == 3
 
 
@@ -344,3 +346,128 @@ def test_game_server_update_waits_for_the_whole_graceful_stop(monkeypatch):
     assert done.wait(10)
     th.join(5)
     assert events == ["stop-begin", "stop-end", "files"]
+
+
+def test_stop_all_cancels_a_server_that_is_still_starting(servers, monkeypatch):
+    # A staged update being copied in: the process isn't up yet. stop_all
+    # (Force stop, SIGTERM) must not leave it launching after we return.
+    def slow_staged_update(name, on_output=None):
+        time.sleep(1.5)
+        return False
+
+    monkeypatch.setattr(server_svc, "_apply_staged_update", slow_staged_update)
+    servers.start("Coming", saver(0.1), wait_ready=False)
+    assert server_svc.is_instance_running("Coming")  # starting
+
+    assert server_svc.stop_all(timeout=10) is True
+    assert servers.wait_done("Coming") == 0
+    assert "ready" not in servers.lines["Coming"]
+    assert any("Start cancelled" in line for line in servers.lines["Coming"])
+    assert not server_svc.is_instance_running("Coming")
+
+
+def test_request_stop_all_covers_a_restart_after_exit_code_8(servers, monkeypatch):
+    calls = []
+
+    def staged_update(name, on_output=None):
+        calls.append(name)
+        if len(calls) > 1:
+            time.sleep(1.5)  # the restart is copying an update in
+        return False
+
+    monkeypatch.setattr(server_svc, "_apply_staged_update", staged_update)
+    # Exits with 8 on its own right after starting: the launcher restarts it.
+    servers.start("Loop", 'import sys\nprint("ready", flush=True)\nsys.exit(8)\n')
+    deadline = time.monotonic() + 5
+    while len(calls) < 2:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+
+    assert server_svc.request_stop_all() == ["Loop"]
+    assert servers.wait_done("Loop") == 0
+    assert servers.lines["Loop"].count("ready") == 1
+    assert any("Start cancelled" in line for line in servers.lines["Loop"])
+
+
+# ---- A relaunched manager must not start a server an old backend is still stopping ----
+
+def _spawn(*args):
+    import subprocess
+
+    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", *args])
+
+
+@pytest.fixture
+def registry(monkeypatch, tmp_path):
+    path = tmp_path / "running_servers.json"
+    monkeypatch.setattr(server_svc, "_registry_path", lambda: str(path))
+    procs = []
+
+    def spawn(*args):
+        p = _spawn(*args)
+        procs.append(p)
+        return p
+
+    yield path, spawn
+    for p in procs:
+        p.kill()
+        p.wait(5)
+
+
+def test_old_backend_still_stopping_blocks_start_and_shows_in_status(servers, registry):
+    import json
+
+    from api import server as server_api
+
+    path, spawn = registry
+    old_backend = spawn()
+    jvm = spawn("HytaleServer.jar")  # looks like a Hytale server to the PID check
+    path.write_text(json.dumps({
+        "manager_pid": old_backend.pid,
+        "servers": {"World": {"pid": jvm.pid, "port": 5520}},
+    }))
+
+    assert server_svc.get_servers_stopping_elsewhere() == {"World": jvm.pid}
+    inst, error = server_api._start_preflight("World")
+    assert inst is None and error.status_code == 409
+    assert b"still stopping from a previous session" in error.body
+    assert server_api._start_preflight("Other")[1] is None
+    assert server_api.status()["stopping_elsewhere"] == ["World"]
+
+    # Our own writes keep the old backend's entries.
+    server_svc._write_running_registry()
+    data = json.loads(path.read_text())
+    assert data["manager_pid"] == server_svc.os.getpid()
+    assert data["other_managers"][str(old_backend.pid)]["servers"]["World"]["pid"] == jvm.pid
+    assert server_svc.get_servers_stopping_elsewhere() == {"World": jvm.pid}
+
+    # Startup reconciliation leaves a live manager's servers alone.
+    server_svc.reconcile_orphaned_servers()
+    assert jvm.poll() is None
+    assert server_svc.get_servers_stopping_elsewhere() == {"World": jvm.pid}
+
+    # Once the old backend has finished, the instance can start again.
+    jvm.kill()
+    jvm.wait(5)
+    assert server_svc.get_servers_stopping_elsewhere() == {}
+    assert server_api._start_preflight("World")[1] is None
+
+
+def test_dead_managers_and_unrelated_pids_are_not_stopping_elsewhere(servers, registry):
+    import json
+
+    path, spawn = registry
+    unrelated = spawn()  # alive, but not a Hytale server (PID reuse guard)
+    dead = spawn()
+    dead.kill()
+    dead.wait(5)
+    path.write_text(json.dumps({
+        "manager_pid": dead.pid,
+        "servers": {"Gone": {"pid": unrelated.pid, "port": 5520}},
+        "other_managers": {str(unrelated.pid): {"servers": {"Reused": {"pid": unrelated.pid, "port": 1}}}},
+    }))
+    assert server_svc.get_servers_stopping_elsewhere() == {}
+    # Our write drops the dead manager's entries.
+    server_svc._write_running_registry()
+    data = json.loads(path.read_text())
+    assert str(dead.pid) not in data.get("other_managers", {})

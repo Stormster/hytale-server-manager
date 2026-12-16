@@ -67,6 +67,10 @@ MAX_STOP_TIMEOUT_SECONDS = STOP_TIMEOUT_MAX_SECONDS
 # wait 2 s on Windows; SIGTERM wait 4 s + SIGKILL + wait 2 s on POSIX).
 # The frontend adds the same allowance (src/lib/serverActivity.ts).
 KILL_GRACE_SECONDS = 15.0
+# How long stop() waits for a server that is still starting (a staged update
+# being copied in, or a restart after exit code 8) to either be cancelled or
+# come up, so it can be stopped too.
+STARTING_WAIT_SECONDS = 120.0
 
 
 @dataclass
@@ -93,8 +97,62 @@ def _registry_path() -> str:
     return os.path.join(appdirs.registry_dir(), "running_servers.json")
 
 
+def _read_registry() -> Optional[dict]:
+    import json as _json
+
+    try:
+        with open(_registry_path(), "r", encoding="utf-8") as f:
+            data = _json.load(f)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _registry_managers(data: dict) -> list[tuple[int, dict]]:
+    """(manager_pid, {instance: {pid, port}}) for every manager in a registry.
+
+    The file holds the last writer's servers, plus `other_managers`: entries
+    of other manager backends that were still alive at that write (on Linux an
+    old backend can still be stopping servers after the app was relaunched).
+    """
+    managers: list[tuple[int, dict]] = []
+    top = data.get("manager_pid")
+    if isinstance(top, int):
+        managers.append((top, data.get("servers") or {}))
+    others = data.get("other_managers")
+    if isinstance(others, dict):
+        for key, value in others.items():
+            if str(key).isdigit() and isinstance(value, dict):
+                managers.append((int(key), value.get("servers") or {}))
+    return [(pid, servers) for pid, servers in managers if isinstance(servers, dict)]
+
+
+def _pid_alive(pid: int) -> bool:
+    if psutil is None:
+        return False
+    try:
+        return psutil.pid_exists(pid)
+    except Exception:
+        return False
+
+
+def _is_hytale_server_pid(pid) -> bool:
+    """True if *pid* is alive and still looks like a Hytale server (PID reuse guard)."""
+    if not isinstance(pid, int) or psutil is None:
+        return False
+    try:
+        return "HytaleServer.jar" in " ".join(psutil.Process(pid).cmdline())
+    except Exception:
+        return False
+
+
 def _write_running_registry() -> None:
-    """Persist {instance: {pid, port}} plus our own pid. Best-effort."""
+    """Persist {instance: {pid, port}} plus our own pid. Best-effort.
+
+    Keeps the entries of other manager backends that are still alive, so a
+    relaunched manager never erases the servers an old backend is still
+    stopping (and can't then start a second JVM on the same world).
+    """
     try:
         from utils.atomic_io import atomic_write_json
 
@@ -104,71 +162,105 @@ def _write_running_registry() -> None:
                 for name, e in _server_processes.items()
                 if e.process.poll() is None
             }
-        atomic_write_json(_registry_path(), {"manager_pid": os.getpid(), "servers": entries})
+        me = os.getpid()
+        others = {
+            str(pid): {"servers": servers}
+            for pid, servers in _registry_managers(_read_registry() or {})
+            if pid != me and servers and _pid_alive(pid)
+        }
+        data: dict = {"manager_pid": me, "servers": entries}
+        if others:
+            data["other_managers"] = others
+        atomic_write_json(_registry_path(), data)
     except Exception:
         pass
+
+
+def get_servers_stopping_elsewhere() -> dict[str, int]:
+    """{instance: pid} of Hytale servers another live manager backend still
+    runs, e.g. an old backend finishing a graceful stop after the app was
+    relaunched. This backend must not start those instances meanwhile."""
+    if psutil is None:
+        return {}
+    data = _read_registry()
+    if not data:
+        return {}
+    me = os.getpid()
+    found: dict[str, int] = {}
+    for manager_pid, servers in _registry_managers(data):
+        if manager_pid == me or not _pid_alive(manager_pid):
+            continue
+        for name, info in servers.items():
+            pid = info.get("pid") if isinstance(info, dict) else None
+            if _is_hytale_server_pid(pid):
+                found[name] = pid
+    return found
 
 
 def reconcile_orphaned_servers() -> None:
     """On backend startup: stop game servers left behind by a crashed manager.
 
-    Only acts when the previous manager process is gone, and only on PIDs whose
-    command line still looks like a Hytale server (PID reuse guard).
+    Only acts on servers whose manager process is gone (a live one owns its
+    servers and may still be stopping them), and only on PIDs whose command
+    line still looks like a Hytale server (PID reuse guard).
     """
-    import json as _json
-
     path = _registry_path()
     if not os.path.isfile(path):
         return
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = _json.load(f)
-    except (OSError, ValueError):
+    data = _read_registry()
+    if data is None:
         try:
             os.remove(path)
         except OSError:
             pass
         return
 
-    manager_pid = data.get("manager_pid")
-    servers = data.get("servers") or {}
-    if psutil is not None and isinstance(manager_pid, int) and manager_pid != os.getpid():
-        if psutil.pid_exists(manager_pid):
+    me = os.getpid()
+    keep: dict[str, dict] = {}
+    for manager_pid, servers in _registry_managers(data):
+        if manager_pid == me:
+            continue
+        if _pid_alive(manager_pid):
             # Another manager instance is alive and owns these servers.
-            return
-
-    for name, info in servers.items():
-        pid = info.get("pid") if isinstance(info, dict) else None
-        if not isinstance(pid, int) or psutil is None:
+            keep[str(manager_pid)] = {"servers": servers}
             continue
-        try:
-            proc = psutil.Process(pid)
-            cmdline = " ".join(proc.cmdline())
-            if "HytaleServer.jar" not in cmdline:
-                continue  # PID was reused by an unrelated process
-            print(
-                f"[server] Stopping orphaned server '{name}' (pid {pid}) from a previous session...",
-                file=sys.stderr,
-                flush=True,
-            )
-            children = proc.children(recursive=True)
-            proc.terminate()
+        for name, info in servers.items():
+            pid = info.get("pid") if isinstance(info, dict) else None
+            if not isinstance(pid, int) or psutil is None:
+                continue
             try:
-                proc.wait(timeout=10)
-            except psutil.TimeoutExpired:
-                proc.kill()
-            for child in children:
+                proc = psutil.Process(pid)
+                cmdline = " ".join(proc.cmdline())
+                if "HytaleServer.jar" not in cmdline:
+                    continue  # PID was reused by an unrelated process
+                print(
+                    f"[server] Stopping orphaned server '{name}' (pid {pid}) from a previous session...",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                children = proc.children(recursive=True)
+                proc.terminate()
                 try:
-                    child.terminate()
-                except psutil.NoSuchProcess:
-                    pass
-        except psutil.NoSuchProcess:
-            continue
-        except Exception as exc:
-            print(f"[server] Could not stop orphan '{name}': {exc}", file=sys.stderr, flush=True)
+                    proc.wait(timeout=10)
+                except psutil.TimeoutExpired:
+                    proc.kill()
+                for child in children:
+                    try:
+                        child.terminate()
+                    except psutil.NoSuchProcess:
+                        pass
+            except psutil.NoSuchProcess:
+                continue
+            except Exception as exc:
+                print(f"[server] Could not stop orphan '{name}': {exc}", file=sys.stderr, flush=True)
 
     try:
-        os.remove(path)
+        if keep:
+            from utils.atomic_io import atomic_write_json
+
+            atomic_write_json(path, {"manager_pid": me, "servers": {}, "other_managers": keep})
+        else:
+            os.remove(path)
     except OSError:
         pass
 
@@ -590,6 +682,16 @@ def start(
                     # surfaces in the console instead of killing this thread.
                     applied_update = _apply_staged_update(inst, on_output)
 
+                    with _server_lock:
+                        cancelled = inst in _stop_requested
+                    if cancelled:
+                        # stop()/stop_all() ran while this start (or the
+                        # restart after exit code 8) was still on its way up.
+                        if on_output:
+                            on_output("[Launcher] Start cancelled: the server was asked to stop.")
+                        rc = 0
+                        break
+
                     process = subprocess.Popen(
                         start_cmd,
                         cwd=cwd,
@@ -773,20 +875,32 @@ def stop(
     Returns True when the process is confirmed gone.
     """
     inst = instance_name or get_active_instance()
+    if not inst:
+        return True
     # Settings I/O stays outside _server_lock.
     graceful = float(timeout) if timeout is not None else get_stop_timeout(inst)
-    with _server_lock:
-        entry = _server_processes.get(inst) if inst else None
-        if not entry or entry.process.poll() is not None:
-            return True
-        proc = entry.process
-        # Mark before signalling so the rc==8 auto-restart can't resurrect it.
-        _stop_requested.add(inst)
-        job = _stop_jobs.get(inst)
-        owner = job is None
-        if owner:
-            job = _StopJob(started=time.monotonic(), timeout=graceful)
-            _stop_jobs[inst] = job
+    starting_deadline = time.monotonic() + STARTING_WAIT_SECONDS
+    while True:
+        with _server_lock:
+            # Mark first, even with no process: the rc==8 auto-restart and a
+            # start still on its way up both check this and stand down.
+            _stop_requested.add(inst)
+            entry = _server_processes.get(inst)
+            if entry is not None and entry.process.poll() is None:
+                proc = entry.process
+                job = _stop_jobs.get(inst)
+                owner = job is None
+                if owner:
+                    job = _StopJob(started=time.monotonic(), timeout=graceful)
+                    _stop_jobs[inst] = job
+                break
+            if inst not in _starting:
+                return True
+        # Starting: the start is cancelled before launch, or the process
+        # registers and is stopped like any other.
+        if time.monotonic() >= starting_deadline:
+            return False
+        time.sleep(0.05)
 
     if not owner:
         if force:
@@ -808,7 +922,8 @@ def stop(
             )
             send_command("stop\n", inst)
             try:
-                proc.wait(timeout=job.timeout)
+                # One deadline for everyone: joiners count from job.started too.
+                proc.wait(timeout=max(0.0, job.started + job.timeout - time.monotonic()))
             except subprocess.TimeoutExpired:
                 pass
             if proc.poll() is None:
@@ -834,16 +949,17 @@ def request_stop(
     force: bool = False,
 ) -> bool:
     """Start stop() in the background and return at once (the UI polls
-    status for progress). False when the instance isn't running."""
+    status for progress). False when the instance isn't running or starting."""
     inst = instance_name or get_active_instance()
     with _server_lock:
         entry = _server_processes.get(inst) if inst else None
         if not entry or entry.process.poll() is not None:
-            return False
-        if inst in _stop_jobs and not force:
+            if not inst or inst not in _starting:
+                return False
+        elif inst in _stop_jobs and not force:
             return True  # already stopping; that stop carries on
-        # Mark now, not when the thread runs, so an rc==8 exit in between
-        # can't restart the server.
+        # Mark now, not when the thread runs, so an rc==8 exit or a start
+        # still on its way up can't (re)launch the server in between.
         _stop_requested.add(inst)
     threading.Thread(
         target=stop,
@@ -854,20 +970,29 @@ def request_stop(
     return True
 
 
+def _instances_to_stop() -> list[str]:
+    """Running servers plus ones still starting (or restarting after exit
+    code 8), so stopping everything can't leave one coming up afterwards."""
+    with _server_lock:
+        names = [n for n, e in _server_processes.items() if e.process.poll() is None]
+        names += [n for n in _starting if n not in names]
+    return names
+
+
 def request_stop_all(timeout: Optional[float] = None, force: bool = False) -> list[str]:
-    """request_stop() for every running server. Returns the names asked to stop."""
+    """request_stop() for every running or starting server. Returns the names asked to stop."""
     return [
         name
-        for name in list(get_running_instances())
+        for name in _instances_to_stop()
         if request_stop(instance_name=name, timeout=timeout, force=force)
     ]
 
 
 def stop_all(timeout: Optional[float] = None, force: bool = False) -> bool:
-    """Stop all running servers in parallel and wait for every one of them,
-    so N servers take about one graceful timeout, not N.
+    """Stop all running (and starting) servers in parallel and wait for every
+    one of them, so N servers take about one graceful timeout, not N.
     Returns True when every process is confirmed gone."""
-    names = list(get_running_instances())
+    names = _instances_to_stop()
     if not names:
         return True
     results: dict[str, bool] = {}

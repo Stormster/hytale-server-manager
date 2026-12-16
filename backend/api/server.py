@@ -146,6 +146,8 @@ def status():
         "cpu_percent": cpu_pct,
         "players": players,
         "update_in_progress": update_in_progress,
+        # Instances an old manager backend is still stopping (can't start yet).
+        "stopping_elsewhere": sorted(server_svc.get_servers_stopping_elsewhere()),
     }
 
 
@@ -167,6 +169,16 @@ def _start_preflight(requested: str | None) -> tuple[str | None, JSONResponse | 
     if server_svc.is_instance_running(inst):
         return None, JSONResponse(
             {"ok": False, "error": "That instance is already running"}, status_code=409
+        )
+    if inst in server_svc.get_servers_stopping_elsewhere():
+        # An old backend (the manager was relaunched) is still saving this
+        # world; a second JVM would share its world files and port.
+        return None, JSONResponse(
+            {
+                "ok": False,
+                "error": "This server is still stopping from a previous session; try again in a moment.",
+            },
+            status_code=409,
         )
     return inst, None
 
@@ -212,6 +224,7 @@ def stop(body: dict = Body(default=None)):
     plus the kill phase). `"wait": false` starts the stop and returns at once;
     the UI then follows `running_instances[].stopping` in /status.
     `"force": true` kills without waiting for a save (explicit user action only).
+    In blocking mode a server that did not stop gives a 500 (also for `all`).
     """
     body = body or {}
     force = body.get("force") is True
