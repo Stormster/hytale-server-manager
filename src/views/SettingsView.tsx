@@ -24,6 +24,7 @@ import { subscribeSSE, api } from "@/api/client";
 import { buildSignInUrl, parseAuthOutput } from "@/lib/authOutput";
 import { openExternalUrl } from "@/lib/openUrl";
 import { toast } from "sonner";
+import type { AppInfo } from "@/api/types";
 
 export function SettingsView() {
   const { data: authStatus } = useAuthStatus();
@@ -181,6 +182,19 @@ export function SettingsView() {
       }
     );
   };
+
+  const [checkingJava, setCheckingJava] = useState(false);
+  const handleRecheckJava = useCallback(async () => {
+    setCheckingJava(true);
+    try {
+      const fresh = await api<AppInfo>("/api/info?refresh_java=true");
+      queryClient.setQueryData(["info"], fresh);
+    } catch {
+      toast.error("Could not re-check Java");
+    } finally {
+      setCheckingJava(false);
+    }
+  }, [queryClient]);
 
   const handleFetchDownloader = useCallback(() => {
     if (fetchingDownloader) return;
@@ -419,12 +433,22 @@ export function SettingsView() {
             label="Java"
             value={
               appInfo
-                ? appInfo.java_ok
-                  ? appInfo.java_version
-                  : "Not found"
+                ? appInfo.java_version
                 : "..."
             }
           />
+          {appInfo && !appInfo.java_ok && (
+            <div className="pt-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleRecheckJava}
+                disabled={checkingJava}
+              >
+                {checkingJava ? "Checking..." : "Re-check Java"}
+              </Button>
+            </div>
+          )}
           <InfoRow
             label="Downloader"
             value={

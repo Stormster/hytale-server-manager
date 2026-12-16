@@ -12,6 +12,7 @@ import services.nitrado_plugins as nitrado
 import services.ports as ports
 import services.server as server_svc
 import services.settings as settings
+import utils.java as java_util
 
 INSTANCE = "Console"
 
@@ -36,8 +37,9 @@ def fake_server(monkeypatch, tmp_path):
     def use_script(source: str):
         script = textwrap.dedent(source)
         monkeypatch.setattr(
-            server_svc, "_build_java_cmd", lambda name, port: [sys.executable, "-c", script]
+            server_svc, "_build_java_cmd", lambda name, port, java_exe="java": [sys.executable, "-c", script]
         )
+        monkeypatch.setattr(java_util, "get_java_executable", lambda: sys.executable)
 
     yield use_script
 

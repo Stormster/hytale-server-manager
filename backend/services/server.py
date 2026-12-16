@@ -332,9 +332,10 @@ def get_players() -> Optional[int]:
 _UTF8_STDIO_PROPS = ("-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8")
 
 
-def _build_java_cmd(instance_name: str, game_port: int) -> Optional[list[str]]:
+def _build_java_cmd(instance_name: str, game_port: int, java_exe: str = "java") -> Optional[list[str]]:
     """
     Build java command with --bind for the given instance and port.
+    ``java_exe`` is the resolved absolute path from utils.java (a bare "java" is only a fallback).
     Uses instance server settings for RAM limits and startup args if configured.
     Returns None if jar/assets not found.
     """
@@ -355,7 +356,7 @@ def _build_java_cmd(instance_name: str, game_port: int) -> Optional[list[str]]:
     startup_args = list(svc.get("startup_args", []))
 
     aot = os.path.join(server_dir, "HytaleServer.aot")
-    args = ["java"]
+    args = [java_exe]
 
     if ram_min is not None and ram_min > 0:
         args.extend([f"-Xms{ram_min}G"])
@@ -510,7 +511,19 @@ def start(
     server_dir = os.path.join(root, inst, "Server") if root else resolve_instance(SERVER_DIR)
     set_webserver_port_from_game(server_dir, game_port, webserver_port)
 
-    start_cmd = _build_java_cmd(inst, game_port)
+    from utils.java import get_java_executable, get_java_status
+
+    java_exe = get_java_executable()
+    if not java_exe:
+        with _server_lock:
+            _starting.discard(inst)
+        if on_output:
+            on_output(f"[ERROR] {get_java_status()['message']}")
+        if on_done:
+            on_done(-1)
+        return None
+
+    start_cmd = _build_java_cmd(inst, game_port, java_exe)
     if not start_cmd:
         with _server_lock:
             _starting.discard(inst)
