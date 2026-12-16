@@ -62,7 +62,7 @@ export default function App() {
             </p>
           )}
           <p className="text-xs text-muted-foreground max-w-md text-center">
-            On WSL or VMs, try: LIBGL_ALWAYS_SOFTWARE=1 ./server-manager. If the app was running, check backend logs via the install dialog or{" "}
+            On Linux, if the window stays blank or the backend can't be reached, try launching with WEBKIT_DISABLE_DMABUF_RENDERER=1 hytale-server-manager first, and on WSL or VMs also LIBGL_ALWAYS_SOFTWARE=1 hytale-server-manager. If the app was running, check backend logs via the install dialog or{" "}
             <code className="text-[11px]">/api/debug/recent-logs</code>.
           </p>
           <button

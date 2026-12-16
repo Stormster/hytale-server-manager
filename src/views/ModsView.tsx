@@ -110,7 +110,7 @@ function ModCard({
             variant="ghost"
             className="h-8 w-8 shrink-0"
             onClick={() => openPathInExplorer(getModFolderPath(mod.path))}
-            title="Open folder in File Explorer"
+            title="Open folder"
           >
             <FolderOpen className="h-4 w-4" />
           </Button>
@@ -291,7 +291,7 @@ export function ModsView() {
                 variant="outline"
                 className="gap-2"
                 onClick={handleOpenFolder}
-                title="Open mods folder in File Explorer"
+                title="Open mods folder"
               >
                 <FolderOpen className="h-4 w-4" />
                 View Mods Folder

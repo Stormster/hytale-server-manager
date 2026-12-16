@@ -6,7 +6,7 @@ import { toast } from "sonner";
  * Only the backend's /api/info/open-path does this. It accepts only paths under the
  * servers root, the settings folder or the addons folder (links resolved first), and
  * never opens a file: Windows selects it in Explorer, macOS always reveals with
- * `open -R` (app bundles are folders), Linux opens the containing folder.
+ * `open -R` (app bundles are folders), Linux opens the containing folder with xdg-open.
  * There is no webview fallback (opener `openPath` / shell `open`) on purpose, because
  * that would open whatever the backend refused, with the file's default handler. If
  * the backend refuses or is unreachable, the user sees the reason instead.

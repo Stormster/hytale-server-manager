@@ -227,7 +227,7 @@ export function ConfigView({
             variant="outline"
             className="gap-2 shrink-0"
             onClick={handleOpenFolder}
-            title="Open Server folder in File Explorer"
+            title="Open Server folder"
           >
             <FolderOpen className="h-4 w-4" />
             View Server Folder

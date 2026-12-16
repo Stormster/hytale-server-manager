@@ -269,7 +269,7 @@ export function SettingsView() {
                   variant="outline"
                   size="icon"
                   onClick={handleOpenInstanceFolder}
-                  title="Open in File Explorer"
+                  title="Open folder"
                   className="shrink-0"
                 >
                   <FolderOpen className="h-4 w-4" />

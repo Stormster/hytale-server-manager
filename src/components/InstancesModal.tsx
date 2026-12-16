@@ -147,7 +147,7 @@ export function InstancesModal({
                                 size="icon"
                                 className="h-8 w-8"
                                 onClick={() => handleOpenFolder(inst.name)}
-                                title="Open in File Explorer"
+                                title="Open folder"
                               >
                                 <FolderOpen className="h-4 w-4" />
                               </Button>
