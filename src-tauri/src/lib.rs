@@ -478,12 +478,206 @@ fn restart_app(app: tauri::AppHandle) {
     app.restart();
 }
 
+// ---------------------------------------------------------------------------
+// In-app updates (tauri-plugin-updater)
+// ---------------------------------------------------------------------------
+//
+// The webview drives updates through these commands, not the plugin's own JS
+// API: the plugin's `install` command hard-wires its exit hook to
+// `cleanup_before_exit`, and on Windows the updater calls
+// `std::process::exit(0)` right after starting the installer, so `RunEvent::Exit`
+// and `Drop` never run. Building the updater here lets the hook call
+// `begin_shutdown` (kill the sidecar, no respawn) so the installer can replace
+// `server-manager-backend.exe`. The webview is not granted any `updater:*`
+// permission, so it cannot install without this hook.
+//
+// Game servers are stopped gracefully by the frontend before `install` (see
+// src/lib/appUpdater.ts); the hook only guarantees the sidecar is gone.
+mod app_update {
+    use super::begin_shutdown;
+    use serde::Serialize;
+    use std::sync::atomic::Ordering;
+    use std::sync::Arc;
+    use tauri::ipc::Channel;
+    use tauri::{AppHandle, Manager, State};
+    use tauri_plugin_updater::{Update, UpdaterExt};
+
+    /// Prefix of an `install_app_update` error after the exit hook already shut
+    /// the backend down: the app can only recover by restarting
+    /// (src/lib/appUpdater.ts looks for it).
+    pub const RESTART_REQUIRED_PREFIX: &str = "RESTART_REQUIRED: ";
+
+    struct Pending {
+        update: Update,
+        bytes: Option<Vec<u8>>,
+    }
+
+    /// The update found by the last check, and its bytes once downloaded.
+    #[derive(Default)]
+    pub struct PendingUpdate(std::sync::Mutex<Option<Pending>>);
+
+    #[derive(Serialize)]
+    pub struct UpdateInfo {
+        version: String,
+        current_version: String,
+        date: Option<String>,
+        notes: Option<String>,
+        /// How this copy was installed: "nsis", "msi", "deb", "rpm", "appimage",
+        /// or "unknown" (dev build, or a build that was not bundled).
+        installer: &'static str,
+    }
+
+    #[derive(Clone, Serialize)]
+    #[serde(tag = "event", content = "data")]
+    pub enum DownloadEvent {
+        Started { content_length: Option<u64> },
+        Progress { chunk_length: usize },
+        Finished,
+    }
+
+    pub fn installer_name() -> &'static str {
+        use tauri::utils::{config::BundleType, platform::bundle_type};
+        match bundle_type() {
+            Some(BundleType::Nsis) => "nsis",
+            Some(BundleType::Msi) => "msi",
+            Some(BundleType::Deb) => "deb",
+            Some(BundleType::Rpm) => "rpm",
+            Some(BundleType::AppImage) => "appimage",
+            _ => "unknown",
+        }
+    }
+
+    fn lock(pending: &PendingUpdate) -> Result<std::sync::MutexGuard<'_, Option<Pending>>, String> {
+        pending
+            .0
+            .lock()
+            .map_err(|_| "Update state is unavailable; restart the app.".to_string())
+    }
+
+    #[tauri::command]
+    pub async fn check_app_update(
+        app: AppHandle,
+        pending: State<'_, PendingUpdate>,
+    ) -> Result<Option<UpdateInfo>, String> {
+        let hook_app = app.clone();
+        let updater = app
+            .updater_builder()
+            .on_before_exit(move || {
+                // Windows only: runs right before the installer starts and the
+                // process exits. Keep the plugin's own cleanup after ours.
+                begin_shutdown(&hook_app);
+                hook_app.cleanup_before_exit();
+            })
+            .build()
+            .map_err(|e| e.to_string())?;
+        let found = updater.check().await.map_err(|e| e.to_string())?;
+
+        let mut guard = lock(&pending)?;
+        let Some(update) = found else {
+            *guard = None;
+            return Ok(None);
+        };
+        let info = UpdateInfo {
+            version: update.version.clone(),
+            current_version: update.current_version.clone(),
+            date: update.date.map(|d| d.to_string()),
+            notes: update.body.clone(),
+            installer: installer_name(),
+        };
+        // A periodic re-check must not throw away a finished download of the same version.
+        let keep_bytes = guard
+            .as_mut()
+            .filter(|p| p.update.version == update.version)
+            .and_then(|p| p.bytes.take());
+        *guard = Some(Pending {
+            update,
+            bytes: keep_bytes,
+        });
+        Ok(Some(info))
+    }
+
+    #[tauri::command]
+    pub async fn download_app_update(
+        pending: State<'_, PendingUpdate>,
+        on_event: Channel<DownloadEvent>,
+    ) -> Result<(), String> {
+        let update = lock(&pending)?
+            .as_ref()
+            .map(|p| p.update.clone())
+            .ok_or("No update to download. Check for updates first.")?;
+
+        let mut started = false;
+        let bytes = update
+            .download(
+                |chunk_length, content_length| {
+                    if !started {
+                        started = true;
+                        let _ = on_event.send(DownloadEvent::Started { content_length });
+                    }
+                    let _ = on_event.send(DownloadEvent::Progress { chunk_length });
+                },
+                || {
+                    let _ = on_event.send(DownloadEvent::Finished);
+                },
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let mut guard = lock(&pending)?;
+        match guard.as_mut() {
+            Some(p) if p.update.version == update.version => {
+                p.bytes = Some(bytes);
+                Ok(())
+            }
+            _ => Err("A newer check replaced this update. Try again.".into()),
+        }
+    }
+
+    #[tauri::command]
+    pub async fn install_app_update(
+        app: AppHandle,
+        pending: State<'_, PendingUpdate>,
+    ) -> Result<(), String> {
+        if cfg!(debug_assertions) {
+            return Err("Updates can't be installed from a development build.".into());
+        }
+        let (update, bytes) = {
+            let mut guard = lock(&pending)?;
+            match guard.as_mut() {
+                Some(p) if p.bytes.is_some() => {
+                    (p.update.clone(), p.bytes.take().unwrap_or_default())
+                }
+                _ => return Err("Download the update before installing it.".into()),
+            }
+        };
+
+        // Blocking: on Linux a .deb install waits for the pkexec password
+        // prompt; on Windows a successful install never returns (exit(0)).
+        let result = tauri::async_runtime::spawn_blocking(move || update.install(bytes))
+            .await
+            .map_err(|e| e.to_string())?;
+        result.map_err(|e| {
+            let exiting = app
+                .try_state::<Arc<super::BackendState>>()
+                .is_some_and(|s| s.exiting.load(Ordering::SeqCst));
+            if exiting {
+                // The exit hook already stopped the backend for good.
+                format!("{RESTART_REQUIRED_PREFIX}{e}")
+            } else {
+                e.to_string()
+            }
+        })
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_window_state::Builder::new().build())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(app_update::PendingUpdate::default())
         .setup(|app| {
             let auth_token: String = {
                 use rand::Rng;
@@ -630,7 +824,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_backend_port,
             get_backend_auth_token,
-            restart_app
+            restart_app,
+            app_update::check_app_update,
+            app_update::download_app_update,
+            app_update::install_app_update
         ])
         // Backend is killed in ExitRequested, and again in Exit as a safety net;
         // the exiting flag is set first so the supervisor doesn't respawn it. The

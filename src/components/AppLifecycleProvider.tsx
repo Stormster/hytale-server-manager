@@ -29,7 +29,15 @@ import {
 type AppLifecycleContextValue = {
   /** Restart the manager app (prompts if game servers are running). */
   requestRestart: () => Promise<void>;
+  /**
+   * Start a manager update: runs `start` right away when no game server is running,
+   * otherwise only after the user confirms that updating will stop them.
+   * `start` is responsible for stopping the servers (src/lib/appUpdater.ts).
+   */
+  requestUpdate: (start: () => void) => Promise<void>;
 };
+
+type DialogAction = LifecycleAction | "update";
 
 const AppLifecycleContext = createContext<AppLifecycleContextValue | null>(null);
 
@@ -57,9 +65,10 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
   // Keep status subscription warm so close/restart can use a fresh cache without waiting.
   const { data: serverStatus } = useServerStatus();
   const [dialog, setDialog] = useState<{
-    action: LifecycleAction;
+    action: DialogAction;
     count: number;
   } | null>(null);
+  const updateStartRef = useRef<(() => void) | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const dialogOpenRef = useRef(false);
@@ -113,6 +122,25 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
     await requestWithServerCheck("restart");
   }, [requestWithServerCheck]);
 
+  const requestUpdate = useCallback(async (start: () => void) => {
+    if (busyRef.current || dialogOpenRef.current) return;
+    let count = runningCountRef.current;
+    if (count === 0) {
+      try {
+        count = await getRunningServerCount(800);
+      } catch {
+        count = 0;
+      }
+    }
+    // A wrong 0 here is safe: the update itself re-checks and stops servers before installing.
+    if (count > 0) {
+      updateStartRef.current = start;
+      setDialog({ action: "update", count });
+      return;
+    }
+    start();
+  }, []);
+
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     (async () => {
@@ -133,21 +161,38 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
 
   const confirm = () => {
     if (!dialog || busy) return;
+    if (dialog.action === "update") {
+      const start = updateStartRef.current;
+      updateStartRef.current = null;
+      setDialog(null);
+      start?.();
+      return;
+    }
     void runAction(dialog.action);
   };
 
   const title =
-    dialog?.action === "restart" ? "Restart manager?" : "Close manager?";
-  const actionVerb = dialog?.action === "restart" ? "Restart" : "Close";
+    dialog?.action === "update"
+      ? "Update manager?"
+      : dialog?.action === "restart"
+        ? "Restart manager?"
+        : "Close manager?";
+  const actionVerb =
+    dialog?.action === "update" ? "Update" : dialog?.action === "restart" ? "Restart" : "Close";
+  const actionGerund =
+    dialog?.action === "update" ? "Updating" : dialog?.action === "restart" ? "Restarting" : "Closing";
   const count = dialog?.count ?? 0;
 
   return (
-    <AppLifecycleContext.Provider value={{ requestRestart }}>
+    <AppLifecycleContext.Provider value={{ requestRestart, requestUpdate }}>
       {children}
       <Dialog
         open={dialog != null}
         onOpenChange={(open) => {
-          if (!open && !busy) setDialog(null);
+          if (!open && !busy) {
+            updateStartRef.current = null;
+            setDialog(null);
+          }
         }}
       >
         <DialogContent hideClose={busy}>
@@ -157,9 +202,11 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
               <div className="space-y-2">
                 <p>
                   {count} {count === 1 ? "server is" : "servers are"} currently
-                  running. {actionVerb === "Restart" ? "Restarting" : "Closing"}{" "}
-                  the manager will safely shut {count === 1 ? "it" : "them"} down
-                  first.
+                  running. {actionGerund} the manager will safely shut{" "}
+                  {count === 1 ? "it" : "them"} down first
+                  {dialog?.action === "update"
+                    ? ", once the update has downloaded."
+                    : "."}
                 </p>
                 <p className="text-xs">
                   Players will be disconnected when the server stops. You can
@@ -171,7 +218,10 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
           <DialogFooter>
             <Button
               variant="outline"
-              onClick={() => setDialog(null)}
+              onClick={() => {
+                updateStartRef.current = null;
+                setDialog(null);
+              }}
               disabled={busy}
             >
               Cancel
