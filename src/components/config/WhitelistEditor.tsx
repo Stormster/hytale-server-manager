@@ -1,5 +1,7 @@
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2, Users } from "lucide-react";
 import { useMemo } from "react";
+import { EmptyState } from "@/components/common/EmptyState";
+import { SectionHeader } from "@/components/common/SectionHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -67,7 +69,7 @@ export function WhitelistEditor({
             {error} Switch to Raw JSON to inspect or edit it without losing data.
           </p>
         </div>
-        <div className="flex justify-end border-t pt-3">
+        <div className="flex justify-end border-t border-border pt-3">
           <Button size="sm" disabled>
             Save
           </Button>
@@ -105,24 +107,30 @@ export function WhitelistEditor({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-3">
-        <Label htmlFor="whitelistEnabled" className="text-xs">
+      <div className="flex items-center gap-3 rounded-md border border-border bg-background/40 px-3 py-2.5">
+        <Label htmlFor="whitelistEnabled" className="text-sm">
           Enable whitelist
         </Label>
         <Switch id="whitelistEnabled" checked={enabled} onCheckedChange={setEnabled} />
       </div>
 
       <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <Label className="text-xs">Allowed players</Label>
-          <Button type="button" variant="outline" size="sm" onClick={addEntry}>
-            <Plus className="h-3.5 w-3.5 mr-1" />
-            Add
-          </Button>
-        </div>
-        <div className="max-h-48 overflow-y-auto rounded-md border p-2 space-y-1.5">
+        <SectionHeader
+          icon={Users}
+          trailing={
+            <Button type="button" variant="outline" size="sm" onClick={addEntry}>
+              <Plus className="mr-1 h-3.5 w-3.5" />
+              Add
+            </Button>
+          }
+        >
+          Allowed players
+        </SectionHeader>
+        <div className="max-h-72 space-y-1.5 overflow-y-auto rounded-md border border-border p-2">
           {list.length === 0 ? (
-            <p className="text-xs text-muted-foreground py-3 text-center">No entries. Click Add.</p>
+            <EmptyState title="No entries" className="py-4">
+              Click Add to allow a player.
+            </EmptyState>
           ) : (
             list.map((entry, i) => (
               <div key={i} className="flex items-center gap-2">
@@ -148,7 +156,7 @@ export function WhitelistEditor({
         </div>
       </div>
 
-      <div className="flex items-center justify-between border-t pt-3">
+      <div className="flex items-center justify-between border-t border-border pt-3">
         <span className="text-xs text-muted-foreground">{statusMsg}</span>
         <Button size="sm" onClick={onSave} disabled={isSaving}>
           {isSaving ? "Saving..." : "Save"}

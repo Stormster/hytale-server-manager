@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { subscribeSSE } from "@/api/client";
@@ -169,7 +170,7 @@ export function AddServerDialog({ open, onOpenChange }: Props) {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="My Survival Server"
-                className="w-full rounded-md border bg-transparent px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
+                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
               />
             </div>
 
@@ -188,7 +189,9 @@ export function AddServerDialog({ open, onOpenChange }: Props) {
             </div>
 
             {createInstance.isError && (
-              <p className="text-sm text-red-500">{(createInstance.error as Error).message}</p>
+              <p className="text-sm text-status-crashed">
+                {(createInstance.error as Error).message}
+              </p>
             )}
 
             <DialogFooter>
@@ -216,8 +219,8 @@ export function AddServerDialog({ open, onOpenChange }: Props) {
               </Button>
             </DialogFooter>
             {stuck && (
-              <div className="space-y-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-3">
-                <p className="text-sm text-amber-600 dark:text-amber-400">
+              <div className="space-y-2 rounded-md border border-status-busy/40 bg-status-busy/10 p-3">
+                <p className="text-sm text-status-busy">
                   Taking longer than expected. Possible causes:
                 </p>
                 <ul className="text-xs text-muted-foreground list-disc list-inside space-y-0.5">
@@ -277,7 +280,14 @@ export function AddServerDialog({ open, onOpenChange }: Props) {
 
         {step === "done" && result && (
           <div className="space-y-3 py-2">
-            <p className={`text-sm font-medium ${result.ok ? "text-emerald-500" : "text-red-500"}`}>
+            <p
+              className={`flex items-center gap-2 text-sm font-medium ${result.ok ? "text-status-running" : "text-status-crashed"}`}
+            >
+              {result.ok ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+              )}
               {result.message}
             </p>
             {!result.ok && (

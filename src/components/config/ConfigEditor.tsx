@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { useSettings } from "@/api/hooks/useSettings";
+import { SectionHeader } from "@/components/common/SectionHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -85,7 +86,7 @@ export function ConfigEditor({
   };
 
   if (error) {
-    return <p className="text-sm text-destructive">Invalid JSON: {error}</p>;
+    return <p className="text-sm text-status-crashed">Invalid JSON: {error}</p>;
   }
 
   if (!parsed) return null;
@@ -104,6 +105,7 @@ export function ConfigEditor({
 
   return (
     <div className="flex flex-col gap-4">
+      <SectionHeader>General</SectionHeader>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="serverName" className="text-xs">
@@ -227,7 +229,7 @@ export function ConfigEditor({
       <button
         type="button"
         onClick={() => setAdvancedOpen(!advancedOpen)}
-        className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground py-1"
+        className="flex items-center gap-1.5 rounded-sm py-1 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {advancedOpen ? (
           <ChevronDown className="h-3.5 w-3.5" />
@@ -238,7 +240,7 @@ export function ConfigEditor({
       </button>
 
       {advancedOpen && (
-        <div className="space-y-3 pt-1 border-t border-border/60">
+        <div className="space-y-3 border-t border-border pt-3">
           <div className="flex items-center justify-between">
             <Label htmlFor="rateLimitEnabled" className="text-xs font-normal">
               Rate limiting
@@ -313,7 +315,7 @@ export function ConfigEditor({
         </div>
       )}
 
-      <div className="border-t border-border/60 pt-4 mt-4">
+      <div className="mt-4 border-t border-border pt-4">
         <ServerSettingsEditor
           ref={serverSettingsRef}
           noFooter
@@ -321,7 +323,7 @@ export function ConfigEditor({
         />
       </div>
 
-      <div className="flex items-center justify-between border-t pt-3 mt-2">
+      <div className="flex items-center justify-between mt-2 border-t border-border pt-3">
         <span className="text-xs text-muted-foreground">{statusMsg}</span>
         <Button
           size="sm"

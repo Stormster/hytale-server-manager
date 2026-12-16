@@ -1,6 +1,7 @@
 import { FolderOpen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useSettings, useUpdateSettings } from "@/api/hooks/useSettings";
+import { AppBackdrop } from "@/components/AppBackdrop";
 import { AppFooter } from "@/components/AppFooter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -43,20 +44,19 @@ export function OnboardingView() {
 
   return (
     <div className="relative flex h-screen w-screen flex-col">
-      <div className="hytale-bg">
-        <div className="hytale-bg-image" />
-        <div className="hytale-bg-overlay" />
-      </div>
+      <AppBackdrop />
       <div className="relative z-0 flex flex-1 items-center justify-center p-6">
         <Card className="w-full max-w-lg">
-          <CardHeader className="text-center">
-            <CardTitle className="text-2xl">Welcome to Hytale Server Manager</CardTitle>
-            <p className="text-sm text-muted-foreground mt-2">
+          <CardHeader className="space-y-2 p-6 pb-4">
+            <CardTitle className="text-[22px] font-extrabold">
+              Welcome to Hytale Server Manager
+            </CardTitle>
+            <p className="text-sm font-normal text-muted-foreground">
               Choose a folder where your server instances will be stored. Each server you create
               will live in its own subfolder here.
             </p>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-4 p-6 pt-0">
             <div className="space-y-2">
               <Label htmlFor="root-dir">Servers Root Folder</Label>
               <div className="flex gap-2">
@@ -87,7 +87,9 @@ export function OnboardingView() {
             </Button>
 
             {updateSettings.isError && (
-              <p className="text-sm text-red-500">{(updateSettings.error as Error).message}</p>
+              <p className="text-sm text-status-crashed">
+                {(updateSettings.error as Error).message}
+              </p>
             )}
           </CardContent>
         </Card>

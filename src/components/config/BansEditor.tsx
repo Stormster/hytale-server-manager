@@ -1,5 +1,7 @@
-import { Plus, Trash2 } from "lucide-react";
+import { Ban, Plus, Trash2 } from "lucide-react";
 import { useMemo } from "react";
+import { EmptyState } from "@/components/common/EmptyState";
+import { SectionHeader } from "@/components/common/SectionHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -86,7 +88,7 @@ export function BansEditor({ content, onChange, statusMsg, onSave, isSaving }: B
             {error} Switch to Raw JSON to inspect or edit it without losing data.
           </p>
         </div>
-        <div className="flex justify-end border-t pt-3">
+        <div className="flex justify-end border-t border-border pt-3">
           <Button size="sm" disabled>
             Save
           </Button>
@@ -97,26 +99,35 @@ export function BansEditor({ content, onChange, statusMsg, onSave, isSaving }: B
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex justify-end">
-        <Button type="button" variant="outline" size="sm" onClick={addBan}>
-          <Plus className="h-3.5 w-3.5 mr-1" />
-          Add
-        </Button>
-      </div>
+      <SectionHeader
+        icon={Ban}
+        trailing={
+          <Button type="button" variant="outline" size="sm" onClick={addBan}>
+            <Plus className="mr-1 h-3.5 w-3.5" />
+            Add
+          </Button>
+        }
+      >
+        Banned players
+      </SectionHeader>
 
-      <div className="max-h-64 overflow-y-auto space-y-3">
+      <div className="space-y-3">
         {bans.length === 0 ? (
-          <p className="text-xs text-muted-foreground py-6 text-center">No bans. Click Add.</p>
+          <div className="rounded-md border border-border">
+            <EmptyState icon={Ban} title="No bans">
+              Click Add to ban a player.
+            </EmptyState>
+          </div>
         ) : (
           bans.map((ban, i) => (
-            <div key={i} className="rounded border p-3 space-y-2">
+            <div key={i} className="space-y-2 rounded-md border border-border bg-background/40 p-3">
               <div className="flex justify-between items-center">
                 <span className="text-xs text-muted-foreground">#{i + 1}</span>
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="h-6 text-xs text-destructive hover:text-destructive"
+                  className="h-6 text-xs text-status-crashed hover:text-status-crashed"
                   onClick={() => removeBan(i)}
                 >
                   <Trash2 className="h-3 w-3 mr-1" />
@@ -166,7 +177,7 @@ export function BansEditor({ content, onChange, statusMsg, onSave, isSaving }: B
         )}
       </div>
 
-      <div className="flex items-center justify-between border-t pt-3">
+      <div className="flex items-center justify-between border-t border-border pt-3">
         <span className="text-xs text-muted-foreground">{statusMsg}</span>
         <Button size="sm" onClick={onSave} disabled={isSaving}>
           {isSaving ? "Saving..." : "Save"}

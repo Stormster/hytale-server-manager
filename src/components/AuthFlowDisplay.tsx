@@ -43,7 +43,7 @@ export function AuthFlowDisplay({ lines, className }: AuthFlowDisplayProps) {
 
   return (
     <div className={className}>
-      {/* Parsed OAuth UI – no inner box; flows within the parent Card */}
+      {/* Parsed OAuth UI: flows within the parent panel */}
       {(parsed.authUrl || parsed.code) && (
         <div className="space-y-3">
           {parsed.authUrl && (
@@ -53,7 +53,7 @@ export function AuthFlowDisplay({ lines, className }: AuthFlowDisplayProps) {
                 <button
                   type="button"
                   onClick={handleOpenUrl}
-                  className="flex-1 flex items-center gap-2 min-w-0 rounded-md border border-input bg-input px-3 py-2 text-left text-sm text-foreground hover:bg-input/80 transition-colors cursor-pointer truncate"
+                  className="flex-1 flex items-center gap-2 min-w-0 rounded-md border border-input bg-background px-3 py-2 text-left text-sm text-foreground hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring transition-colors cursor-pointer truncate"
                 >
                   <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                   <span className="truncate">{parsed.authUrl}</span>
@@ -78,7 +78,7 @@ export function AuthFlowDisplay({ lines, className }: AuthFlowDisplayProps) {
                   <button
                     type="button"
                     onClick={() => openExternalUrl(buildSignInUrl(parsed.baseUrl!))}
-                    className="text-blue-400 hover:text-blue-300 hover:underline cursor-pointer font-medium"
+                    className="text-status-update hover:underline cursor-pointer font-medium"
                   >
                     oauth.accounts.hytale.com
                   </button>
@@ -88,7 +88,7 @@ export function AuthFlowDisplay({ lines, className }: AuthFlowDisplayProps) {
                 :
               </p>
               <div className="flex items-center gap-2">
-                <code className="flex-1 rounded-md border border-input bg-input px-3 py-2 text-lg font-mono tracking-wider text-foreground">
+                <code className="flex-1 rounded-md border border-input bg-background px-3 py-2 text-lg font-mono tracking-wider text-foreground">
                   {displayCode}
                 </code>
                 <Button variant="outline" size="icon" onClick={handleCopyCode}>

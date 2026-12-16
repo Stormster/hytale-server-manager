@@ -121,7 +121,7 @@ export function ImportServerDialog({ open, onOpenChange }: Props) {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="My Imported Server"
-                  className="w-full rounded-md border bg-transparent px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
                 />
               </div>
 
@@ -134,7 +134,7 @@ export function ImportServerDialog({ open, onOpenChange }: Props) {
                     value={sourcePath}
                     onChange={(e) => setSourcePath(e.target.value)}
                     placeholder="C:\path\to\existing\server"
-                    className="flex-1 rounded-md border bg-transparent px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
+                    className="flex-1 h-9 rounded-md border border-input bg-background px-3 text-sm placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
                   />
                   <Button variant="outline" size="icon" onClick={handleBrowse}>
                     <FolderOpen className="h-4 w-4" />
@@ -156,7 +156,9 @@ export function ImportServerDialog({ open, onOpenChange }: Props) {
               )}
 
               {importInstance.isError && (
-                <p className="text-sm text-red-500">{(importInstance.error as Error).message}</p>
+                <p className="text-sm text-status-crashed">
+                  {(importInstance.error as Error).message}
+                </p>
               )}
 
               {importInstance.isPending && (

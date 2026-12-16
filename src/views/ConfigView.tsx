@@ -1,4 +1,4 @@
-import { Code, FolderOpen, FormInput } from "lucide-react";
+import { Code, FolderOpen, FormInput, Globe } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   useConfigFile,
@@ -10,6 +10,8 @@ import {
 import { useAppInfo } from "@/api/hooks/useInfo";
 import { useSettings } from "@/api/hooks/useSettings";
 import { AddonJsonEditor } from "@/components/Addon";
+import { EmptyState } from "@/components/common/EmptyState";
+import { PageHeader } from "@/components/common/PageHeader";
 import { BansEditor } from "@/components/config/BansEditor";
 import { ConfigEditor } from "@/components/config/ConfigEditor";
 import { WhitelistEditor } from "@/components/config/WhitelistEditor";
@@ -218,232 +220,231 @@ export function ConfigView({ discardSignal = 0, onDirtyChange }: ConfigViewProps
   };
 
   return (
-    <div className="flex h-full flex-col min-h-0">
-      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-        <div className="flex-1 min-h-0 flex flex-col mx-auto max-w-4xl w-full px-6 py-8">
-          <div className="mb-4 flex shrink-0 items-start justify-between gap-4">
-            <h2 className="text-xl font-bold">Configuration</h2>
-            {serverPath && (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-6 py-5">
+        <PageHeader
+          title="Configuration"
+          subtitle={activeInstance || undefined}
+          actions={
+            serverPath && (
               <Button
                 size="sm"
                 variant="outline"
-                className="gap-2 shrink-0"
+                className="shrink-0 gap-2"
                 onClick={handleOpenFolder}
                 title="Open Server folder"
               >
                 <FolderOpen className="h-4 w-4" />
                 View Server Folder
               </Button>
-            )}
-          </div>
+            )
+          }
+        />
 
-          {/* Tab bar */}
-          <div className="flex shrink-0 items-center justify-between mb-4 gap-4 flex-wrap">
-            <Tabs
-              value={activeFile || "none"}
-              onValueChange={(v) => {
-                if (v !== "none" && v !== activeFile) {
-                  changeEditorContext(() => setActiveFile(v));
-                }
-              }}
-            >
-              <TabsList>
-                {CONFIG_FILES.map((f) => (
-                  <TabsTrigger key={f} value={f}>
-                    {TAB_LABELS[f] ?? f}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
-            <div className="flex items-center gap-2">
-              {!isLogView &&
-                (FORM_EDITABLE_FILES.has(activeFile as (typeof CONFIG_FILES)[number]) ||
-                  isWorldsView) && (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant={rawMode ? "secondary" : "ghost"}
-                        size="sm"
-                        onClick={() => setRawMode(!rawMode)}
-                      >
-                        {rawMode ? (
-                          <FormInput className="h-4 w-4 mr-1" />
-                        ) : (
-                          <Code className="h-4 w-4 mr-1" />
-                        )}
-                        {rawMode ? "Form" : "Raw JSON"}
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      {rawMode ? "Switch to form view" : "Edit as raw JSON"}
-                    </TooltipContent>
-                  </Tooltip>
-                )}
-            </div>
-          </div>
-
-          {/* Editor */}
-          <Card className="flex-1 min-h-0 flex flex-col">
-            <CardContent className="flex-1 min-h-0 flex flex-col pt-4 pb-4 gap-3">
-              {!activeFile && statusMsg && (
-                <p className="text-xs text-muted-foreground shrink-0">{statusMsg}</p>
-              )}
-
-              {isWorldsView ? (
-                <div className="flex flex-col flex-1 min-h-0 gap-4">
-                  <div className="flex flex-wrap gap-2 shrink-0">
-                    <Tabs
-                      value={activeWorld || "none"}
-                      onValueChange={(v) => {
-                        if (v !== "none" && v !== activeWorld) {
-                          changeEditorContext(() => setActiveWorld(v));
-                        }
-                      }}
+        {/* Tab bar */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-4">
+          <Tabs
+            value={activeFile || "none"}
+            onValueChange={(v) => {
+              if (v !== "none" && v !== activeFile) {
+                changeEditorContext(() => setActiveFile(v));
+              }
+            }}
+          >
+            <TabsList>
+              {CONFIG_FILES.map((f) => (
+                <TabsTrigger key={f} value={f}>
+                  {TAB_LABELS[f] ?? f}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+          <div className="flex items-center gap-2">
+            {!isLogView &&
+              (FORM_EDITABLE_FILES.has(activeFile as (typeof CONFIG_FILES)[number]) ||
+                isWorldsView) && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant={rawMode ? "secondary" : "ghost"}
+                      size="sm"
+                      onClick={() => setRawMode(!rawMode)}
                     >
-                      <TabsList className="h-9">
-                        {worlds.map((w) => (
-                          <TabsTrigger key={w} value={w}>
-                            {w}
-                          </TabsTrigger>
-                        ))}
-                      </TabsList>
-                    </Tabs>
-                  </div>
-                  {worlds.length === 0 ? (
-                    <p className="text-sm text-muted-foreground shrink-0">
-                      No worlds found. Worlds are created in Server/universe/worlds/
-                    </p>
-                  ) : activeWorld ? (
-                    rawMode ? (
-                      <div className="flex flex-col flex-1 min-h-0 gap-3">
-                        {useJsonCheckerEditor ? (
-                          <AddonJsonEditor
-                            value={editorContent}
-                            onChange={setEditorContent}
-                            onError={(msg) => setJsonError(msg ?? null)}
-                            className="flex-1 min-h-0 rounded-md border border-input overflow-hidden"
-                          />
-                        ) : (
-                          <Textarea
-                            value={editorContent}
-                            onChange={(e) => setEditorContent(e.target.value)}
-                            className="flex-1 min-h-[200px] font-mono text-sm resize-none"
-                            placeholder="{}"
-                            aria-label="World config JSON"
-                          />
-                        )}
-                        {!useJsonCheckerEditor && isJsonInvalid && (
-                          <p className="text-sm text-destructive shrink-0">Invalid JSON</p>
-                        )}
-                        <div className="flex items-center justify-between shrink-0 gap-2">
-                          <span
-                            className={
-                              jsonError
-                                ? "text-sm text-red-400 truncate min-w-0"
-                                : "text-xs text-muted-foreground"
-                            }
-                          >
-                            {useJsonCheckerEditor && jsonError ? jsonError : statusMsg}
-                          </span>
-                          <Button
-                            size="sm"
-                            onClick={handleSave}
-                            disabled={saveWorldConfig.isPending || isJsonInvalid || !!jsonError}
-                          >
-                            {saveWorldConfig.isPending ? "Saving..." : "Save"}
-                          </Button>
-                        </div>
-                      </div>
-                    ) : (
-                      <WorldConfigEditor
-                        content={editorContent}
-                        onChange={setEditorContent}
-                        statusMsg={statusMsg}
-                        onSave={handleSave}
-                        isSaving={saveWorldConfig.isPending}
-                        worldName={activeWorld}
-                      />
-                    )
-                  ) : null}
-                </div>
-              ) : showFormEditor ? (
-                <div className="flex-1 min-h-0 overflow-y-auto">
-                  {activeFile === "config.json" && (
-                    <ConfigEditor
-                      content={editorContent}
-                      onChange={setEditorContent}
-                      statusMsg={statusMsg}
-                      onSave={handleSave}
-                      isSaving={saveConfig.isPending}
-                    />
-                  )}
-                  {activeFile === "whitelist.json" && (
-                    <WhitelistEditor
-                      content={editorContent}
-                      onChange={setEditorContent}
-                      statusMsg={statusMsg}
-                      onSave={handleSave}
-                      isSaving={saveConfig.isPending}
-                    />
-                  )}
-                  {activeFile === "bans.json" && (
-                    <BansEditor
-                      content={editorContent}
-                      onChange={setEditorContent}
-                      statusMsg={statusMsg}
-                      onSave={handleSave}
-                      isSaving={saveConfig.isPending}
-                    />
-                  )}
-                </div>
-              ) : (
-                <div className="flex flex-col flex-1 min-h-0 gap-3">
-                  {useJsonCheckerEditor ? (
-                    <AddonJsonEditor
-                      value={editorContent}
-                      onChange={setEditorContent}
-                      onError={(msg) => setJsonError(msg ?? null)}
-                      className="flex-1 min-h-0 rounded-md border border-input overflow-hidden"
-                    />
-                  ) : (
-                    <Textarea
-                      value={editorContent}
-                      onChange={(e) => setEditorContent(e.target.value)}
-                      className="flex-1 min-h-[200px] font-mono text-sm resize-none"
-                      placeholder="{}"
-                      aria-label="Config JSON"
-                    />
-                  )}
-                  {!useJsonCheckerEditor && isJsonInvalid && (
-                    <p className="text-sm text-destructive shrink-0">Invalid JSON</p>
-                  )}
-                  <div className="flex items-center justify-between shrink-0 gap-2">
-                    <span
-                      className={
-                        jsonError
-                          ? "text-sm text-red-400 truncate min-w-0"
-                          : "text-xs text-muted-foreground"
-                      }
-                    >
-                      {useJsonCheckerEditor && jsonError ? jsonError : statusMsg}
-                    </span>
-                    {!isLogView && (
-                      <Button
-                        size="sm"
-                        onClick={handleSave}
-                        disabled={
-                          !activeFile || saveConfig.isPending || isJsonInvalid || !!jsonError
-                        }
-                      >
-                        {saveConfig.isPending ? "Saving..." : "Save"}
-                      </Button>
-                    )}
-                  </div>
-                </div>
+                      {rawMode ? (
+                        <FormInput className="mr-1 h-4 w-4" />
+                      ) : (
+                        <Code className="mr-1 h-4 w-4" />
+                      )}
+                      {rawMode ? "Form" : "Raw JSON"}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {rawMode ? "Switch to form view" : "Edit as raw JSON"}
+                  </TooltipContent>
+                </Tooltip>
               )}
-            </CardContent>
-          </Card>
+          </div>
         </div>
+
+        {/* Editor */}
+        <Card className="flex-1 min-h-0 flex flex-col">
+          <CardContent className="flex-1 min-h-0 flex flex-col pt-4 pb-4 gap-3">
+            {!activeFile && statusMsg && (
+              <p className="text-xs text-muted-foreground shrink-0">{statusMsg}</p>
+            )}
+
+            {isWorldsView ? (
+              <div className="flex flex-col flex-1 min-h-0 gap-4">
+                <div className="flex flex-wrap gap-2 shrink-0">
+                  <Tabs
+                    value={activeWorld || "none"}
+                    onValueChange={(v) => {
+                      if (v !== "none" && v !== activeWorld) {
+                        changeEditorContext(() => setActiveWorld(v));
+                      }
+                    }}
+                  >
+                    <TabsList className="h-9">
+                      {worlds.map((w) => (
+                        <TabsTrigger key={w} value={w}>
+                          {w}
+                        </TabsTrigger>
+                      ))}
+                    </TabsList>
+                  </Tabs>
+                </div>
+                {worlds.length === 0 ? (
+                  <EmptyState icon={Globe} title="No worlds found" className="shrink-0">
+                    Worlds are created in Server/universe/worlds/
+                  </EmptyState>
+                ) : activeWorld ? (
+                  rawMode ? (
+                    <div className="flex flex-col flex-1 min-h-0 gap-3">
+                      {useJsonCheckerEditor ? (
+                        <AddonJsonEditor
+                          value={editorContent}
+                          onChange={setEditorContent}
+                          onError={(msg) => setJsonError(msg ?? null)}
+                          className="flex-1 min-h-0 rounded-md border border-input overflow-hidden"
+                        />
+                      ) : (
+                        <Textarea
+                          value={editorContent}
+                          onChange={(e) => setEditorContent(e.target.value)}
+                          className="flex-1 min-h-[200px] font-mono text-sm resize-none"
+                          placeholder="{}"
+                          aria-label="World config JSON"
+                        />
+                      )}
+                      {!useJsonCheckerEditor && isJsonInvalid && (
+                        <p className="shrink-0 text-sm text-status-crashed">Invalid JSON</p>
+                      )}
+                      <div className="flex items-center justify-between shrink-0 gap-2">
+                        <span
+                          className={
+                            jsonError
+                              ? "min-w-0 truncate text-sm text-status-crashed"
+                              : "text-xs text-muted-foreground"
+                          }
+                        >
+                          {useJsonCheckerEditor && jsonError ? jsonError : statusMsg}
+                        </span>
+                        <Button
+                          size="sm"
+                          onClick={handleSave}
+                          disabled={saveWorldConfig.isPending || isJsonInvalid || !!jsonError}
+                        >
+                          {saveWorldConfig.isPending ? "Saving..." : "Save"}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <WorldConfigEditor
+                      content={editorContent}
+                      onChange={setEditorContent}
+                      statusMsg={statusMsg}
+                      onSave={handleSave}
+                      isSaving={saveWorldConfig.isPending}
+                      worldName={activeWorld}
+                    />
+                  )
+                ) : null}
+              </div>
+            ) : showFormEditor ? (
+              <div className="flex-1 min-h-0 overflow-y-auto">
+                {activeFile === "config.json" && (
+                  <ConfigEditor
+                    content={editorContent}
+                    onChange={setEditorContent}
+                    statusMsg={statusMsg}
+                    onSave={handleSave}
+                    isSaving={saveConfig.isPending}
+                  />
+                )}
+                {activeFile === "whitelist.json" && (
+                  <WhitelistEditor
+                    content={editorContent}
+                    onChange={setEditorContent}
+                    statusMsg={statusMsg}
+                    onSave={handleSave}
+                    isSaving={saveConfig.isPending}
+                  />
+                )}
+                {activeFile === "bans.json" && (
+                  <BansEditor
+                    content={editorContent}
+                    onChange={setEditorContent}
+                    statusMsg={statusMsg}
+                    onSave={handleSave}
+                    isSaving={saveConfig.isPending}
+                  />
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-col flex-1 min-h-0 gap-3">
+                {useJsonCheckerEditor ? (
+                  <AddonJsonEditor
+                    value={editorContent}
+                    onChange={setEditorContent}
+                    onError={(msg) => setJsonError(msg ?? null)}
+                    className="flex-1 min-h-0 rounded-md border border-input overflow-hidden"
+                  />
+                ) : (
+                  <Textarea
+                    value={editorContent}
+                    onChange={(e) => setEditorContent(e.target.value)}
+                    className="flex-1 min-h-[200px] font-mono text-sm resize-none"
+                    placeholder="{}"
+                    aria-label="Config JSON"
+                  />
+                )}
+                {!useJsonCheckerEditor && isJsonInvalid && (
+                  <p className="shrink-0 text-sm text-status-crashed">Invalid JSON</p>
+                )}
+                <div className="flex items-center justify-between shrink-0 gap-2">
+                  <span
+                    className={
+                      jsonError
+                        ? "min-w-0 truncate text-sm text-status-crashed"
+                        : "text-xs text-muted-foreground"
+                    }
+                  >
+                    {useJsonCheckerEditor && jsonError ? jsonError : statusMsg}
+                  </span>
+                  {!isLogView && (
+                    <Button
+                      size="sm"
+                      onClick={handleSave}
+                      disabled={!activeFile || saveConfig.isPending || isJsonInvalid || !!jsonError}
+                    >
+                      {saveConfig.isPending ? "Saving..." : "Save"}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
       </div>
     </div>
   );
