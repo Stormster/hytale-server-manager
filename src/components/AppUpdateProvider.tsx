@@ -178,7 +178,9 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
                         needs to restart before you can keep using it.
                       </p>
                     ) : (
-                      <p>Nothing was changed. You can try again, or install the update by hand.</p>
+                      <p>
+                        The update was not installed. You can try again, or install it by hand.
+                      </p>
                     )}
                     <p>
                       Manual download:{" "}

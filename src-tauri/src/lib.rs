@@ -563,10 +563,14 @@ mod app_update {
         let updater = app
             .updater_builder()
             .on_before_exit(move || {
-                // Windows only: runs right before the installer starts and the
-                // process exits. Keep the plugin's own cleanup after ours.
+                // Windows only: runs after the package is verified and right
+                // before the installer starts; the process then exits.
+                // Deliberately not the plugin's default `cleanup_before_exit`:
+                // it hides every window, so if starting the installer then
+                // fails the user would be left with an invisible app instead
+                // of the error and its "Restart manager" button. The app has
+                // no tray icon, so it has nothing else to clean up.
                 begin_shutdown(&hook_app);
-                hook_app.cleanup_before_exit();
             })
             .build()
             .map_err(|e| e.to_string())?;
