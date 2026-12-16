@@ -194,3 +194,50 @@ def test_java_cmd_sets_utf8_stdio_even_with_server_args(installed):
     jar = cmd.index("-jar")
     assert cmd[:jar].count("-Dstdout.encoding=UTF-8") == 1
     assert cmd[:jar].count("-Dstderr.encoding=UTF-8") == 1
+
+
+def _stub_ports(monkeypatch):
+    monkeypatch.setattr(ports, "assign_port_for_instance", lambda name: (5520, 5620))
+    monkeypatch.setattr(nitrado, "set_webserver_port_from_game", lambda *a, **k: None)
+
+
+def test_start_refuses_without_java_and_clears_starting(installed, monkeypatch):
+    _stub_ports(monkeypatch)
+    monkeypatch.setattr(java_util, "get_java_executable", lambda: None)
+    monkeypatch.setattr(
+        java_util, "get_java_status",
+        lambda refresh=False: {"ok": False, "message": "Java 25+ required, found 21 (/x/java)"},
+    )
+
+    def no_spawn(*a, **k):
+        raise AssertionError("must not launch without Java 25+")
+
+    monkeypatch.setattr(server_svc.subprocess, "Popen", no_spawn)
+    out, done = [], []
+    assert server_svc.start(INSTANCE, on_output=out.append, on_done=done.append) is None
+    assert done == [-1]
+    assert any("Java 25+ required, found 21" in line for line in out)
+    assert INSTANCE not in server_svc._starting
+    # Not stuck: a second attempt is not rejected as "already running".
+    out2 = []
+    server_svc.start(INSTANCE, on_output=out2.append, on_done=lambda rc: None)
+    assert not any("already running" in line for line in out2)
+
+
+def test_start_launches_resolved_java_path(installed, monkeypatch):
+    _stub_ports(monkeypatch)
+    java_path = "/opt/jdk-25/bin/java"
+    monkeypatch.setattr(java_util, "get_java_executable", lambda: java_path)
+    seen = []
+
+    def fake_popen(cmd, **kw):
+        seen.append(cmd)
+        raise FileNotFoundError(cmd[0])
+
+    monkeypatch.setattr(server_svc.subprocess, "Popen", fake_popen)
+    done = threading.Event()
+    th = server_svc.start(INSTANCE, on_output=lambda _: None, on_done=lambda rc: done.set())
+    assert th is not None
+    assert done.wait(20)
+    th.join(20)
+    assert seen and seen[0][0] == java_path
