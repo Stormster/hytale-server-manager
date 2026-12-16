@@ -14,7 +14,7 @@ if [ ! -d "$VENV_DIR" ]; then
     python3 -m venv "$VENV_DIR"
 fi
 echo "==> Ensuring Python dependencies..."
-"$VENV_DIR/bin/pip" install -q --require-hashes \
+"$VENV_DIR/bin/pip" install -q --require-hashes --only-binary :all: \
     -r "$ROOT_DIR/backend/requirements.txt" -r "$ROOT_DIR/backend/requirements-build.txt"
 
 echo "==> Building backend with PyInstaller..."
