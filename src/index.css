@@ -5,6 +5,9 @@
 
 @source "../index.html";
 @source "../src";
+/* The paid addon injects markup that uses these classes; keep them generated even if no view in
+   src/ uses them any more. */
+@source inline("border rounded space-y-3 space-y-4");
 
 @custom-variant dark (&:is(.dark *));
 /* Tailwind 4 only applies hover: styles on devices that can hover; keep the v3 behaviour. */
@@ -77,6 +80,18 @@
 
   --color-card: hsl(var(--card));
   --color-card-foreground: hsl(var(--card-foreground));
+
+  /* Slate shell (mockup A): sidebar surface and the faintest text step (labels, captions). */
+  --color-sidebar: hsl(var(--sidebar));
+  --color-faint: hsl(var(--faint));
+
+  /* Status language, used with a shape and a text label, never colour alone
+     (src/components/StatusIndicator.tsx). */
+  --color-status-running: hsl(var(--status-running));
+  --color-status-stopped: hsl(var(--status-stopped));
+  --color-status-busy: hsl(var(--status-busy));
+  --color-status-crashed: hsl(var(--status-crashed));
+  --color-status-update: hsl(var(--status-update));
 
   /* Tailwind 3 values for the palette steps the app uses. Tailwind 4 moved its palette to
      oklch with slightly different colours; these keep the look unchanged. */
@@ -165,10 +180,8 @@
 }
 
 @layer base {
-  /* Tell WebKitGTK which scheme we use – prevents Linux grey/washed-out colors */
-  :root {
-    color-scheme: light;
-  }
+  /* Tell WebKitGTK which scheme we use – prevents Linux grey/washed-out colors. Always dark. */
+  :root,
   .dark {
     color-scheme: dark;
   }
@@ -179,49 +192,46 @@
     --hytale-primary-foreground: 0 0% 96%;
   }
 
-  :root {
-    --background: 0 0% 100%;
-    --foreground: 240 10% 3.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 240 10% 3.9%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 240 10% 3.9%;
-    --primary: 217 46% 15%;
-    --primary-foreground: 0 0% 96%;
-    --secondary: 240 4.8% 95.9%;
-    --secondary-foreground: 240 5.9% 10%;
-    --muted: 240 4.8% 95.9%;
-    --muted-foreground: 240 3.8% 46.1%;
-    --accent: 240 4.8% 95.9%;
-    --accent-foreground: 240 5.9% 10%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 5.9% 90%;
-    --input: 240 5.9% 90%;
-    --ring: 217 46% 15%;
-    --radius: 0.5rem;
-  }
-
+  /*
+    Slate panels (mockup A). The app always runs dark (next-themes forcedTheme="dark"), so :root
+    and .dark carry the same values and the first paint is already dark. Values stay HSL triplets
+    because CSS here and addon markup read them as hsl(var(--x) / alpha).
+      background #0d1218   sidebar #0a0e13   card/popover #141b24   secondary/muted/accent #1a232f
+      border #253040   input #33415a   foreground #e7ecf3   muted-foreground #9aa7ba   faint #667489
+  */
+  :root,
   .dark {
-    --background: 217 50% 4%;
-    --foreground: 0 0% 96%;
-    --card: 217 40% 8%;
-    --card-foreground: 0 0% 96%;
-    --popover: 217 40% 8%;
-    --popover-foreground: 0 0% 96%;
-    --primary: 217 46% 15%;
-    --primary-foreground: 0 0% 96%;
-    --secondary: 217 35% 14%;
-    --secondary-foreground: 0 0% 96%;
-    --muted: 217 30% 12%;
-    --muted-foreground: 217 15% 70%;
-    --accent: 217 35% 16%;
-    --accent-foreground: 0 0% 96%;
-    --destructive: 0 62.8% 40%;
+    --background: 213 30% 7.3%;
+    --foreground: 215 33% 92.9%;
+    --sidebar: 213 31% 5.7%;
+    --card: 214 28.6% 11%;
+    --card-foreground: 215 33% 92.9%;
+    --popover: 214 28.6% 11%;
+    --popover-foreground: 215 33% 92.9%;
+    /* Primary actions are light buttons with dark text, as in the mockup. */
+    --primary: 215 33% 92.9%;
+    --primary-foreground: 213 30% 7.3%;
+    --secondary: 214 28.8% 14.3%;
+    --secondary-foreground: 215 33% 92.9%;
+    --muted: 214 28.8% 14.3%;
+    --muted-foreground: 216 18.8% 66.7%;
+    --faint: 216 14.6% 46.9%;
+    --accent: 214 27.5% 17.8%;
+    --accent-foreground: 215 33% 92.9%;
+    /* #d6453d: about 4.2:1 against both white button text and the page, so it works as a
+       button fill and as error text. The brighter crash red (#ff6b62) is for icons and labels. */
+    --destructive: 3 65% 54%;
     --destructive-foreground: 0 0% 98%;
-    --border: 217 25% 18%;
-    --input: 217 25% 18%;
-    --ring: 217 30% 50%;
+    --border: 216 26.7% 19.8%;
+    --input: 218 27.7% 27.6%;
+    --ring: 215 22.4% 64.1%;
+    --radius: 0.5rem;
+
+    --status-running: 153 60.2% 52.7%;
+    --status-stopped: 216 15.5% 62%;
+    --status-busy: 40 90.2% 60%;
+    --status-crashed: 3 100% 69.2%;
+    --status-update: 200 100% 64.9%;
   }
 }
 
@@ -238,26 +248,30 @@
   }
 }
 
-/* Hytale launcher background: dimmed, blurred image with dark overlay */
+/*
+  Hytale art behind the shell. bg-backdrop.jpg is bg.jpg with the old blur(4px) brightness(0.22)
+  and the overlay gradient baked in, so nothing here filters live: WebKitGTK is very slow with
+  CSS filters and backdrop blur. In the main shell only the sidebar lets it show through; content
+  panels sit on the solid background.
+*/
 .hytale-bg {
   position: fixed;
   inset: 0;
   z-index: -1;
+  background-color: hsl(var(--background));
 }
 
 .hytale-bg-image {
   position: absolute;
   inset: 0;
-  background-image: url(/bg.jpg);
+  background-image: url(/bg-backdrop.jpg);
   background-size: cover;
   background-position: center;
-  filter: blur(4px) brightness(0.22);
 }
 
+/* Kept for the views that still render it; the gradient is already in the image. */
 .hytale-bg-overlay {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, hsl(217 46% 10% / 0.52) 0%, hsl(217 46% 6% / 0.92) 100%);
+  display: none;
 }
 
 /* ---------------------------------------------------------------------------
