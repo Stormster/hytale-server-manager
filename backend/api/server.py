@@ -91,12 +91,22 @@ def status():
         usage_cache[name] = usage
         ram_mb, cpu_pct = usage
         game_port = server_svc.get_running_game_port(name)
+        # A stopping server stays listed (its process is still up), so every
+        # busy check (frontend and Rust) keeps treating it as running.
+        stop_progress = server_svc.get_stop_progress(name)
         running_instances.append({
             "name": name,
             "game_port": game_port,
             "uptime_seconds": round(uptime, 1) if uptime is not None else None,
             "ram_mb": ram_mb,
             "cpu_percent": cpu_pct,
+            "stopping": stop_progress is not None,
+            "stop_elapsed_seconds": round(stop_progress[0], 1) if stop_progress else None,
+            # The graceful window of the stop in progress, else the one a stop
+            # would use now; the frontend sizes its waits from it.
+            "stop_timeout_seconds": (
+                stop_progress[1] if stop_progress else server_svc.get_stop_timeout(name)
+            ),
         })
     uptime = server_svc.get_uptime_seconds(running_instance) if running_instance else None
     if running_instance and running_instance in usage_cache:
@@ -136,6 +146,8 @@ def status():
         "cpu_percent": cpu_pct,
         "players": players,
         "update_in_progress": update_in_progress,
+        # Instances an old manager backend is still stopping (can't start yet).
+        "stopping_elsewhere": sorted(server_svc.get_servers_stopping_elsewhere()),
     }
 
 
@@ -157,6 +169,12 @@ def _start_preflight(requested: str | None) -> tuple[str | None, JSONResponse | 
     if server_svc.is_instance_running(inst):
         return None, JSONResponse(
             {"ok": False, "error": "That instance is already running"}, status_code=409
+        )
+    if server_svc.is_stopping_elsewhere(inst):
+        # An old backend (the manager was relaunched) is still saving this
+        # world; a second JVM would share its world files and port.
+        return None, JSONResponse(
+            {"ok": False, "error": server_svc.STOPPING_ELSEWHERE_MESSAGE}, status_code=409
         )
     return inst, None
 
@@ -196,12 +214,31 @@ async def start(body: dict = Body(default=None)):
 
 @router.post("/stop")
 def stop(body: dict = Body(default=None)):
+    """Stop one server (`instance`) or every server (`all`).
+
+    By default waits until the process is gone (up to the graceful timeout
+    plus the kill phase). `"wait": false` starts the stop and returns at once;
+    the UI then follows `running_instances[].stopping` in /status.
+    `"force": true` kills without waiting for a save (explicit user action only).
+    In blocking mode a server that did not stop gives a 500 (also for `all`).
+    """
     body = body or {}
+    force = body.get("force") is True
+    wait = body.get("wait") is not False
     if body.get("all"):
-        server_svc.stop_all()
+        if not wait:
+            return {"ok": True, "stopping": server_svc.request_stop_all(force=force)}
+        if not server_svc.stop_all(force=force):
+            return JSONResponse(
+                {"ok": False, "error": "A server process did not stop. Try again, or check the console."},
+                status_code=500,
+            )
         return {"ok": True}
     instance_name = body.get("instance")
-    stopped = server_svc.stop(instance_name=instance_name)
+    if not wait:
+        server_svc.request_stop(instance_name=instance_name, force=force)
+        return {"ok": True}
+    stopped = server_svc.stop(instance_name=instance_name, force=force)
     if not stopped:
         return JSONResponse(
             {"ok": False, "error": "The server process did not stop. Try again, or check the console."},

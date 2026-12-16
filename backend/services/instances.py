@@ -218,6 +218,8 @@ def _ensure_instance_stopped(name: str) -> None:
         raise ValueError(
             f"The server for '{name}' is running. Stop it before modifying this instance."
         )
+    if server_svc.is_stopping_elsewhere(name):
+        raise ValueError(server_svc.STOPPING_ELSEWHERE_MESSAGE)
 
 
 def create_instance(name: str) -> dict:

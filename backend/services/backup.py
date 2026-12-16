@@ -246,7 +246,9 @@ def create_backup_for_instance(
 
     # A backup taken while the server is running may capture world files
     # mid-write; record it so the UI can flag the backup as possibly torn.
-    server_was_running = is_instance_running(instance_name)
+    from services.server import is_stopping_elsewhere
+
+    server_was_running = is_instance_running(instance_name) or is_stopping_elsewhere(instance_name)
 
     os.makedirs(dest, exist_ok=True)
     _copy_server_for_backup(
@@ -297,6 +299,14 @@ def create_backup(label: Optional[str] = None, *, exclude_server_cache: bool = F
     )
 
 
+def _ensure_not_stopping_elsewhere(instance_name: Optional[str]) -> None:
+    """Refuse while an old manager backend is still saving this world."""
+    from services import server as server_svc
+
+    if server_svc.is_stopping_elsewhere(instance_name):
+        raise ValueError(server_svc.STOPPING_ELSEWHERE_MESSAGE)
+
+
 def restore_backup(entry: BackupEntry) -> None:
     from services.server import is_instance_running
     from services.settings import get_active_instance
@@ -314,6 +324,7 @@ def restore_backup(entry: BackupEntry) -> None:
     active = get_active_instance()
     if active and is_instance_running(active):
         raise ValueError("Stop the server before restoring a backup.")
+    _ensure_not_stopping_elsewhere(active)
 
     server_dir = resolve_instance(SERVER_DIR)
 
@@ -440,6 +451,7 @@ def restore_hytale_world_backup(filename: str) -> None:
     active = get_active_instance()
     if active and is_instance_running(active):
         raise ValueError("Stop the server before restoring a world backup.")
+    _ensure_not_stopping_elsewhere(active)
 
     server_dir = resolve_instance(SERVER_DIR)
     backups_root = os.path.join(server_dir, "backups")

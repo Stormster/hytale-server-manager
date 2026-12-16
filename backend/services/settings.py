@@ -292,8 +292,27 @@ def set_experimental_addon_feature_flags(flags: dict) -> None:
 
 # -- Instance server settings (RAM limits, startup args) ---------------------------------
 
+STOP_TIMEOUT_MIN_SECONDS = 10.0
+STOP_TIMEOUT_MAX_SECONDS = 600.0
+
+
+def clamp_stop_timeout(value) -> Optional[float]:
+    """A configured graceful stop timeout in seconds, clamped to
+    [STOP_TIMEOUT_MIN_SECONDS, STOP_TIMEOUT_MAX_SECONDS].
+    None when unset or not a number (the default in services/server.py applies)."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return None
+    if seconds != seconds:  # NaN
+        return None
+    return min(STOP_TIMEOUT_MAX_SECONDS, max(STOP_TIMEOUT_MIN_SECONDS, seconds))
+
+
 def get_instance_server_settings() -> dict:
-    """Return { instance_name: { ram_min_gb?, ram_max_gb?, startup_args? } }."""
+    """Return { instance_name: { ram_min_gb?, ram_max_gb?, startup_args?, stop_timeout_seconds? } }."""
     return dict(load().get("instance_server_settings", {}))
 
 
@@ -326,6 +345,9 @@ def set_instance_server_settings(instance_name: str, data: dict) -> None:
     if "startup_args" in data:
         args = data["startup_args"]
         current["startup_args"] = [str(a).strip() for a in (args or []) if str(a).strip()]
+    if "stop_timeout_seconds" in data:
+        # Graceful stop window (services/server.py); None or "" resets to the default.
+        current["stop_timeout_seconds"] = clamp_stop_timeout(data["stop_timeout_seconds"])
 
     all_settings[instance_name] = current
     s["instance_server_settings"] = all_settings

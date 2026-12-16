@@ -37,15 +37,15 @@ export function useStartServer() {
 export function useStopServer() {
   const qc = useQueryClient();
   return useMutation({
+    // wait: false — the backend gives the server time to save its world (up to
+    // its stop timeout) in the background; status shows `stopping` until it exits.
     mutationFn: (instance?: string) =>
       api<{ ok: boolean }>("/api/server/stop", {
         method: "POST",
-        body: instance ? JSON.stringify({ instance }) : undefined,
+        body: JSON.stringify(instance ? { instance, wait: false } : { wait: false }),
       }),
     onSuccess: () => {
-      setTimeout(() => {
-        qc.invalidateQueries({ queryKey: ["server", "status"] });
-      }, 1000);
+      qc.invalidateQueries({ queryKey: ["server", "status"] });
     },
     onError: (err) => {
       toast.error("Failed to stop server", {
