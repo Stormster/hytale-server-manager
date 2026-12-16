@@ -1,4 +1,4 @@
-import { AlertTriangle, Copy, Cpu, HardDrive, Users } from "lucide-react";
+import { AlertTriangle, Copy, Cpu, HardDrive, Play, Square, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { subscribeSSE } from "@/api/client";
@@ -7,14 +7,20 @@ import { useAllNitradoUpdateStatus } from "@/api/hooks/useMods";
 import { useServerStatus, useStartServer, useStopServer } from "@/api/hooks/useServer";
 import { useSettings } from "@/api/hooks/useSettings";
 import type { ViewName } from "@/components/AppSidebar";
+import { ServerListPane } from "@/components/console/ServerListPane";
 import { ServerAuthModal } from "@/components/ServerAuthModal";
 import { ServerConsole } from "@/components/ServerConsole";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
+import { AuthLineTracker } from "@/lib/authOutput";
+import { ConsoleStore } from "@/lib/consoleBuffer";
 import { formatUptime } from "@/lib/timeAgo";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 
-const AUTH_NEEDED = /no server tokens configured/i;
-const AUTH_ALREADY_LOADED = /token refresh scheduled|session service client initialized/i;
+/** Right pane (charts, favorites, history) shows from this window width up. */
+const WIDE_QUERY = "(min-width: 1200px)";
+/** Left pane (server list) shows from this window width up. */
+const MEDIUM_QUERY = "(min-width: 960px)";
 
 export interface ServerViewProps {
   onNavigate?: (view: ViewName) => void;
@@ -34,16 +40,47 @@ export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerVie
   const isActiveInstanceRunning =
     !!activeInstance && runningInstances.some((r) => r.name === activeInstance);
 
-  const [lines, setLines] = useState<string[]>([]);
+  // The console lives in a store, not React state: lines arrive in bursts and only the
+  // log pane subscribes, so this view does not re-render per line.
+  const storeRef = useRef<ConsoleStore | null>(null);
+  if (storeRef.current === null) storeRef.current = new ConsoleStore();
+  const store = storeRef.current;
+  const trackerRef = useRef(new AuthLineTracker());
+  const [authFlags, setAuthFlags] = useState({ needed: false, loaded: false });
+  const [authLines, setAuthLines] = useState<string[]>([]);
   const [connected, setConnected] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const authShownRef = useRef(false);
   const authPendingRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const linesRef = useRef<string[]>([]);
   const abortRef = useRef<(() => void) | null>(null);
   const exitedRef = useRef(false);
+  // Bumped on every (dis)connect so events of a stream we already left are ignored.
+  const connIdRef = useRef(0);
+  const wide = useMediaQuery(WIDE_QUERY);
+  const medium = useMediaQuery(MEDIUM_QUERY);
 
-  linesRef.current = lines;
+  const addLine = useCallback(
+    (line: string) => {
+      store.push(line);
+      const tracker = trackerRef.current;
+      if (tracker.feed([line])) {
+        setAuthLines(tracker.relevant);
+        setAuthFlags((prev) =>
+          prev.needed === tracker.needed && prev.loaded === tracker.loaded
+            ? prev
+            : { needed: tracker.needed, loaded: tracker.loaded },
+        );
+      }
+    },
+    [store],
+  );
+
+  const resetConsole = useCallback(() => {
+    store.clear();
+    trackerRef.current.reset();
+    setAuthLines([]);
+    setAuthFlags((prev) => (prev.needed || prev.loaded ? { needed: false, loaded: false } : prev));
+  }, [store]);
   const running = status?.running ?? false;
   const installed = status?.installed ?? false;
   const { data: publicIpData } = usePublicIp(installed);
@@ -61,10 +98,8 @@ export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerVie
   // Detect "No server tokens configured" - only show modal if credentials aren't already loaded.
   // Server may output "No server tokens" briefly during boot before loading encrypted store.
   useEffect(() => {
-    if (!running || authShownRef.current) return;
-    const allText = lines.join("\n");
-    if (!AUTH_NEEDED.test(allText)) return;
-    if (AUTH_ALREADY_LOADED.test(allText)) {
+    if (!running || authShownRef.current || !authFlags.needed) return;
+    if (authFlags.loaded) {
       // Credentials loaded - cancel any pending modal
       if (authPendingRef.current) {
         clearTimeout(authPendingRef.current);
@@ -77,8 +112,7 @@ export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerVie
     if (authPendingRef.current) return;
     authPendingRef.current = setTimeout(() => {
       authPendingRef.current = null;
-      const text = linesRef.current.join("\n");
-      if (AUTH_ALREADY_LOADED.test(text)) return;
+      if (trackerRef.current.loaded) return;
       authShownRef.current = true;
       setAuthModalOpen(true);
     }, 2500);
@@ -88,10 +122,16 @@ export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerVie
         authPendingRef.current = null;
       }
     };
-  }, [running, lines]);
+  }, [running, authFlags]);
 
   useEffect(() => {
     if (!running) {
+      // The next run's output starts a fresh login check.
+      trackerRef.current.reset();
+      setAuthLines([]);
+      setAuthFlags((prev) =>
+        prev.needed || prev.loaded ? { needed: false, loaded: false } : prev,
+      );
       authShownRef.current = false;
       exitedRef.current = false;
       if (authPendingRef.current) {
@@ -102,31 +142,36 @@ export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerVie
   }, [running]);
 
   // Connect to the console SSE stream when server is running
-  const connectConsole = useCallback((instance: string) => {
-    if (abortRef.current) abortRef.current();
+  const connectConsole = useCallback(
+    (instance: string) => {
+      if (abortRef.current) abortRef.current();
+      const connId = ++connIdRef.current;
 
-    setConnected(true);
-    const consoleUrl = `/api/server/console?instance=${encodeURIComponent(instance)}`;
-    abortRef.current = subscribeSSE(consoleUrl, {
-      onEvent(event, data) {
-        const d = data as Record<string, unknown>;
-        if (event === "output") {
-          setLines((prev) => [...prev, d.line as string]);
-        } else if (event === "done") {
-          if (exitedRef.current) return;
-          exitedRef.current = true;
-          setLines((prev) => [...prev, `\n[Manager] Server exited (code ${d.code}).`]);
-          setConnected(false);
-        }
-      },
-      onError() {
-        setConnected(false);
-      },
-      onDone() {
-        setConnected(false);
-      },
-    });
-  }, []);
+      setConnected(true);
+      const consoleUrl = `/api/server/console?instance=${encodeURIComponent(instance)}`;
+      abortRef.current = subscribeSSE(consoleUrl, {
+        onEvent(event, data) {
+          if (connId !== connIdRef.current) return;
+          const d = data as Record<string, unknown>;
+          if (event === "output") {
+            addLine(d.line as string);
+          } else if (event === "done") {
+            if (exitedRef.current) return;
+            exitedRef.current = true;
+            addLine(`[Manager] Server exited (code ${d.code}).`);
+            setConnected(false);
+          }
+        },
+        onError() {
+          if (connId === connIdRef.current) setConnected(false);
+        },
+        onDone() {
+          if (connId === connIdRef.current) setConnected(false);
+        },
+      });
+    },
+    [addLine],
+  );
 
   const doConnect = useCallback(() => {
     if (activeInstance) connectConsole(activeInstance);
@@ -135,10 +180,11 @@ export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerVie
   // When switching instances: disconnect and clear console
   useEffect(() => {
     if (abortRef.current) abortRef.current();
-    setLines([]);
+    connIdRef.current++;
+    resetConsole();
     setConnected(false);
     exitedRef.current = false;
-  }, [activeInstance]);
+  }, [activeInstance, resetConsole]);
 
   // Auto-connect when the active instance is running (any of the running instances)
   useEffect(() => {
@@ -150,12 +196,14 @@ export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerVie
   // Cleanup on unmount
   useEffect(() => {
     return () => {
+      connIdRef.current++;
+      store.dispose();
       if (abortRef.current) abortRef.current();
     };
-  }, []);
+  }, [store]);
 
   const handleStart = () => {
-    setLines([]);
+    resetConsole();
     exitedRef.current = false;
     startServer.mutate(activeInstance || undefined, {
       onSuccess: () => {
@@ -167,7 +215,7 @@ export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerVie
   };
 
   const handleStop = () => {
-    setLines((prev) => [...prev, "[Manager] Stopping server..."]);
+    addLine("[Manager] Stopping server...");
     // Stop the instance we're viewing, or the running one if viewing a different instance
     const toStop = viewingRunningInstance ? activeInstance : runningInstance;
     stopServer.mutate(toStop ?? undefined);
@@ -193,16 +241,68 @@ export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerVie
     }
   };
 
+  const instanceLabel = activeInstance || "No instance";
+  const uptime = displayRunInfo?.uptime_seconds ?? status?.uptime_seconds ?? null;
+
   return (
-    <div className="flex h-full flex-col p-6">
+    <div className="flex h-full min-h-0 flex-col">
       {/* Header */}
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-xl font-bold">Server Console</h2>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-6 pt-5 pb-3">
+        <h2 className="flex items-baseline gap-2 text-xl font-bold">
+          Console
+          <span className="max-w-[16rem] truncate text-base font-semibold text-muted-foreground">
+            {instanceLabel}
+          </span>
+        </h2>
         <StatusBadge text={running ? "Running" : "Stopped"} variant={running ? "ok" : "neutral"} />
+        <span className="text-sm text-muted-foreground">
+          {gamePort ? `Port ${gamePort}` : null}
+          {running && uptime !== null ? ` · up ${formatUptime(uptime)}` : null}
+        </span>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {installed && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={copyIp}
+              disabled={!publicIpData?.ip}
+              title="Copy public IP and port"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              Copy IP
+            </Button>
+          )}
+          <Button
+            size="sm"
+            onClick={handleStart}
+            disabled={isActiveInstanceRunning || !installed || !!status?.update_in_progress}
+            title={
+              status?.update_in_progress
+                ? "Update in progress – cannot start"
+                : nitradoPluginUpdatePending
+                  ? "Plugin updates are available — update from Mods after stopping"
+                  : undefined
+            }
+          >
+            <Play className="h-3.5 w-3.5" />
+            Start
+          </Button>
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={handleStop}
+            disabled={!running || displayRunInfo?.stopping === true}
+          >
+            <Square className="h-3.5 w-3.5" />
+            {displayRunInfo?.stopping
+              ? `Stopping… saving world (${Math.round(displayRunInfo.stop_elapsed_seconds ?? 0)} s)`
+              : "Stop"}
+          </Button>
+        </div>
       </div>
 
       {installed && nitradoPluginUpdatePending && (
-        <div className="mb-4 rounded-lg border border-amber-500/50 bg-amber-500/15 px-4 py-3 text-sm">
+        <div className="mx-6 mb-3 rounded-lg border border-amber-500/50 bg-amber-500/15 px-4 py-3 text-sm">
           <div className="flex flex-wrap items-start gap-2">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
             <div className="min-w-0 flex-1 space-y-2">
@@ -234,77 +334,40 @@ export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerVie
         </div>
       )}
 
-      {/* Controls and stats on same row */}
-      <div className="flex flex-wrap items-center gap-3 mb-4">
-        <Button
-          onClick={handleStart}
-          disabled={isActiveInstanceRunning || !installed || !!status?.update_in_progress}
-          title={
-            status?.update_in_progress
-              ? "Update in progress – cannot start"
-              : nitradoPluginUpdatePending
-                ? "Plugin updates are available — update from Mods after stopping"
-                : undefined
-          }
-        >
-          Start Server
-        </Button>
-        <Button
-          variant="destructive"
-          onClick={handleStop}
-          disabled={!running || displayRunInfo?.stopping === true}
-        >
-          {displayRunInfo?.stopping
-            ? `Stopping… saving world (${Math.round(displayRunInfo.stop_elapsed_seconds ?? 0)} s)`
-            : "Stop Server"}
-        </Button>
-        <Button variant="outline" onClick={() => setLines([])}>
-          Clear Log
-        </Button>
-        {installed && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border bg-card/60 px-3 py-2 text-sm ml-auto">
-            <span title="Uptime">
-              {formatUptime(displayRunInfo?.uptime_seconds ?? status?.uptime_seconds ?? null)}
-            </span>
-            <span className="flex items-center gap-1" title="RAM">
-              <HardDrive className="h-4 w-4" />
-              {displayRunInfo?.ram_mb ?? status?.ram_mb ?? 0} MB
-            </span>
-            <span className="flex items-center gap-1" title="CPU">
-              <Cpu className="h-4 w-4" />
-              {displayRunInfo?.cpu_percent ?? status?.cpu_percent ?? 0}%
-            </span>
-            <span className="flex items-center gap-1" title="Players">
-              <Users className="h-4 w-4" />
-              {status?.players ?? 0}
-            </span>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 gap-1 px-2"
-              onClick={copyIp}
-              disabled={!publicIpData?.ip}
-              title="Copy public IP and port"
-            >
-              <Copy className="h-3.5 w-3.5" />
-              Copy IP
-            </Button>
-          </div>
-        )}
-      </div>
+      {/* Without the side pane, keep the live numbers in one line */}
+      {installed && !wide && (
+        <div className="mx-6 mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border bg-card/60 px-3 py-2 text-sm">
+          <span className="flex items-center gap-1" title="RAM">
+            <HardDrive className="h-4 w-4" />
+            {displayRunInfo?.ram_mb ?? status?.ram_mb ?? 0} MB
+          </span>
+          <span className="flex items-center gap-1" title="CPU">
+            <Cpu className="h-4 w-4" />
+            {displayRunInfo?.cpu_percent ?? status?.cpu_percent ?? 0}%
+          </span>
+          <span className="flex items-center gap-1" title="Players">
+            <Users className="h-4 w-4" />
+            {status?.players ?? 0}
+          </span>
+        </div>
+      )}
 
-      {/* Console */}
-      <ServerConsole
-        lines={lines}
-        running={viewingRunningInstance && running}
-        className="flex-1 min-h-0"
-        onAddCustomCommands={onNavigateToCustomCommands}
-      />
+      {/* Servers | log | charts and commands */}
+      <div className="flex min-h-0 flex-1 border-t">
+        {medium && <ServerListPane />}
+        <ServerConsole
+          store={store}
+          instance={activeInstance}
+          running={viewingRunningInstance && running}
+          showSidePane={wide}
+          onAddCustomCommands={onNavigateToCustomCommands}
+        />
+      </div>
 
       <ServerAuthModal
         open={authModalOpen}
         onOpenChange={setAuthModalOpen}
-        lines={lines}
+        lines={authLines}
         running={running}
       />
     </div>

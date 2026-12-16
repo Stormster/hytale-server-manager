@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSignInUrl, formatAuthCode, parseAuthOutput } from "./authOutput";
+import { AuthLineTracker, buildSignInUrl, formatAuthCode, parseAuthOutput } from "./authOutput";
 
 const VERIFY = "https://oauth.accounts.hytale.com/oauth2/device/verify";
 
@@ -61,5 +61,69 @@ describe("formatAuthCode", () => {
 
   it("leaves other lengths alone", () => {
     expect(formatAuthCode("abc123")).toBe("abc123");
+  });
+});
+
+describe("AuthLineTracker", () => {
+  const NEEDED = "[WARN] No server tokens configured. Use /auth login";
+  const LOADED = "[INFO] Token refresh scheduled in 3600s";
+
+  it("detects the same states as scanning the joined console text", () => {
+    const t = new AuthLineTracker();
+    expect(t.feed(["booting", "loading"])).toBe(false);
+    expect(t.needed).toBe(false);
+    expect(t.feed([NEEDED])).toBe(true);
+    expect(t.needed).toBe(true);
+    expect(t.loaded).toBe(false);
+    expect(t.feed([LOADED])).toBe(true);
+    expect(t.loaded).toBe(true);
+  });
+
+  it("detects the alternate loaded message", () => {
+    const t = new AuthLineTracker();
+    t.feed(["Session Service Client initialized"]);
+    expect(t.loaded).toBe(true);
+  });
+
+  it("keeps only auth-relevant lines for the modal", () => {
+    const t = new AuthLineTracker();
+    t.feed(["noise 1", `Visit ${VERIFY}?user_code=abcd-1234`, "noise 2", "noise 3"]);
+    expect(parseAuthOutput(t.relevant)).toMatchObject({ code: "abcd-1234" });
+    expect(t.relevant.length).toBeLessThanOrEqual(2);
+  });
+
+  it("keeps the line after a relevant one, for a code that wraps", () => {
+    const t = new AuthLineTracker();
+    t.feed(["Authorization code:", "abcd-1234", "noise"]);
+    expect(parseAuthOutput(t.relevant).code).toBe("abcd-1234");
+  });
+
+  it("gives the same answer however lines are batched", () => {
+    const lines = [
+      "a",
+      `Open ${VERIFY}`,
+      `Code: ${VERIFY}?user_code=wxyz-9876`,
+      "Authentication successful!",
+      "b",
+    ];
+    const whole = new AuthLineTracker();
+    whole.feed(lines);
+    const single = new AuthLineTracker();
+    for (const l of lines) single.feed([l]);
+    expect(single.relevant).toEqual(whole.relevant);
+    expect(parseAuthOutput(whole.relevant)).toEqual(parseAuthOutput(lines));
+  });
+
+  it("bounds the lines it keeps", () => {
+    const t = new AuthLineTracker();
+    for (let i = 0; i < 1000; i++) t.feed([`user_code=aaaa-${i}`]);
+    expect(t.relevant.length).toBeLessThanOrEqual(200);
+  });
+
+  it("resets", () => {
+    const t = new AuthLineTracker();
+    t.feed([NEEDED, `user_code=aaaa-1111`]);
+    t.reset();
+    expect(t).toMatchObject({ needed: false, loaded: false, relevant: [] });
   });
 });
