@@ -9,7 +9,7 @@ Needs Node 22.22.2+ (the script tests import a `.ts` file, and jsdom 31 needs it
 ```bash
 cd hytale-server-manager
 npm ci
-pip install --require-hashes --only-binary :all: -r backend/requirements.txt -r backend/requirements-build.txt -r backend/requirements-dev.txt
+pip install --require-hashes --only-binary=:all: -r backend/requirements.txt -r backend/requirements-build.txt -r backend/requirements-dev.txt
 npm run build:backend    # builds the sidecar that `npm run dev` copies and runs
 copy .env.example .env    # Windows — optional local overrides (cp on Linux)
 ```

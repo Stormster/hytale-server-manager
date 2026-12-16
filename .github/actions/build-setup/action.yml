@@ -57,7 +57,7 @@ runs:
 
     - name: Install Python dependencies
       shell: bash
-      run: python -m pip install --require-hashes --only-binary :all: -r backend/requirements.txt -r backend/requirements-build.txt
+      run: python -m pip install --require-hashes --only-binary=":all:" -r backend/requirements.txt -r backend/requirements-build.txt
 
     - name: Build backend sidecar
       shell: bash

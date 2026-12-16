@@ -189,7 +189,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ steps.key.outputs.password }}
         with:
           # No releaseId: tauri-action builds and uploads nothing.
-          args: --bundles ${{ matrix.bundles }} --config ${{ steps.key.outputs.config }}
+          args: --bundles ${{ matrix.bundles }} --config ${{ steps.key.outputs.config }} -- --locked
 
       - name: Verify updater signatures against the throwaway public key
         shell: bash
@@ -252,7 +252,7 @@ jobs:
         with:
           releaseId: ${{ needs.create-release.outputs.release_id }}
           releaseBody: ${{ needs.create-release.outputs.notes }}
-          args: --bundles ${{ matrix.bundles }}
+          args: --bundles ${{ matrix.bundles }} -- --locked
           retryAttempts: 1
 
       - name: Verify updater signatures against the app's public key

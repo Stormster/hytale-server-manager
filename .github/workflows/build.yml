@@ -44,7 +44,7 @@ jobs:
         run: npm ci
 
       - name: Install Python dependencies
-        run: python -m pip install --require-hashes --only-binary :all: -r backend/requirements.txt -r backend/requirements-dev.txt
+        run: python -m pip install --require-hashes --only-binary=":all:" -r backend/requirements.txt -r backend/requirements-dev.txt
 
       - name: Biome (lint and format check)
         run: npx biome ci .
@@ -131,7 +131,7 @@ jobs:
         run: npm ci
 
       - name: Install Python dependencies
-        run: python -m pip install --require-hashes --only-binary :all: -r backend/requirements.txt -r backend/requirements-build.txt -r backend/requirements-dev.txt
+        run: python -m pip install --require-hashes --only-binary=":all:" -r backend/requirements.txt -r backend/requirements-build.txt -r backend/requirements-dev.txt
 
       - name: Run backend tests
         run: python -m pytest backend/tests -q
@@ -147,11 +147,11 @@ jobs:
 
       # The sidecar binary must exist first: tauri-build checks that externalBin is present.
       - name: Rust lint (clippy)
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
 
       # PR builds have no signing key: skip updater artifacts (release.yml signs them).
       - name: Build Tauri app
-        run: npm run tauri build -- --config src-tauri/tauri.nosign.conf.json --bundles ${{ matrix.bundles }}
+        run: npm run tauri build -- --config src-tauri/tauri.nosign.conf.json --bundles ${{ matrix.bundles }} -- --locked
 
       - name: Upload artifact (Windows)
         if: matrix.platform == 'windows'
