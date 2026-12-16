@@ -25,8 +25,13 @@ function instanceState(
   return { text: "Stopped", variant: "neutral" };
 }
 
+interface ServerListPaneProps {
+  /** Asked before another server becomes active; return false to stay (unsaved config edits). */
+  onBeforeInstanceChange?: () => boolean;
+}
+
 /** Left pane: every server with its status. Clicking one makes it the active instance. */
-export function ServerListPane() {
+export function ServerListPane({ onBeforeInstanceChange }: ServerListPaneProps = {}) {
   const { data: instances } = useInstances();
   const { data: settings } = useSettings();
   const { data: status } = useServerStatus();
@@ -62,7 +67,11 @@ export function ServerListPane() {
               <button
                 type="button"
                 aria-current={isActive ? "true" : undefined}
-                onClick={() => !isActive && setActive.mutate(inst.name)}
+                onClick={() => {
+                  if (isActive) return;
+                  if (onBeforeInstanceChange && !onBeforeInstanceChange()) return;
+                  setActive.mutate(inst.name);
+                }}
                 className={cn(
                   "w-full border-l-2 border-b px-4 py-2.5 text-left transition-colors hover:bg-accent/50",
                   isActive ? "border-l-primary bg-accent/60" : "border-l-transparent",

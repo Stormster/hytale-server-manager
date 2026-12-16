@@ -2,6 +2,7 @@ import { type Ref, useCallback, useImperativeHandle, useRef, useState } from "re
 import { api } from "@/api/client";
 import { CommandsMenu } from "@/components/console/CommandsMenu";
 import type { ConsoleCommand } from "@/lib/consoleCommands";
+import { boostStatusPolling } from "@/lib/statusPolling";
 
 export interface CommandBarHandle {
   /** Put a command in the box and focus it. */
@@ -72,6 +73,8 @@ export function CommandBar({
         method: "POST",
         body: JSON.stringify({ command: `${cmd}\n` }),
       });
+      // A typed stop shuts the server down: watch the status closely until it has.
+      if (/^\/?stop(\s|$)/i.test(cmd)) boostStatusPolling();
       onSent(cmd);
     } catch {
       // Ignore - server might not support stdin

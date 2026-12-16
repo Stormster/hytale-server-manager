@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/api/client";
 import type { Instance } from "@/api/types";
+import { boostStatusPolling } from "@/lib/statusPolling";
 
 export function useInstances() {
   return useQuery<Instance[]>({
@@ -22,7 +23,7 @@ export function useSetActiveInstance() {
       qc.invalidateQueries({ queryKey: ["settings"] });
       qc.invalidateQueries({ queryKey: ["instances"] });
       // Refresh all instance-dependent data
-      qc.invalidateQueries({ queryKey: ["server-status"] });
+      qc.invalidateQueries({ queryKey: ["server", "status"] });
       qc.invalidateQueries({ queryKey: ["updater-local-status"] });
       qc.invalidateQueries({ queryKey: ["backups"] });
     },
@@ -40,7 +41,7 @@ export function useCreateInstance() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["instances"] });
       qc.invalidateQueries({ queryKey: ["settings"] });
-      qc.invalidateQueries({ queryKey: ["server-status"] });
+      qc.invalidateQueries({ queryKey: ["server", "status"] });
       qc.invalidateQueries({ queryKey: ["updater-local-status"] });
       toast.success("Instance created");
     },
@@ -59,7 +60,7 @@ export function useImportInstance() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["instances"] });
       qc.invalidateQueries({ queryKey: ["settings"] });
-      qc.invalidateQueries({ queryKey: ["server-status"] });
+      qc.invalidateQueries({ queryKey: ["server", "status"] });
       qc.invalidateQueries({ queryKey: ["updater-local-status"] });
       toast.success("Instance imported");
     },
@@ -76,9 +77,10 @@ export function useRenameInstance() {
         body: JSON.stringify({ new_name: newName }),
       }),
     onSuccess: () => {
+      boostStatusPolling();
       qc.invalidateQueries({ queryKey: ["instances"] });
       qc.invalidateQueries({ queryKey: ["settings"] });
-      qc.invalidateQueries({ queryKey: ["server-status"] });
+      qc.invalidateQueries({ queryKey: ["server", "status"] });
       qc.invalidateQueries({ queryKey: ["updater-local-status"] });
       qc.invalidateQueries({ queryKey: ["backups"] });
       toast.success("Instance renamed");
@@ -126,9 +128,10 @@ export function useDeleteInstance() {
         method: "DELETE",
       }),
     onSuccess: () => {
+      boostStatusPolling();
       qc.invalidateQueries({ queryKey: ["instances"] });
       qc.invalidateQueries({ queryKey: ["settings"] });
-      qc.invalidateQueries({ queryKey: ["server-status"] });
+      qc.invalidateQueries({ queryKey: ["server", "status"] });
       qc.invalidateQueries({ queryKey: ["updater-local-status"] });
       qc.invalidateQueries({ queryKey: ["backups"] });
     },

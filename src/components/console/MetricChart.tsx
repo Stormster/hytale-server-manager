@@ -72,7 +72,7 @@ export const MetricChart = memo(function MetricChart({
           <span>{formatTick(mid)}</span>
           <span>{formatTick(domain.min)}</span>
         </div>
-        <div className="relative h-16 min-w-0 flex-1 text-emerald-400">
+        <div className="relative h-16 min-w-0 flex-1 text-status-running">
           <svg
             viewBox={`0 0 ${W} ${H}`}
             preserveAspectRatio="none"

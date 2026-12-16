@@ -19,6 +19,7 @@ import {
   parseAuthOutput,
 } from "@/lib/authOutput";
 import { openExternalUrl } from "@/lib/openUrl";
+import { boostStatusPolling } from "@/lib/statusPolling";
 
 interface ServerAuthModalProps {
   open: boolean;
@@ -46,6 +47,7 @@ export function ServerAuthModal({ open, onOpenChange, lines, running }: ServerAu
         method: "POST",
         body: JSON.stringify({ command: `${cmd}\n` }),
       });
+      if (/^\/?stop(\s|$)/i.test(cmd)) boostStatusPolling();
     } catch {
       // Ignore
     }

@@ -181,6 +181,7 @@ export default function App() {
                   onNavigateToCustomCommands={() =>
                     handleNavigate("experimental", "custom-commands")
                   }
+                  onBeforeInstanceChange={allowConfigContextChange}
                 />
               )}
               {activeView === "updates" && <UpdateView onNavigate={handleNavigate} />}
