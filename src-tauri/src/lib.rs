@@ -478,12 +478,474 @@ fn restart_app(app: tauri::AppHandle) {
     app.restart();
 }
 
+// ---------------------------------------------------------------------------
+// In-app updates (tauri-plugin-updater)
+// ---------------------------------------------------------------------------
+//
+// The webview drives updates through these commands, not the plugin's own JS
+// API: the plugin's `install` command hard-wires its exit hook to
+// `cleanup_before_exit`, and on Windows the updater calls
+// `std::process::exit(0)` right after starting the installer, so `RunEvent::Exit`
+// and `Drop` never run. Building the updater here lets the hook call
+// `begin_shutdown` (kill the sidecar, no respawn) so the installer can replace
+// `server-manager-backend.exe`. The webview is not granted any `updater:*`
+// permission, so it cannot install without this hook.
+//
+// Game servers are stopped gracefully by the frontend before `install` (see
+// src/lib/appUpdater.ts); the hook only guarantees the sidecar is gone.
+mod app_update {
+    use super::begin_shutdown;
+    use serde::Serialize;
+    use std::future::Future;
+    use std::sync::atomic::Ordering;
+    use std::sync::Arc;
+    use std::task::Poll;
+    use std::time::Duration;
+    use tauri::ipc::Channel;
+    use tauri::{AppHandle, Manager, State};
+    use tauri_plugin_updater::{Update, UpdaterExt};
+
+    /// Prefix of an `install_app_update` error after the exit hook already shut
+    /// the backend down: the app can only recover by restarting
+    /// (src/lib/appUpdater.ts looks for it).
+    pub const RESTART_REQUIRED_PREFIX: &str = "RESTART_REQUIRED: ";
+    /// `download_app_update` error when the user cancelled (src/lib/appUpdater.ts).
+    pub const DOWNLOAD_CANCELLED: &str = "DOWNLOAD_CANCELLED";
+
+    /// The whole check request (latest.json is a few KB).
+    const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
+    /// No bytes for this long = stalled; applies to the check and the download.
+    const STALL_TIMEOUT: Duration = Duration::from_secs(60);
+    /// Upper bound for the whole download, so a trickling connection can't hang forever.
+    const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+    /// Asking the local backend whether servers are running, right before installing.
+    const STATUS_TIMEOUT: Duration = Duration::from_secs(3);
+
+    struct Pending {
+        update: Update,
+        bytes: Option<Vec<u8>>,
+    }
+
+    /// The update found by the last check, its bytes once downloaded, and the
+    /// id of the last download attempt the frontend cancelled.
+    pub struct PendingUpdate {
+        state: std::sync::Mutex<Option<Pending>>,
+        cancel: tokio::sync::watch::Sender<u64>,
+    }
+
+    impl Default for PendingUpdate {
+        fn default() -> Self {
+            Self {
+                state: std::sync::Mutex::new(None),
+                cancel: tokio::sync::watch::channel(0).0,
+            }
+        }
+    }
+
+    #[derive(Serialize)]
+    pub struct UpdateInfo {
+        version: String,
+        current_version: String,
+        date: Option<String>,
+        notes: Option<String>,
+        /// How this copy was installed: "nsis", "msi", "deb", "rpm", "appimage",
+        /// or "unknown" (dev build, or a build that was not bundled).
+        installer: &'static str,
+    }
+
+    #[derive(Clone, Serialize)]
+    #[serde(tag = "event", content = "data")]
+    pub enum DownloadEvent {
+        Started { content_length: Option<u64> },
+        Progress { chunk_length: usize },
+        Finished,
+    }
+
+    pub fn installer_name() -> &'static str {
+        use tauri::utils::{config::BundleType, platform::bundle_type};
+        match bundle_type() {
+            Some(BundleType::Nsis) => "nsis",
+            Some(BundleType::Msi) => "msi",
+            Some(BundleType::Deb) => "deb",
+            Some(BundleType::Rpm) => "rpm",
+            Some(BundleType::AppImage) => "appimage",
+            _ => "unknown",
+        }
+    }
+
+    fn lock(pending: &PendingUpdate) -> Result<std::sync::MutexGuard<'_, Option<Pending>>, String> {
+        pending
+            .state
+            .lock()
+            .map_err(|_| "Update state is unavailable; restart the app.".to_string())
+    }
+
+    #[tauri::command]
+    pub async fn check_app_update(
+        app: AppHandle,
+        pending: State<'_, PendingUpdate>,
+    ) -> Result<Option<UpdateInfo>, String> {
+        let hook_app = app.clone();
+        let updater = app
+            .updater_builder()
+            .timeout(CHECK_TIMEOUT)
+            .configure_client(|client| client.read_timeout(STALL_TIMEOUT))
+            .on_before_exit(move || {
+                // Windows only: runs after the package is verified and right
+                // before the installer starts; the process then exits.
+                // Deliberately not the plugin's default `cleanup_before_exit`:
+                // it hides every window, so if starting the installer then
+                // fails the user would be left with an invisible app instead
+                // of the error and its "Restart manager" button. The app has
+                // no tray icon, so it has nothing else to clean up.
+                begin_shutdown(&hook_app);
+            })
+            .build()
+            .map_err(|e| e.to_string())?;
+        let found = updater.check().await.map_err(|e| e.to_string())?;
+
+        let mut guard = lock(&pending)?;
+        let Some(update) = found else {
+            *guard = None;
+            return Ok(None);
+        };
+        let info = UpdateInfo {
+            version: update.version.clone(),
+            current_version: update.current_version.clone(),
+            date: update.date.map(|d| d.to_string()),
+            notes: update.body.clone(),
+            installer: installer_name(),
+        };
+        // A periodic re-check must not throw away a finished download of the same version.
+        let keep_bytes = guard
+            .as_mut()
+            .filter(|p| p.update.version == update.version)
+            .and_then(|p| p.bytes.take());
+        *guard = Some(Pending {
+            update,
+            bytes: keep_bytes,
+        });
+        Ok(Some(info))
+    }
+
+    /// Resolves once `cancel_app_update(attempt)` has been called, including
+    /// before this started waiting.
+    async fn cancelled(mut rx: tokio::sync::watch::Receiver<u64>, attempt: u64) {
+        if rx.wait_for(|cancelled| *cancelled == attempt).await.is_err() {
+            // Sender gone (app shutting down): never report a cancel.
+            std::future::pending::<()>().await;
+        }
+    }
+
+    /// `attempt` is a frontend-chosen id, unique per download, that
+    /// `cancel_app_update` names; a cancel sent before this command starts
+    /// still counts.
+    #[tauri::command]
+    pub async fn download_app_update(
+        pending: State<'_, PendingUpdate>,
+        on_event: Channel<DownloadEvent>,
+        attempt: u64,
+    ) -> Result<(), String> {
+        let mut update = lock(&pending)?
+            .as_ref()
+            .map(|p| p.update.clone())
+            .ok_or("No update to download. Check for updates first.")?;
+        update.timeout = Some(DOWNLOAD_TIMEOUT);
+
+        let mut started = false;
+        let download = update.download(
+            |chunk_length, content_length| {
+                if !started {
+                    started = true;
+                    let _ = on_event.send(DownloadEvent::Started { content_length });
+                }
+                let _ = on_event.send(DownloadEvent::Progress { chunk_length });
+            },
+            || {
+                let _ = on_event.send(DownloadEvent::Finished);
+            },
+        );
+        let mut download = std::pin::pin!(download);
+        let mut cancelled = std::pin::pin!(cancelled(pending.cancel.subscribe(), attempt));
+        // Whichever finishes first; dropping the download future aborts the request.
+        let outcome = std::future::poll_fn(|cx| {
+            if cancelled.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(None);
+            }
+            download.as_mut().poll(cx).map(Some)
+        })
+        .await;
+        let bytes = match outcome {
+            None => return Err(DOWNLOAD_CANCELLED.into()),
+            Some(result) => result.map_err(|e| e.to_string())?,
+        };
+
+        let mut guard = lock(&pending)?;
+        match guard.as_mut() {
+            Some(p) if p.update.version == update.version => {
+                p.bytes = Some(bytes);
+                Ok(())
+            }
+            _ => Err("A newer check replaced this update. Try again.".into()),
+        }
+    }
+
+    /// Stop the `download_app_update` with this `attempt` id, running or about
+    /// to start. Nothing has been stopped or installed during a download, so
+    /// cancelling is always safe.
+    #[tauri::command]
+    pub fn cancel_app_update(pending: State<'_, PendingUpdate>, attempt: u64) {
+        pending.cancel.send_replace(attempt);
+    }
+
+    #[tauri::command]
+    pub async fn install_app_update(
+        app: AppHandle,
+        pending: State<'_, PendingUpdate>,
+    ) -> Result<(), String> {
+        if cfg!(debug_assertions) {
+            return Err("Updates can't be installed from a development build.".into());
+        }
+        if lock(&pending)?.as_ref().is_none_or(|p| p.bytes.is_none()) {
+            return Err("Download the update before installing it.".into());
+        }
+
+        // Defence in depth: the frontend stops servers and checks, but never
+        // install (on Windows the Job Object would kill a running server) unless
+        // the backend itself says nothing is running, starting or updating.
+        ensure_servers_idle(&app).await?;
+
+        let (update, bytes) = {
+            let mut guard = lock(&pending)?;
+            match guard.as_mut() {
+                Some(p) if p.bytes.is_some() => {
+                    (p.update.clone(), p.bytes.take().unwrap_or_default())
+                }
+                _ => return Err("Download the update before installing it.".into()),
+            }
+        };
+
+        // Blocking: on Linux a .deb install waits for the pkexec password
+        // prompt; on Windows a successful install never returns (exit(0)).
+        let result = tauri::async_runtime::spawn_blocking(move || update.install(bytes))
+            .await
+            .map_err(|e| e.to_string())?;
+        result.map_err(|e| {
+            let exiting = app
+                .try_state::<Arc<super::BackendState>>()
+                .is_some_and(|s| s.exiting.load(Ordering::SeqCst));
+            if exiting {
+                // The exit hook already stopped the backend for good.
+                format!("{RESTART_REQUIRED_PREFIX}{e}")
+            } else {
+                e.to_string()
+            }
+        })
+    }
+
+    async fn ensure_servers_idle(app: &AppHandle) -> Result<(), String> {
+        const UNKNOWN: &str = "Could not confirm with the manager's backend that no server is \
+                               running, so the update was not installed. Try again in a moment.";
+        let state = app
+            .try_state::<Arc<super::BackendState>>()
+            .ok_or(UNKNOWN)?;
+        let port = (*state.port.lock().map_err(|_| UNKNOWN)?).ok_or(UNKNOWN)?;
+        let token = state.auth_token.lock().await.clone();
+        let status = tauri::async_runtime::spawn_blocking(move || {
+            backend_status::fetch(port, token.as_deref(), STATUS_TIMEOUT)
+        })
+        .await
+        .map_err(|_| UNKNOWN.to_string())?
+        .map_err(|e| format!("{UNKNOWN} ({e})"))?;
+        match backend_status::busy_reason(&status) {
+            Some(reason) => Err(format!("{reason}, so the update was not installed.")),
+            None => Ok(()),
+        }
+    }
+
+    #[cfg(test)]
+    mod cancel_tests {
+        use super::cancelled;
+        use std::future::Future;
+        use std::task::{Context, Poll, Waker};
+
+        /// Polls once: a watch future that is ready resolves on its first poll.
+        fn finishes(fut: impl Future<Output = ()>) -> bool {
+            let mut fut = std::pin::pin!(fut);
+            let mut cx = Context::from_waker(Waker::noop());
+            matches!(fut.as_mut().poll(&mut cx), Poll::Ready(()))
+        }
+
+        #[test]
+        fn cancel_sent_before_the_download_starts_still_counts() {
+            let (tx, _keep) = tokio::sync::watch::channel(0u64);
+            tx.send_replace(7);
+            assert!(finishes(cancelled(tx.subscribe(), 7)));
+        }
+
+        #[test]
+        fn only_the_named_attempt_is_cancelled() {
+            let (tx, _keep) = tokio::sync::watch::channel(0u64);
+            tx.send_replace(7);
+            assert!(!finishes(cancelled(tx.subscribe(), 8)));
+            let rx = tx.subscribe();
+            let waiter = cancelled(rx, 9);
+            tx.send_replace(9);
+            assert!(finishes(waiter));
+        }
+    }
+
+    /// Minimal HTTP/1.0 client for the backend's `GET /api/server/status`
+    /// (std only; no HTTP client crate for one local request).
+    pub(super) mod backend_status {
+        use std::io::{Read, Write};
+        use std::net::{SocketAddr, TcpStream};
+        use std::time::Duration;
+
+        pub fn fetch(
+            port: u16,
+            token: Option<&str>,
+            timeout: Duration,
+        ) -> Result<serde_json::Value, String> {
+            let addr = SocketAddr::from(([127, 0, 0, 1], port));
+            let mut stream =
+                TcpStream::connect_timeout(&addr, timeout).map_err(|e| e.to_string())?;
+            stream.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+            stream.set_write_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+            let auth = token
+                .map(|t| format!("X-Backend-Token: {t}\r\n"))
+                .unwrap_or_default();
+            let request = format!(
+                "GET /api/server/status HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n{auth}Connection: close\r\n\r\n"
+            );
+            stream.write_all(request.as_bytes()).map_err(|e| e.to_string())?;
+            let mut raw = Vec::new();
+            stream.read_to_end(&mut raw).map_err(|e| e.to_string())?;
+            parse_response(&raw)
+        }
+
+        pub fn parse_response(raw: &[u8]) -> Result<serde_json::Value, String> {
+            let split = raw
+                .windows(4)
+                .position(|w| w == b"\r\n\r\n")
+                .ok_or("malformed HTTP response")?;
+            let head = String::from_utf8_lossy(&raw[..split]);
+            let status_line = head.lines().next().unwrap_or_default();
+            if status_line.split_whitespace().nth(1) != Some("200") {
+                return Err(format!("backend answered {status_line}"));
+            }
+            serde_json::from_slice(&raw[split + 4..]).map_err(|e| e.to_string())
+        }
+
+        /// Why installing now would hurt a server, or None when all is idle.
+        /// `running` also covers instances still starting (backend `_starting`).
+        pub fn busy_reason(status: &serde_json::Value) -> Option<String> {
+            match status.get("update_in_progress").and_then(|v| v.as_str()) {
+                Some("") => return Some("A game server update is in progress".into()),
+                Some(inst) => return Some(format!("A game server update is in progress ({inst})")),
+                None => {}
+            }
+            let listed = status
+                .get("running_instances")
+                .and_then(|v| v.as_array())
+                .map_or(0, |a| a.len());
+            let running = status.get("running").and_then(|v| v.as_bool());
+            match (listed, running) {
+                (0, Some(false)) => None,
+                (0, Some(true)) => Some("A server is starting".into()),
+                (0, None) => Some("The backend's server status is unreadable".into()),
+                (1, _) => Some("A server is still running".into()),
+                (n, _) => Some(format!("{n} servers are still running")),
+            }
+        }
+
+        #[cfg(test)]
+        mod tests {
+            use super::*;
+            use serde_json::json;
+            use std::net::TcpListener;
+
+            #[test]
+            fn idle_only_when_nothing_runs_starts_or_updates() {
+                let idle = json!({"running": false, "running_instances": [], "update_in_progress": null});
+                assert_eq!(busy_reason(&idle), None);
+                let starting = json!({"running": true, "running_instances": [], "update_in_progress": null});
+                assert!(busy_reason(&starting).unwrap().contains("starting"));
+                let two = json!({"running": true, "running_instances": [{"name": "a"}, {"name": "b"}], "update_in_progress": null});
+                assert!(busy_reason(&two).unwrap().starts_with("2 servers"));
+                let updating = json!({"running": false, "running_instances": [], "update_in_progress": "survival"});
+                assert!(busy_reason(&updating).unwrap().contains("survival"));
+                // The backend sets "" when no instance is active; still busy.
+                let unnamed = json!({"running": false, "running_instances": [], "update_in_progress": ""});
+                assert!(busy_reason(&unnamed).unwrap().contains("update is in progress"));
+                assert!(busy_reason(&json!({})).is_some(), "unknown shape must not read as idle");
+            }
+
+            #[test]
+            fn parses_only_200_json() {
+                let ok = b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{\"running\":false}";
+                assert_eq!(parse_response(ok).unwrap(), json!({"running": false}));
+                assert!(parse_response(b"HTTP/1.1 401 Unauthorized\r\n\r\n{}").is_err());
+                assert!(parse_response(b"HTTP/1.1 200 OK\r\n\r\nnot json").is_err());
+                assert!(parse_response(b"garbage").is_err());
+            }
+
+            #[test]
+            fn fetch_sends_token_and_reads_status() {
+                let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+                let port = listener.local_addr().unwrap().port();
+                let server = std::thread::spawn(move || {
+                    let (mut conn, _) = listener.accept().unwrap();
+                    let mut buf = [0u8; 1024];
+                    let n = conn.read(&mut buf).unwrap();
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    conn.write_all(b"HTTP/1.1 200 OK\r\n\r\n{\"running\":true,\"running_instances\":[]}")
+                        .unwrap();
+                    req
+                });
+                let status = fetch(port, Some("tok"), Duration::from_secs(2)).unwrap();
+                let req = server.join().unwrap();
+                assert!(req.starts_with("GET /api/server/status HTTP/1.0\r\n"));
+                assert!(req.contains("X-Backend-Token: tok\r\n"));
+                assert!(busy_reason(&status).is_some());
+            }
+
+            /// Manual check against a real, idle backend. Start it with APPDATA
+            /// pointing at an empty temp dir, or its startup will reconcile (stop)
+            /// servers from your real manager's running_servers.json:
+            /// HSM_LIVE_BACKEND_PORT=<port> HSM_LIVE_BACKEND_TOKEN=<token> \
+            ///   cargo test --lib live_backend -- --ignored
+            #[test]
+            #[ignore = "needs a running backend"]
+            fn live_backend_idle_status_and_token_check() {
+                let port: u16 = std::env::var("HSM_LIVE_BACKEND_PORT")
+                    .expect("HSM_LIVE_BACKEND_PORT")
+                    .parse()
+                    .unwrap();
+                let token = std::env::var("HSM_LIVE_BACKEND_TOKEN").expect("HSM_LIVE_BACKEND_TOKEN");
+                let status = fetch(port, Some(&token), Duration::from_secs(3)).unwrap();
+                assert_eq!(busy_reason(&status), None, "{status}");
+                assert!(fetch(port, Some("wrong-token"), Duration::from_secs(3)).is_err());
+                assert!(fetch(port, None, Duration::from_secs(3)).is_err());
+            }
+
+            #[test]
+            fn unreachable_backend_is_an_error() {
+                let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+                assert!(fetch(port, None, Duration::from_millis(500)).is_err());
+            }
+        }
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_window_state::Builder::new().build())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(app_update::PendingUpdate::default())
         .setup(|app| {
             let auth_token: String = {
                 use rand::Rng;
@@ -630,7 +1092,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_backend_port,
             get_backend_auth_token,
-            restart_app
+            restart_app,
+            app_update::check_app_update,
+            app_update::download_app_update,
+            app_update::cancel_app_update,
+            app_update::install_app_update
         ])
         // Backend is killed in ExitRequested, and again in Exit as a safety net;
         // the exiting flag is set first so the supervisor doesn't respawn it. The

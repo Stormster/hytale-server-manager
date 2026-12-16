@@ -5,6 +5,7 @@ import { ThemeProvider } from "next-themes";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { AppLifecycleProvider } from "@/components/AppLifecycleProvider";
+import { AppUpdateProvider } from "@/components/AppUpdateProvider";
 import { installExternalLinkHandler } from "@/lib/openUrl";
 import App from "./App";
 import "./index.css";
@@ -27,7 +28,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false} forcedTheme="dark">
         <TooltipProvider delayDuration={300}>
           <AppLifecycleProvider>
-            <App />
+            <AppUpdateProvider>
+              <App />
+            </AppUpdateProvider>
           </AppLifecycleProvider>
         </TooltipProvider>
         <Toaster />

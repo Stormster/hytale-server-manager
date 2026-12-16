@@ -61,9 +61,10 @@ Daily
   dev:remote          Dev with Remote UI + API enabled
 
 Release
-  release             Build installer (no VirusTotal)
-  release:full        Build installer + VirusTotal scan
-  bump:patch|minor|major   Bump manager version + sync files
+  release patch|minor|major   Bump, commit, tag and push; GitHub Actions builds a draft release
+  build:local         Build an unsigned installer on this machine (no VirusTotal)
+  build:local:vt      Same, then scan it with VirusTotal
+  bump:patch|minor|major   Bump the version locally only (no commit, tag or push)
 
 Tests
   test                All tests (setup + website + experimental)
@@ -83,7 +84,7 @@ Remote (../hytale-remote)
 Examples
   npm run hsm -- dev
   npm run hsm -- dev:addon -- --fast
-  .\\scripts\\hsm.ps1 release
+  .\\scripts\\hsm.ps1 build:local
 `);
 }
 
@@ -103,10 +104,15 @@ switch (cmd) {
     npmScript("dev:remote");
     break;
   case "release":
-    npmScript("release");
+    npmScript("release", rest);
+    break;
+  case "build:local":
+  case "build:local:vt":
+    npmScript(cmd);
     break;
   case "release:full":
-    npmScript("release:full");
+    console.error('"release:full" is now "build:local:vt" (local build + VirusTotal). Real releases: hsm release patch|minor|major');
+    process.exit(1);
     break;
   case "bump:patch":
   case "bump:minor":

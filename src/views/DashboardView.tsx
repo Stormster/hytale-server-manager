@@ -24,6 +24,7 @@ import { useCreateBackup } from "@/api/hooks/useBackups";
 import { useAllInstancesUpdateStatus } from "@/api/hooks/useUpdater";
 import { useAppInfo, usePublicIp } from "@/api/hooks/useInfo";
 import { useManagerUpdate } from "@/api/hooks/useInfo";
+import { useAppUpdate } from "@/components/AppUpdateProvider";
 import { useSettings } from "@/api/hooks/useSettings";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ViewName } from "@/components/AppSidebar";
@@ -430,6 +431,7 @@ export function DashboardView({ onNavigate, onAddServer, onImportServer }: Dashb
   const { data: allUpdateStatus } = useAllInstancesUpdateStatus();
   const { data: appInfo } = useAppInfo();
   const { data: managerUpdate } = useManagerUpdate();
+  const appUpdate = useAppUpdate();
   const startServer = useStartServer();
   const stopServer = useStopServer();
   const setActive = useSetActiveInstance();
@@ -512,8 +514,27 @@ export function DashboardView({ onNavigate, onAddServer, onImportServer }: Dashb
     <div className="flex h-full flex-col">
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-4xl space-y-6 px-6 py-8 sm:px-6">
-      {/* Manager update banner */}
-      {managerUpdate?.update_available && (
+      {/* Manager update banner: in-app updater in the desktop app, release link otherwise */}
+      {appUpdate.update ? (
+        <div className="flex flex-col gap-2 rounded-lg border bg-accent/50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm">
+            Manager v{appUpdate.update.version} is available (current:
+            v{appInfo?.manager_version ?? appUpdate.update.current_version})
+          </p>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => onNavigate("updates")}
+              className="text-sm font-medium text-blue-400 hover:underline"
+            >
+              What&apos;s new
+            </button>
+            <Button size="sm" onClick={appUpdate.startUpdate} disabled={appUpdate.updating}>
+              {appUpdate.updating ? "Updating…" : "Update now"}
+            </Button>
+          </div>
+        </div>
+      ) : managerUpdate?.update_available && (
         <div className="flex flex-col gap-2 rounded-lg border bg-accent/50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm">
             Manager v{managerUpdate.latest_version} is available (current:

@@ -22,8 +22,10 @@ jobs:
         include:
           - os: windows-latest
             platform: windows
+            bundles: nsis
           - os: ubuntu-22.04
             platform: linux
+            bundles: appimage,deb
 
     runs-on: ${{ matrix.os }}
 
@@ -74,14 +76,18 @@ jobs:
       - name: Run backend tests
         run: python -m pytest backend/tests -q
 
+      - name: Run release script tests
+        run: npm run test:scripts
+
       - name: Build backend
         run: npm run build:backend
 
       - name: Build frontend
         run: npm run build
 
+      # PR builds have no signing key: skip updater artifacts (release.yml signs them).
       - name: Build Tauri app
-        run: npm run tauri build
+        run: npm run tauri build -- --config src-tauri/tauri.nosign.conf.json --bundles ${{ matrix.bundles }}
 
       - name: Upload artifact (Windows)
         if: matrix.platform == 'windows'

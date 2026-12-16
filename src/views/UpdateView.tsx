@@ -18,14 +18,16 @@ import { useUpdaterLocalStatus, useAllInstancesUpdateStatus } from "@/api/hooks/
 import { useSettings, useUpdateSettings } from "@/api/hooks/useSettings";
 import { useInstances } from "@/api/hooks/useInstances";
 import { useServerStatus } from "@/api/hooks/useServer";
-import { useManagerUpdate, useAppInfo } from "@/api/hooks/useInfo";
+import { useAppInfo } from "@/api/hooks/useInfo";
+import { ManagerUpdateItem } from "@/components/ManagerUpdateItem";
+import { useAppUpdate } from "@/components/AppUpdateProvider";
 import { useAllNitradoUpdateStatus } from "@/api/hooks/useMods";
 import { useAggregatedPendingUpdates } from "@/api/hooks/useAggregatedUpdates";
 import { useQueryClient } from "@tanstack/react-query";
 import { subscribeSSE } from "@/api/client";
 import { useUpdateFlow, useUpdateRefresh } from "@/api/hooks/useUpdateFlow";
 import type { ViewName } from "@/components/AppSidebar";
-import { Download, Loader2, RefreshCw, Package, Sparkles, AppWindow } from "lucide-react";
+import { Download, Loader2, RefreshCw, Package, Sparkles } from "lucide-react";
 import { buildSignInUrl, parseAuthOutput } from "@/lib/authOutput";
 import { openExternalUrl } from "@/lib/openUrl";
 import {
@@ -62,8 +64,8 @@ export function UpdateView({ onNavigate }: UpdateViewProps = {}) {
   const [installOpen, setInstallOpen] = useState(false);
   const { data: localStatus } = useUpdaterLocalStatus();
   const { data: allUpdateStatus, isLoading: checkingUpdates, refetch: refetchUpdates } = useAllInstancesUpdateStatus();
-  const { data: managerUpdate } = useManagerUpdate();
   const { data: appInfo } = useAppInfo();
+  const { checkNow: checkAppUpdate } = useAppUpdate();
   const { refetch: refetchNitradoAll } = useAllNitradoUpdateStatus();
   const aggregated = useAggregatedPendingUpdates();
 
@@ -122,6 +124,7 @@ export function UpdateView({ onNavigate }: UpdateViewProps = {}) {
     void refetchNitradoAll();
     void queryClient.invalidateQueries({ queryKey: ["info"] });
     void queryClient.invalidateQueries({ queryKey: ["info", "manager-update"] });
+    void checkAppUpdate();
     void queryClient.invalidateQueries({ queryKey: ["mods", "nitrado-update-status"] });
   };
 
@@ -261,9 +264,6 @@ export function UpdateView({ onNavigate }: UpdateViewProps = {}) {
   const ip = localStatus?.installed_patchline ?? "release";
   const notInstalled = iv === "unknown" || iv === "...";
 
-  const repo = appInfo?.github_repo ?? "Stormster/hytale-server-manager";
-  const releasesUrl = `https://github.com/${repo}/releases/latest`;
-
   return (
     <div className="flex h-full flex-col">
       <div className="flex-1 overflow-y-auto">
@@ -293,35 +293,7 @@ export function UpdateView({ onNavigate }: UpdateViewProps = {}) {
             </p>
           )}
           <ul className="space-y-3 text-sm">
-            <li className="rounded-lg border border-border/60 bg-muted/20 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 font-medium">
-                  <AppWindow className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  Hytale Server Manager (this app)
-                </div>
-                {managerUpdate?.check_failed ? (
-                  <span className="text-destructive">Could not check for updates</span>
-                ) : managerUpdate?.update_available ? (
-                  <span className="text-amber-400">v{appInfo?.manager_version ?? "?"} → v{managerUpdate.latest_version}</span>
-                ) : (
-                  <span className="text-muted-foreground">Up to date (v{appInfo?.manager_version ?? "…"})</span>
-                )}
-              </div>
-              {managerUpdate?.check_failed && (
-                <p className="mt-2 text-xs text-muted-foreground">
-                  {managerUpdate.error ?? "GitHub release check failed. Try again later."}
-                </p>
-              )}
-              {managerUpdate?.update_available && (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" asChild>
-                    <a href={releasesUrl} target="_blank" rel="noopener noreferrer">
-                      Download manager update
-                    </a>
-                  </Button>
-                </div>
-              )}
-            </li>
+            <ManagerUpdateItem />
             {appInfo?.experimental_addon_installed && (
               <li className="rounded-lg border border-border/60 bg-muted/20 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">

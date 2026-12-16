@@ -42,8 +42,9 @@ See `.env.example` and [DEVELOPMENT.md](DEVELOPMENT.md). Key vars:
 | Command | Description |
 |---------|-------------|
 | `npm run dev` | Desktop app (Tauri + backend) |
-| `npm run release` | Installer build (Windows installer or Linux package) |
+| `npm run build:local` | Unsigned installer build on this machine (Windows installer or Linux package) |
 | `npm run test` | Backend pytest |
+| `npm run test:scripts` | Tests for the release/version scripts |
 | `npm run check:secrets` | Scan for accidental secrets |
 
 ## Project layout
@@ -57,6 +58,7 @@ See `.env.example` and [DEVELOPMENT.md](DEVELOPMENT.md). Key vars:
 
 - Run `npm run check:secrets` before pushing.
 - CI builds Windows and Linux on push/PR to `main`/`master`.
+- Releases are cut by the maintainer with `npm run release` (see [DEVELOPMENT.md](DEVELOPMENT.md#releasing)); don't bump versions in PRs.
 
 ## Related repos
 

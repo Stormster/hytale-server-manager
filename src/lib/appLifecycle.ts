@@ -3,18 +3,18 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getAuthHeaders, getBaseUrl } from "@/api/client";
 import type { ServerStatus } from "@/api/types";
+import { IDLE, activityFromStatus, type ServerActivity } from "@/lib/serverActivity";
+
+export { countRunningFromStatus } from "@/lib/serverActivity";
 
 export type LifecycleAction = "exit" | "restart";
 
-export function countRunningFromStatus(status: ServerStatus | null | undefined): number {
-  if (!status) return 0;
-  const list = status.running_instances;
-  if (Array.isArray(list)) return list.length;
-  return status.running ? 1 : 0;
-}
-
-/** Live fetch of running server count (uses cached base URL / auth). */
-export async function getRunningServerCount(timeoutMs = 1500): Promise<number> {
+/**
+ * Live server activity (uses cached base URL / auth). Reads as idle when the
+ * backend can't be asked; callers that must not guess use a strict check
+ * (src/lib/appUpdater.ts).
+ */
+export async function getServerActivity(timeoutMs = 1500): Promise<ServerActivity> {
   const ctrl = new AbortController();
   const timeoutId = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -24,41 +24,50 @@ export async function getRunningServerCount(timeoutMs = 1500): Promise<number> {
       headers: authHeaders,
       signal: ctrl.signal,
     });
-    if (!res.ok) return 0;
-    const status = (await res.json()) as ServerStatus;
-    return countRunningFromStatus(status);
+    if (!res.ok) return IDLE;
+    return activityFromStatus((await res.json()) as ServerStatus);
   } catch {
-    return 0;
+    return IDLE;
   } finally {
     clearTimeout(timeoutId);
   }
 }
 
-/** Stop all game servers and wait until none are reported running (or timeout). */
+/**
+ * Stop all game servers and wait until none are running or starting (or timeout).
+ * The backend can only stop servers whose process is up, so a server that was
+ * still starting gets another stop once it shows up. A game server update is
+ * not stopped; callers check `updating` themselves.
+ */
 export async function stopAllServersAndWait(timeoutMs = 15000): Promise<void> {
   const base = await getBaseUrl();
   const authHeaders = await getAuthHeaders();
   const deadline = Date.now() + timeoutMs;
   const ctrl = new AbortController();
   const timeoutId = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    await fetch(`${base}/api/server/stop`, {
+  const stopAll = () =>
+    fetch(`${base}/api/server/stop`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...authHeaders },
       body: JSON.stringify({ all: true }),
       signal: ctrl.signal,
     });
+  try {
+    await stopAll();
     while (Date.now() < deadline) {
+      let activity: ServerActivity;
       try {
         const res = await fetch(`${base}/api/server/status`, {
           signal: ctrl.signal,
           headers: authHeaders,
         });
-        const status = (await res.json()) as ServerStatus;
-        if (countRunningFromStatus(status) === 0) break;
+        activity = activityFromStatus((await res.json()) as ServerStatus);
       } catch {
         break;
       }
+      if (activity.running === 0 && !activity.starting) break;
+      // The stop request waits for the servers it stops, so this doesn't spin.
+      if (activity.running > 0) await stopAll().catch(() => undefined);
       await new Promise((r) => setTimeout(r, 400));
     }
   } finally {
