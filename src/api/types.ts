@@ -66,6 +66,8 @@ export interface ServerStatus {
   players: number | null;
   /** Instance name being updated, or null if no update in progress */
   update_in_progress: string | null;
+  /** Instances an old manager backend is still stopping (after a relaunch); they can't start yet. */
+  stopping_elsewhere?: string[];
 }
 
 // ---- Mods ----

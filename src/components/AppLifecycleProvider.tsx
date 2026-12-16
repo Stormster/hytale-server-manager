@@ -110,7 +110,8 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
     setProgress(null);
   }, []);
 
-  const runAction = useCallback(async (action: LifecycleAction) => {
+  /** `serversSeen`: servers were known to be up (the dialog showed them, or this is a retry). */
+  const runAction = useCallback(async (action: LifecycleAction, serversSeen = false) => {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
@@ -122,6 +123,7 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
     try {
       outcome = await performLifecycleAction(action, {
         signal: ctrl.signal,
+        assumeServers: serversSeen,
         onProgress: (p) => {
           setProgress(p);
           // Opened straight from an idle check: show the wait once servers turn up.
@@ -151,7 +153,7 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
     }
     // A wait still running sees the servers go and finishes the action;
     // otherwise start a new wait to confirm they are gone first.
-    if (!busyRef.current) await runAction(action);
+    if (!busyRef.current) await runAction(action, true);
   }, [runAction]);
 
   const requestWithServerCheck = useCallback(
@@ -222,7 +224,7 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
       start?.();
       return;
     }
-    void runAction(dialog.action);
+    void runAction(dialog.action, isBusy(dialog.activity));
   };
 
   const title =
@@ -299,7 +301,7 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
                     <Button variant="outline" onClick={closeDialog} disabled={forcing}>
                       Cancel
                     </Button>
-                    <Button variant="outline" onClick={() => void runAction(lifecycleAction)} disabled={forcing}>
+                    <Button variant="outline" onClick={() => void runAction(lifecycleAction, true)} disabled={forcing}>
                       {phase === "timed_out" ? "Keep waiting" : "Try again"}
                     </Button>
                   </>

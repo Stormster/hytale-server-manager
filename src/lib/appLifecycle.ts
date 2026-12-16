@@ -57,6 +57,12 @@ export interface StopProgress {
 export interface StopWaitOptions {
   onProgress?: (p: StopProgress) => void;
   signal?: AbortSignal;
+  /**
+   * The caller already saw servers running (e.g. the close dialog listed
+   * them). Then losing the backend counts as "servers may still be up", so
+   * the app asks instead of exiting.
+   */
+  assumeServers?: boolean;
 }
 
 const POLL_MS = 500;
@@ -126,12 +132,12 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
  * game server update is not stopped; callers check `updating` themselves.
  */
 export async function stopAllServersAndWait(options: StopWaitOptions = {}): Promise<StopOutcome> {
-  const { onProgress, signal } = options;
+  const { onProgress, signal, assumeServers } = options;
   const startedAt = Date.now();
   const deadlineFor = createStopDeadline(startedAt);
   let lastStopRequest = 0;
   let failures = 0;
-  let sawServers = false;
+  let sawServers = assumeServers === true;
 
   for (;;) {
     if (signal?.aborted) return { kind: "aborted" };

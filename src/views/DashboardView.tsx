@@ -65,7 +65,9 @@ interface SortableInstanceCardProps {
   activeInstance: string;
   running: boolean;
   runningInstances: Array<{ name: string; game_port?: number | null; uptime_seconds?: number | null; ram_mb?: number | null; cpu_percent?: number | null; stopping?: boolean; stop_elapsed_seconds?: number | null }>;
-  serverStatus: { uptime_seconds?: number | null; ram_mb?: number | null; cpu_percent?: number | null; players?: number | null; last_exit_code?: number | null; last_exit_time?: string | null; last_exits?: Record<string, { exit_time: string; exit_code: number }>; update_in_progress?: string | null } | undefined;
+  serverStatus: { uptime_seconds?: number | null; ram_mb?: number | null; cpu_percent?: number | null; players?: number | null; last_exit_code?: number | null; last_exit_time?: string | null; last_exits?: Record<string, { exit_time: string; exit_code: number }>; update_in_progress?: string | null; stopping_elsewhere?: string[] } | undefined;
+  /** A restart of this instance is waiting for the old process to exit. */
+  restarting: boolean;
   updateAvailable: boolean;
   hasUpdateStatus: boolean;
   onNavigate: (view: ViewName) => void;
@@ -92,6 +94,7 @@ function SortableInstanceCard({
   hasUpdateStatus,
   onNavigate,
   onRestart,
+  restarting,
   onCreateBackup,
   onOpenFolder,
   onCopyIp,
@@ -124,6 +127,8 @@ function SortableInstanceCard({
   const thisRunning = runningInstances.some((r) => r.name === inst.name);
   const thisStopInfo = runningInstances.find((r) => r.name === inst.name && r.stopping === true);
   const thisStopping = thisStopInfo !== undefined;
+  // An old manager backend (before a relaunch) is still saving this world.
+  const stoppingElsewhere = !thisRunning && !!serverStatus?.stopping_elsewhere?.includes(inst.name);
   const statusVariant = !thisInstalled
     ? "warning"
     : thisRunning
@@ -338,26 +343,32 @@ function SortableInstanceCard({
                       startServer.isPending ||
                       stopServer.isPending ||
                       thisStopping ||
+                      restarting ||
+                      stoppingElsewhere ||
                       !!serverStatus?.update_in_progress
                     }
                   >
-                    {thisStopping ? "Stopping…" : thisRunning ? "Stop" : "Start"}
+                    {restarting ? "Restarting…" : thisStopping || stoppingElsewhere ? "Stopping…" : thisRunning ? "Stop" : "Start"}
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>
-                  {thisStopping
+                  {restarting
+                    ? "Restarting: waiting for the server to save and stop"
+                    : thisStopping
                     ? `Stopping… saving world (${Math.round(thisStopInfo?.stop_elapsed_seconds ?? 0)} s)`
+                    : stoppingElsewhere
+                    ? "Still stopping from a previous session; you can start it once it has stopped"
                     : serverStatus?.update_in_progress
-                      ? "Update in progress – cannot start"
-                      : thisRunning
-                        ? "Stop server"
-                        : "Start server"}
+                    ? "Update in progress – cannot start"
+                    : thisRunning
+                    ? "Stop server"
+                    : "Start server"}
                 </TooltipContent>
               </Tooltip>
               <div className="flex flex-1 gap-1">
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => onRestart(inst.name)} disabled={!thisRunning || thisStopping}>
+                    <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => onRestart(inst.name)} disabled={!thisRunning || thisStopping || restarting}>
                       <RotateCw className="h-3.5 w-3.5" />
                     </Button>
                   </TooltipTrigger>
@@ -445,6 +456,15 @@ export function DashboardView({ onNavigate, onAddServer, onImportServer }: Dashb
   const queryClient = useQueryClient();
   const [installOpen, setInstallOpen] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
+  // Instances whose restart is waiting for the old process to exit (up to its stop window).
+  const [restarting, setRestarting] = useState<ReadonlySet<string>>(new Set());
+  const setRestartingFor = (name: string, on: boolean) =>
+    setRestarting((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(name);
+      else next.delete(name);
+      return next;
+    });
   const dndSensors = useDashboardSensors();
 
   const running = serverStatus?.running ?? false;
@@ -497,11 +517,14 @@ export function DashboardView({ onNavigate, onAddServer, onImportServer }: Dashb
   };
 
   const handleRestart = (instanceName: string) => {
+    if (restarting.has(instanceName)) return;
+    setRestartingFor(instanceName, true);
     stopServer.mutate(instanceName, {
       onSuccess: async () => {
         // The stop runs in the background while the world saves; start again
         // only once the old process is gone.
         if (!(await waitForServerStopped(instanceName))) {
+          setRestartingFor(instanceName, false);
           toast.error("Restart cancelled", {
             description: `${instanceName} did not stop, so it was not started again. Check its console.`,
           });
@@ -510,9 +533,11 @@ export function DashboardView({ onNavigate, onAddServer, onImportServer }: Dashb
         setTimeout(() => {
           startServer.mutate(instanceName, {
             onSuccess: () => onNavigate("server"),
+            onSettled: () => setRestartingFor(instanceName, false),
           });
         }, 1500);
       },
+      onError: () => setRestartingFor(instanceName, false),
     });
   };
 
@@ -594,6 +619,7 @@ export function DashboardView({ onNavigate, onAddServer, onImportServer }: Dashb
                   hasUpdateStatus={!!(inst.installed && allUpdateStatus?.instances?.[inst.name])}
                   onNavigate={onNavigate}
                   onRestart={handleRestart}
+                  restarting={restarting.has(inst.name)}
                   onCreateBackup={handleCreateBackup}
                   onOpenFolder={handleOpenFolder}
                   onCopyIp={handleCopyIp}
