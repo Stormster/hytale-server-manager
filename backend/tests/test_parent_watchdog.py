@@ -9,6 +9,7 @@ and a backend child that imports main and records the SIGTERM it receives.
 
 import os
 import signal
+import site
 import subprocess
 import sys
 import textwrap
@@ -241,3 +242,61 @@ def test_terminate_runs_once_even_when_reentered(monkeypatch):
     assert not t.is_alive(), "re-entered _terminate deadlocked"
     assert result == {"code": 0}
     assert stops == [1]
+
+
+def _backend_env(tmp_path, **extra):
+    # Own settings dir: the real backend's startup reconciles (and stops)
+    # servers listed in running_servers.json, so never point it at real data.
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    env = dict(os.environ, HOME=str(home), APPDATA=str(home), PYTHONDONTWRITEBYTECODE="1")
+    env.pop("HSM_PARENT_PID", None)
+    # Moving HOME/APPDATA hides the user site-packages; keep deps importable.
+    user_site = site.getusersitepackages()
+    if os.path.isdir(user_site):
+        env["PYTHONPATH"] = os.pathsep.join(p for p in (user_site, env.get("PYTHONPATH")) if p)
+    env.update(extra)
+    return env
+
+
+def test_backend_exits_if_ready_cannot_be_written(tmp_path):
+    # The app vanished during startup: our stdout pipe has no reader. The
+    # READY print fails, and the backend must exit, not idle as an orphan.
+    err_path = tmp_path / "stderr.txt"
+    with open(err_path, "wb") as err:
+        proc = subprocess.Popen(
+            [sys.executable, "main.py", "--port", "29110"],
+            cwd=str(BACKEND_DIR),
+            env=_backend_env(tmp_path),
+            stdout=subprocess.PIPE,
+            stderr=err,
+        )
+    proc.stdout.close()
+    try:
+        assert proc.wait(60) == 1
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    # It got as far as the READY print and exited there, not on some error.
+    assert "Traceback" not in err_path.read_text(errors="replace")
+
+
+@posix_only
+def test_watchdog_covers_startup_before_ready(tmp_path):
+    app = _sleeper()
+    proc = subprocess.Popen(
+        [sys.executable, "main.py", "--port", "29120"],
+        cwd=str(BACKEND_DIR),
+        env=_backend_env(tmp_path, HSM_PARENT_PID=str(app.pid)),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        app.kill()  # dies while the backend is still importing
+        app.wait(10)
+        proc.wait(30)
+    finally:
+        for p in (app, proc):
+            if p.poll() is None:
+                p.kill()
+        proc.stdout.close()

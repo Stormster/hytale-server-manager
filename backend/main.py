@@ -147,6 +147,8 @@ def _start_parent_watchdog(initial_ppid: int) -> None:
             print("[Backend] Manager app is gone; shutting down.", file=sys.stderr, flush=True)
         except Exception:
             pass  # the app's end of the pipe may be gone; never skip the signal
+        # Before main() installs _terminate this just ends the process, which
+        # is right: no game server can have been started yet.
         os.kill(os.getpid(), signal.SIGTERM)
 
     threading.Thread(target=watch, name="parent-watchdog", daemon=True).start()
@@ -314,6 +316,7 @@ def create_app():
 _STARTUP_PPID = os.getppid()
 if __name__ == "__main__" and os.environ.get(PARENT_PID_ENV, "").strip():
     _set_linux_parent_death_signal()
+    _start_parent_watchdog(_STARTUP_PPID)
 
 # Module-level app for uvicorn "main:app" (required for --reload)
 app = create_app()
@@ -321,6 +324,10 @@ app = create_app()
 
 def main():
     args = parse_args()
+    # Before uvicorn starts (its lifespan stops orphaned servers, and game
+    # servers can start as soon as it serves), so any SIGTERM from here on
+    # stops game servers cleanly instead of killing us mid-write.
+    _install_terminate_handler()
 
     # Auth token: required when set by Tauri (env or CLI); omit for standalone dev
     token = (args.auth_token or os.environ.get("HYTALE_BACKEND_TOKEN") or "").strip() or None
@@ -391,19 +398,20 @@ def main():
             time.sleep(0.05)
 
     if ready:
-        print(f"BACKEND_READY:{port}", flush=True)
+        try:
+            print(f"BACKEND_READY:{port}", flush=True)
+        except OSError:
+            # The app went away during startup (BrokenPipeError: Python
+            # ignores SIGPIPE). Returning would leave the non-daemon uvicorn
+            # thread running as an orphan.
+            os._exit(1)
     else:
-        print("BACKEND_FAILED: server did not start in time", file=sys.stderr, flush=True)
-        # sys.exit only raises in this thread; the non-daemon uvicorn thread
-        # would keep a half-alive process around that Tauri can't use.
-        os._exit(1)
-
-    # Best-effort: stop spawned game servers when the OS asks us to terminate.
-    _install_terminate_handler()
-
-    # After the SIGTERM handler is in place, so the watchdog's SIGTERM stops
-    # game servers cleanly instead of killing us mid-write.
-    _start_parent_watchdog(_STARTUP_PPID)
+        try:
+            print("BACKEND_FAILED: server did not start in time", file=sys.stderr, flush=True)
+        finally:
+            # sys.exit only raises in this thread; the non-daemon uvicorn thread
+            # would keep a half-alive process around that Tauri can't use.
+            os._exit(1)
 
     t.join()
 
