@@ -7,7 +7,7 @@
 ```bash
 cd hytale-server-manager
 npm ci
-pip install -r backend/requirements.txt
+pip install --require-hashes -r backend/requirements.txt -r backend/requirements-dev.txt
 npm run build:backend    # builds the sidecar that `npm run dev` copies and runs
 copy .env.example .env    # Windows — optional local overrides (cp on Linux)
 ```
@@ -25,6 +25,22 @@ copy .env.example .env    # Windows — optional local overrides (cp on Linux)
 | Local installer + VirusTotal | `npm run build:local:vt` |
 
 Same tasks via CLI: `.\scripts\hsm.ps1 dev` or `npm run hsm -- dev` (`npm run hsm -- help` lists everything)
+
+## Updating Python dependencies
+
+The sidecar's packages are locked with hashes, and every install site (CI, release, `scripts/build-backend.*`) uses `pip install --require-hashes`. Never edit the `.txt` files by hand.
+
+- `backend/requirements.in`: runtime dependencies (floors only)
+- `backend/requirements-dev.in`: PyInstaller, pytest, ruff, mypy; constrained to the runtime pins
+
+To change a dependency, edit the `.in` file and regenerate both locks (needs [uv](https://docs.astral.sh/uv/); `pip install uv` in a venv works). The locks are cross-platform (Windows and Linux, x86_64 and aarch64) for Python 3.12:
+
+```bash
+uv pip compile --universal --generate-hashes --python-version 3.12 backend/requirements.in -o backend/requirements.txt
+uv pip compile --universal --generate-hashes --python-version 3.12 backend/requirements-dev.in -o backend/requirements-dev.txt
+```
+
+To upgrade everything, add `--upgrade`. Commit the `.in` and `.txt` files together.
 
 ## Releasing
 

@@ -76,3 +76,4 @@ REVIEW.md
 
 # ---- Tauri generated ----
 src-tauri/gen/
+.venv*/
