@@ -445,9 +445,14 @@ def restore_backup(entry: BackupEntry) -> None:
 
 
 def _restore_backup(entry: BackupEntry) -> None:
+    from services import autorestart
     from services.server import is_instance_running
     from services.settings import get_active_instance
 
+    # First, so a crash restart can't start the server mid-restore (cancel
+    # waits for a restart that is starting right now; the running check below
+    # then refuses).
+    autorestart.cancel(get_active_instance(), reason="restore")
     if not entry.has_server:
         raise ValueError("Selected backup does not contain a Server folder.")
 
@@ -644,10 +649,12 @@ def restore_hytale_world_backup(filename: str) -> None:
 
 def _restore_hytale_world_backup(filename: str) -> None:
     from config import SERVER_DIR
+    from services import autorestart
     from services.server import is_instance_running
     from services.settings import get_active_instance
 
     active = get_active_instance()
+    autorestart.cancel(active, reason="restore")  # before the running check, see restore_backup
     if active and is_instance_running(active):
         raise ValueError("Stop the server before restoring a world backup.")
     _ensure_not_stopping_elsewhere(active)

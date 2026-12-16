@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -58,6 +59,11 @@ _stop_requested: set[str] = set()
 _last_exit_time: Optional[float] = None
 _last_exit_code: Optional[int] = None
 _per_instance_exit: dict[str, tuple[float, int]] = {}  # instance -> (time, code)
+# The last console lines of each instance's current (or last) process, for the
+# crash report. Filled by _pump_console; cleared when a new process starts.
+RECENT_OUTPUT_LINES = 20
+_RECENT_LINE_MAX_CHARS = 500
+_recent_output: dict[str, deque] = {}
 
 # ---------------------------------------------------------------------------
 # Per-instance file operations. A scheduled backup, a restore, a delete or a
@@ -435,6 +441,12 @@ def get_last_exit_info() -> tuple[Optional[float], Optional[int]]:
     return (_last_exit_time, _last_exit_code)
 
 
+def get_recent_output(instance_name: str) -> list[str]:
+    """The last console lines of the instance's current or last server process."""
+    with _server_lock:
+        return list(_recent_output.get(instance_name, ()))
+
+
 def get_per_instance_exit_info() -> dict[str, tuple[float, int]]:
     """Per-instance last exit info: {instance_name: (timestamp, exit_code)}."""
     return dict(_per_instance_exit)
@@ -702,6 +714,8 @@ def _pump_console(
     """
     callback_failed = False
     read_errors = 0
+    with _server_lock:
+        recent = _recent_output.setdefault(inst, deque(maxlen=RECENT_OUTPUT_LINES))
     while True:
         try:
             line = stream.readline()
@@ -720,6 +734,8 @@ def _pump_console(
         read_errors = 0
         if not line:
             return  # EOF: the process closed its stdout
+        # deque.append is atomic; never let the crash report stop the drain.
+        recent.append(line.rstrip("\n")[:_RECENT_LINE_MAX_CHARS])
         if on_output is None:
             continue
         try:
@@ -735,12 +751,38 @@ def _pump_console(
                 )
 
 
+def _notify_auto_restart(**kwargs) -> None:
+    """Tell services/autorestart about a server exit. Never raises."""
+    try:
+        from services import autorestart
+
+        autorestart.on_server_exit(**kwargs)
+    except Exception as exc:
+        print(f"[server] Auto-restart hook failed: {exc}", file=sys.stderr, flush=True)
+
+
+def _cancel_auto_restart(instance_name: str, reason: str) -> None:
+    """Cancel a pending crash restart of the instance (manual start, stop). Never raises."""
+    try:
+        from services import autorestart
+
+        autorestart.cancel(instance_name, reason=reason)
+    except Exception as exc:
+        print(f"[server] Could not cancel auto-restart: {exc}", file=sys.stderr, flush=True)
+
+
 def start(
     instance_name: Optional[str] = None,
     on_output: Optional[Callable[[str], None]] = None,
     on_done: Optional[Callable[[int], None]] = None,
+    auto_restart: bool = False,
 ) -> Optional[threading.Thread]:
-    """Start server for instance. Uses active instance if instance_name not given."""
+    """Start server for instance. Uses active instance if instance_name not given.
+
+    ``auto_restart`` is only set by services/autorestart for a restart after a
+    crash. Any other start takes over: it cancels a pending crash restart and
+    starts a new crash series.
+    """
     inst = instance_name or get_active_instance()
     if not inst:
         if on_output:
@@ -748,6 +790,14 @@ def start(
         if on_done:
             on_done(-1)
         return None
+    if not auto_restart:
+        # Before _server_lock: autorestart holds its lock while it calls start().
+        try:
+            from services import autorestart
+
+            autorestart.on_manual_start(inst)
+        except Exception as exc:
+            print(f"[server] Auto-restart reset failed: {exc}", file=sys.stderr, flush=True)
 
     with _server_lock:
         if inst in _starting or (
@@ -809,9 +859,16 @@ def start(
     def _worker():
         global _last_exit_time, _last_exit_code
         rc = 0
+        # For the crash check: did the last process actually run, when did it
+        # start, and is it really gone (an exception can end this loop early).
+        launched = False
+        process_started: Optional[float] = None
+        last_process: Optional[subprocess.Popen] = None
+        stop_was_requested = False
 
         try:
             while True:
+                launched = False
                 if on_output:
                     on_output(f"[Launcher] Starting {inst} on port {game_port}...")
                     on_output(f"[Launcher] Running: {' '.join(start_cmd)}")
@@ -891,6 +948,10 @@ def start(
                     with _server_lock:
                         _server_processes[inst] = entry
                         _starting.discard(inst)
+                        _recent_output[inst] = deque(maxlen=RECENT_OUTPUT_LINES)
+                    launched = True
+                    process_started = entry.start_time
+                    last_process = process
                     _write_running_registry()
 
                     if process.stdout:
@@ -936,6 +997,9 @@ def start(
                 break
         finally:
             with _server_lock:
+                # Read before discarding: a requested stop (even one that ended
+                # in a force-kill with a non-zero code) is never a crash.
+                stop_was_requested = inst in _stop_requested
                 _starting.discard(inst)
                 _stop_requested.discard(inst)
                 _last_exit_time = time.time()
@@ -943,6 +1007,18 @@ def start(
                 _per_instance_exit[inst] = (_last_exit_time, rc)
         if on_done:
             on_done(rc)
+        _notify_auto_restart(
+            instance_name=inst,
+            exit_code=rc,
+            launched=launched,
+            process_gone=last_process is not None and last_process.poll() is not None,
+            uptime_seconds=(time.time() - process_started) if process_started else 0.0,
+            stop_requested=stop_was_requested,
+            was_auto_restart=auto_restart,
+            log_tail=get_recent_output(inst),
+            on_output=on_output,
+            on_done=on_done,
+        )
 
     th = threading.Thread(target=_worker, daemon=True)
     th.start()
@@ -957,6 +1033,10 @@ def send_command(text: str, instance_name: Optional[str] = None) -> bool:
         if not entry or entry.process.poll() is not None or not entry.process.stdin:
             return False
         proc = entry.process
+        if text.strip().lower().lstrip("/") == "stop":
+            # A `stop` typed in the console is a requested stop too: the exit
+            # that follows is not a crash (and not an exit-code-8 restart).
+            _stop_requested.add(inst)
     try:
         proc.stdin.write(text)
         proc.stdin.flush()
@@ -1053,6 +1133,8 @@ def stop(
     inst = instance_name or get_active_instance()
     if not inst:
         return True
+    # A stop also means "don't bring it back": cancel a pending crash restart.
+    _cancel_auto_restart(inst, "stopped")
     # Settings I/O stays outside _server_lock.
     graceful = float(timeout) if timeout is not None else get_stop_timeout(inst)
     starting_deadline = time.monotonic() + STARTING_WAIT_SECONDS
@@ -1127,6 +1209,9 @@ def request_stop(
     """Start stop() in the background and return at once (the UI polls
     status for progress). False when the instance isn't running or starting."""
     inst = instance_name or get_active_instance()
+    if inst:
+        # Also for a crashed server waiting for its restart: Stop cancels that.
+        _cancel_auto_restart(inst, "stopped")
     with _server_lock:
         entry = _server_processes.get(inst) if inst else None
         if not entry or entry.process.poll() is not None:

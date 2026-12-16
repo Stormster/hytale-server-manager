@@ -317,7 +317,8 @@ def clamp_stop_timeout(value) -> Optional[float]:
 
 
 def get_instance_server_settings() -> dict:
-    """Return { instance_name: { ram_min_gb?, ram_max_gb?, startup_args?, stop_timeout_seconds? } }."""
+    """Return { instance_name: { ram_min_gb?, ram_max_gb?, startup_args?, stop_timeout_seconds?,
+    auto_restart? } }."""
     return dict(load().get("instance_server_settings", {}))
 
 
@@ -353,6 +354,14 @@ def set_instance_server_settings(instance_name: str, data: dict) -> None:
     if "stop_timeout_seconds" in data:
         # Graceful stop window (services/server.py); None or "" resets to the default.
         current["stop_timeout_seconds"] = clamp_stop_timeout(data["stop_timeout_seconds"])
+    if "auto_restart" in data:
+        # Restart after a crash (services/autorestart.py). Unset = on; only a
+        # real boolean is stored, anything else resets to the default.
+        value = data["auto_restart"]
+        if isinstance(value, bool):
+            current["auto_restart"] = value
+        else:
+            current.pop("auto_restart", None)
 
     all_settings[instance_name] = current
     s["instance_server_settings"] = all_settings

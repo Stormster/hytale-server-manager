@@ -169,6 +169,12 @@ def _terminate(_sig, _frame) -> None:
         return
     _terminating = True
     try:
+        try:
+            from services import autorestart
+
+            autorestart.shutdown()  # no crash restart may start while we stop
+        except Exception:
+            pass
         from services import server as server_svc
 
         server_svc.stop_all()
@@ -254,6 +260,13 @@ def create_app():
         except Exception as e:
             print(f"[Backend] Backup scheduler did not start: {e}", file=sys.stderr, flush=True)
         yield
+        # No crash restart may start a server while we stop them all.
+        try:
+            from services import autorestart
+
+            autorestart.shutdown()
+        except Exception as e:
+            print(f"[Backend] Auto-restart shutdown failed: {e}", file=sys.stderr, flush=True)
         # No new scheduled backup may start while the servers are stopping.
         try:
             from services import backup_schedule
