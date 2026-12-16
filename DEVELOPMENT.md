@@ -30,11 +30,14 @@ Same tasks via CLI: `.\scripts\hsm.ps1 dev` or `npm run hsm -- dev` (`npm run hs
 
 Releases are built by GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)), not on your PC.
 
-1. On an up-to-date `main` with a clean tree, run `npm run release -- patch` (or `minor` / `major`).
-   - It refuses to run unless you are on `main`, the tree is clean, and `main` matches `origin/main`.
+1. On an up-to-date `main` with no uncommitted changes, run `npm run release -- patch` (or `minor` / `major`).
+   - It refuses to run unless you are on `main`, tracked files are unchanged (untracked files are
+     fine), and `main` matches `origin/main`.
    - It bumps the version in `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`,
      `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` and `backend/config.py`.
-   - It commits `Release vX.Y.Z`, tags `vX.Y.Z`, pushes both, and prints the Actions link.
+   - It commits `Release vX.Y.Z`, tags `vX.Y.Z`, pushes both in one atomic push, and prints the Actions link.
+   - If a step fails after the bump, it prints the exact `git` commands that undo it (and, for a
+     failed push, the command to retry). Nothing reaches GitHub unless the push succeeds.
    - Add `--dry-run` to see what it would do without changing anything.
 2. Wait for the **Release** workflow to go green (about 30 minutes; Windows and Linux build one after the other).
    It creates a **draft** release containing:
@@ -43,30 +46,46 @@ Releases are built by GitHub Actions ([`.github/workflows/release.yml`](.github/
    - their `.sig` files and `latest.json` (the in-app updater reads these),
    - generated release notes, plus VirusTotal links once that job finishes.
 3. Open [Releases](https://github.com/Stormster/hytale-server-manager/releases), review the draft
-   (edit the notes if you like), and click **Publish release**.
+   (edit the notes if you like, see below), and click **Publish release**.
    Nobody sees anything until then: the app and `/releases/latest` ignore drafts.
    Never tick **Set as a pre-release**: `/releases/latest` skips pre-releases, so users would not get it.
 Never create a release by hand either: without the workflow's `latest.json` the in-app update check
 fails, and installed copies only show a link to the release page.
 
+About editing the notes: the workflow copies the generated notes into `latest.json` when it
+creates the draft, and the app's **Updates** page shows that copy. Edits you make to the draft
+later change the release page (which the dashboard's **What's new** link opens) but not the in-app text.
+To change the in-app text too, fix the notes before tagging (for example in the PR titles they
+are generated from).
+
 Once published, installed copies (3.3.0 and later) offer the update in the app within 6 hours,
 or straight away from **Updates → Check for updates**.
 Older versions (3.2.1 and earlier) show "update available" with a link to the release page.
 
-If a build fails, fix it on `main` and release the next patch version. To retry the same tag
-without a code change, re-run the failed jobs in Actions (the draft is reused and its assets
-replaced). Never rebuild a version that is already published; bump instead.
+If a build fails, fix it on `main` and release the next patch version, then delete the failed
+version's leftover draft on the Releases page. To retry the same tag without a code change, re-run
+the failed jobs in Actions (the draft is reused and its assets replaced). Never rebuild a version
+that is already published; bump instead.
 
-To try the workflow without releasing: **Actions → Release → Run workflow** with **dry run** ticked.
-It builds and verifies both platforms and uploads the installers as workflow artifacts only.
+To try the workflow without releasing: **Actions → Release → Run workflow** with **dry run** ticked,
+on any branch. It builds and verifies both platforms and uploads the installers as workflow
+artifacts only. A dry run never gets the real signing key (see below): it signs with a throwaway
+key made for that run and checks the signatures against it. Those builds can't be installed as
+updates (the app trusts only the real key); use them for testing only.
 
 ### Updater signing key
 
 Updates are signed. The app ships the **public** key (`plugins.updater.pubkey` in
 `src-tauri/tauri.conf.json`) and only installs updates signed with the matching **private** key.
 
-- The private key and its password are the repo secrets `TAURI_SIGNING_PRIVATE_KEY` and
-  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. The backup is in the owner's password manager.
+- The private key and its password are the secrets `TAURI_SIGNING_PRIVATE_KEY` and
+  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` of the GitHub environment **`release`**
+  (**Settings → Environments → release**), not repo-level secrets. The environment's deployment
+  policy admits only tags matching `v*.*.*`, so only a release tag's run can use the key; a branch
+  or a dry run can't. In the workflow only the `build` job enters that environment, and every
+  third-party action is pinned to a full commit SHA. `scripts/tests/release-workflow.test.mjs`
+  checks both. Keep it that way: never add these secrets at repo level, and never reference them
+  from another job. The backup is in the owner's password manager.
 - **Never regenerate this key or change the public key.** Every installed copy trusts only this
   key; with a new one, existing installs can never update themselves again and users would have
   to reinstall by hand.
