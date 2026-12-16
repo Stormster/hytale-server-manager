@@ -40,6 +40,7 @@ HEALTH_PATH = "/api/health"
 SSE_QUERY_TOKEN_PATHS = frozenset(
     {
         "/api/server/console",
+        "/api/server/events",
         "/api/mods/watch",
         "/api/updater/setup",
     }
