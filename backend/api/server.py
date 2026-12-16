@@ -8,6 +8,7 @@ from collections import deque
 from datetime import datetime, timezone
 from fastapi import APIRouter, Body
 from fastapi.responses import StreamingResponse, JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from services import server as server_svc
 
@@ -138,33 +139,52 @@ def status():
     }
 
 
-@router.post("/start")
-async def start(body: dict = Body(default=None)):
+def _start_preflight(requested: str | None) -> tuple[str | None, JSONResponse | None]:
+    """Blocking checks before a start (settings file, updater state)."""
     from services.settings import get_active_instance
     from services import updater as updater_svc
 
-    inst = (body or {}).get("instance") or get_active_instance()
+    inst = requested or get_active_instance()
     if not inst:
-        return JSONResponse(
+        return None, JSONResponse(
             {"ok": False, "error": "No instance selected"}, status_code=400
         )
     if updater_svc.get_update_in_progress():
-        return JSONResponse(
+        return None, JSONResponse(
             {"ok": False, "error": "Cannot start server while an update is in progress."},
             status_code=409,
         )
     if server_svc.is_instance_running(inst):
-        return JSONResponse(
+        return None, JSONResponse(
             {"ok": False, "error": "That instance is already running"}, status_code=409
         )
+    return inst, None
 
-    console = _get_console(inst)
-    console.reset(asyncio.get_event_loop())
-    result = server_svc.start(
-        instance_name=inst,
-        on_output=console.on_output,
-        on_done=console.on_done,
-    )
+
+# Start requests used to run start-to-finish on the event loop, so two of them
+# could never interleave. The blocking parts now run in the threadpool; this
+# lock keeps that ordering, so a double click still gets "already running"
+# instead of resetting the first start's console.
+_start_lock = asyncio.Lock()
+
+
+@router.post("/start")
+async def start(body: dict = Body(default=None)):
+    loop = asyncio.get_running_loop()
+    async with _start_lock:
+        inst, error = await run_in_threadpool(_start_preflight, (body or {}).get("instance"))
+        if error is not None:
+            return error
+
+        console = _get_console(inst)
+        console.reset(loop)
+        # Port assignment, config writes and the java command build all block.
+        result = await run_in_threadpool(
+            server_svc.start,
+            instance_name=inst,
+            on_output=console.on_output,
+            on_done=console.on_done,
+        )
 
     if result is None:
         return JSONResponse(

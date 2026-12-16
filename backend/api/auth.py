@@ -35,7 +35,7 @@ async def refresh_auth():
 
     async def generate():
         queue: asyncio.Queue = asyncio.Queue()
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
 
         def on_output(line: str):
             loop.call_soon_threadsafe(

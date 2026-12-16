@@ -191,7 +191,7 @@ async def fetch_downloader():
 
     async def generate():
         queue = asyncio.Queue()
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
 
         def on_status(msg: str):
             loop.call_soon_threadsafe(queue.put_nowait, ("status", {"message": msg}))

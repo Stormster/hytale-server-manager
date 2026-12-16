@@ -130,8 +130,12 @@ def ensure_webserver_port():
 
 
 @router.post("/upload")
-async def upload_mods(files: list[UploadFile] = File(...)):
-    """Upload .jar file(s) to the mods folder. Requires server stopped."""
+def upload_mods(files: list[UploadFile] = File(...)):
+    """Upload .jar file(s) to the mods folder. Requires server stopped.
+
+    Plain def on purpose: FastAPI runs it in the threadpool, so copying large
+    jars to disk doesn't block the event loop (SSE consoles, other requests).
+    """
     from services.settings import get_active_instance
 
     inst = get_active_instance()

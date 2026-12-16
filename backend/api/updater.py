@@ -68,7 +68,7 @@ def _sse_stream_for_operation(
         from utils.log_buffer import append
         append(f"[SSE] setup/update stream started, patchline={patchline}")
         queue: asyncio.Queue = asyncio.Queue()
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
 
         def on_status(msg: str):
             loop.call_soon_threadsafe(
@@ -138,7 +138,7 @@ def _sse_stream_for_update_all(graceful: bool = False):
     """Create an SSE StreamingResponse for update-all operation."""
     async def generate():
         queue = asyncio.Queue()
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
 
         def on_status(msg: str):
             loop.call_soon_threadsafe(queue.put_nowait, ("status", {"message": msg}))
