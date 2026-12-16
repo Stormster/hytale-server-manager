@@ -119,15 +119,21 @@ def get_instance_operation(instance_name: Optional[str]) -> Optional[str]:
         return _instance_ops.get(instance_name)
 
 
-def wait_for_instance_operation(instance_name: Optional[str], timeout: float) -> bool:
-    """Block until no file operation holds the instance. True when it is free."""
+def wait_for_instance_operation(
+    instance_name: Optional[str],
+    timeout: float,
+    cancelled: Optional[Callable[[], bool]] = None,
+) -> bool:
+    """Block until no file operation holds the instance. True when it is free;
+    False on timeout or, within about a second, once ``cancelled()`` is true.
+    ``cancelled`` runs under _ops_lock, so it must not take _server_lock."""
     if not instance_name:
         return True
     deadline = time.monotonic() + max(0.0, timeout)
     with _ops_changed:
         while instance_name in _instance_ops:
             remaining = deadline - time.monotonic()
-            if remaining <= 0:
+            if remaining <= 0 or (cancelled is not None and cancelled()):
                 return False
             _ops_changed.wait(timeout=min(remaining, 1.0))
     return True
@@ -822,10 +828,23 @@ def start(
                     if get_instance_operation(inst) is not None:
                         if on_output:
                             on_output("[Launcher] Waiting for a backup of this server to finish...")
-                        if not wait_for_instance_operation(inst, timeout=OPERATION_WAIT_SECONDS):
+                        # Set membership read without _server_lock (lock order:
+                        # _server_lock before _ops_lock); a stale read only
+                        # delays noticing the Stop by one wait step.
+                        if not wait_for_instance_operation(
+                            inst,
+                            timeout=OPERATION_WAIT_SECONDS,
+                            cancelled=lambda: inst in _stop_requested,
+                        ):
+                            with _server_lock:
+                                stop_asked = inst in _stop_requested
                             if on_output:
-                                on_output("[Launcher] Start cancelled: the backup did not finish.")
-                            rc = -1
+                                on_output(
+                                    "[Launcher] Start cancelled: the server was asked to stop."
+                                    if stop_asked
+                                    else "[Launcher] Start cancelled: the backup did not finish."
+                                )
+                            rc = 0 if stop_asked else -1
                             break
                     # Inside the try so a failed copy (disk full, locked file)
                     # surfaces in the console instead of killing this thread.

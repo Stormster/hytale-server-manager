@@ -35,11 +35,14 @@ def get_update_in_progress() -> Optional[str]:
         return _update_in_progress
 
 
-_last_update_finished: Optional[float] = None
+# (time.monotonic(), what it updated: an instance name, "__update_all__" or "")
+_last_update_finished: Optional[tuple[float, str]] = None
 
 
-def get_last_update_finished() -> Optional[float]:
-    """time.monotonic() when the last update or setup ended, or None."""
+def get_last_update_finished() -> Optional[tuple[float, str]]:
+    """(time.monotonic(), instance) of the last update or setup that ended, or
+    None. instance is as in get_update_in_progress: a name, "__update_all__"
+    or "" (no active instance)."""
     with _update_lock:
         return _last_update_finished
 
@@ -48,7 +51,7 @@ def _set_update_in_progress(instance_name: Optional[str]) -> None:
     with _update_lock:
         global _update_in_progress, _last_update_finished
         if instance_name is None and _update_in_progress is not None:
-            _last_update_finished = time.monotonic()
+            _last_update_finished = (time.monotonic(), _update_in_progress)
         _update_in_progress = instance_name
 
 

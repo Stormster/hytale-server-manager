@@ -823,11 +823,14 @@ def test_api_run_now_needs_scheduler(client, root):
 # ---------------------------------------------------------------------------
 
 
-def test_backups_wait_a_grace_period_after_an_update(root, monkeypatch):
+@pytest.mark.parametrize(
+    "updated,waits", [("__update_all__", True), ("", True), ("SELF", True), ("Other", False)]
+)
+def test_backups_wait_a_grace_period_after_an_update(root, monkeypatch, updated, waits):
     name = make_instance(root)
-    updater._set_update_in_progress("__update_all__")
+    updater._set_update_in_progress(name if updated == "SELF" else updated)
     updater._set_update_in_progress(None)  # update just ended
-    assert sched.busy_reason(name) == "updating"
+    assert sched.busy_reason(name) == ("updating" if waits else None)
     monkeypatch.setattr(sched, "POST_UPDATE_GRACE_SECONDS", 0.0)
     assert sched.busy_reason(name) is None
 
@@ -973,3 +976,27 @@ def test_exit_code_8_relaunch_waits_for_a_held_backup(root, running):
         assert time.monotonic() < deadline, lines
         time.sleep(0.01)
     assert released.is_set(), "relaunched while the backup still held the instance"
+
+
+def test_stop_during_the_relaunch_wait_cancels_it_promptly(root, running):
+    """Exit code 8 while a backup holds the instance: the relaunch waits, and a
+    Stop pressed meanwhile ends that wait at once instead of after the backup."""
+    lines = running("Alpha", RESTARTS_WITH_8, [])
+    # The first process exits with 8 after 0.3 s; hold the instance before that.
+    op = server_svc.instance_operation("Alpha", "backup")
+    op.__enter__()
+    try:
+        deadline = time.monotonic() + 15
+        while not any("Waiting for a backup" in line for line in lines):
+            assert time.monotonic() < deadline, lines
+            time.sleep(0.01)
+        started = time.monotonic()
+        assert server_svc.stop("Alpha", timeout=5)
+        while not any("asked to stop" in line for line in lines):
+            assert time.monotonic() < deadline, lines
+            time.sleep(0.01)
+        assert time.monotonic() - started < 3  # not held until the backup ends
+        assert lines.count("ready") == 1
+        assert not server_svc.is_instance_running("Alpha")
+    finally:
+        op.__exit__(None, None, None)

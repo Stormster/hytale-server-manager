@@ -361,7 +361,12 @@ def busy_reason(instance_name: str) -> Optional[str]:
     if updater_svc.get_update_in_progress() is not None:
         return "updating"
     finished = updater_svc.get_last_update_finished()
-    if finished is not None and time.monotonic() - finished < POST_UPDATE_GRACE_SECONDS:
+    if (
+        finished is not None
+        and finished[1] in (instance_name, "__update_all__", "")
+        and time.monotonic() - finished[0] < POST_UPDATE_GRACE_SECONDS
+    ):
+        # Only the updated instance(s) restart and boot after an update.
         return "updating"
     if server_svc.is_stopping_elsewhere(instance_name):
         return "stopping_elsewhere"
