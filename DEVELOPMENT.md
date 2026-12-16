@@ -46,6 +46,8 @@ Releases are built by GitHub Actions ([`.github/workflows/release.yml`](.github/
    (edit the notes if you like), and click **Publish release**.
    Nobody sees anything until then: the app and `/releases/latest` ignore drafts.
    Never tick **Set as a pre-release**: `/releases/latest` skips pre-releases, so users would not get it.
+Never create a release by hand either: without the workflow's `latest.json` the in-app update check
+fails, and installed copies only show a link to the release page.
 
 Once published, installed copies (3.3.0 and later) offer the update in the app within 6 hours,
 or straight away from **Updates → Check for updates**.
@@ -75,15 +77,13 @@ Updates are signed. The app ships the **public** key (`plugins.updater.pubkey` i
 
 ### VirusTotal
 
-Optional. Add the repo secret `VIRUSTOTAL_API_KEY` (free key from your VirusTotal profile → API key):
-
-```bash
-~/.claude/bin/ask-secret VIRUSTOTAL_API_KEY | gh secret set VIRUSTOTAL_API_KEY --repo Stormster/hytale-server-manager
-```
-
-or **Settings → Secrets and variables → Actions → New repository secret**.
+Optional. Add the repo secret `VIRUSTOTAL_API_KEY` (free key from your VirusTotal profile → API key)
+with `gh secret set VIRUSTOTAL_API_KEY --repo Stormster/hytale-server-manager` (it prompts for the
+value without echoing it), or under **Settings → Secrets and variables → Actions → New repository secret**.
 With it, the release workflow scans the draft's installers and appends the report links to the
 draft's notes. A detection is reported in the notes, not treated as a failure: judge it before publishing.
+VirusTotal's free tier is rate limited; if the scan fails, the draft is still complete: re-run that
+job, or publish without the links.
 Without it the job is skipped. Locally, put the key in `.env` and run `npm run build:local:vt`.
 
 ### Upgrading from the old MSI

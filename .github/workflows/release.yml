@@ -303,8 +303,12 @@ jobs:
           done
           ls -la vt
 
+      # The draft is complete without the scan; a VirusTotal hiccup (rate limit,
+      # queue) shows as a warning, not a red release.
       - name: Scan
+        id: scan
         if: env.VT_KEY != ''
+        continue-on-error: true
         env:
           VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
           # PyInstaller sidecars draw the odd false positive. Report, don't fail:
@@ -313,7 +317,8 @@ jobs:
         run: node scripts/virustotal-scan.js --dir vt --out vt-links.md --all
 
       - name: Append the links to the draft's notes
-        if: env.VT_KEY != ''
+        if: env.VT_KEY != '' && steps.scan.outcome == 'success'
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
