@@ -128,6 +128,7 @@ export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerVie
     if (!running) {
       // The next run's output starts a fresh login check.
       trackerRef.current.reset();
+      setAuthLines([]);
       setAuthFlags((prev) =>
         prev.needed || prev.loaded ? { needed: false, loaded: false } : prev,
       );
