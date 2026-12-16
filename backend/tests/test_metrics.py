@@ -32,6 +32,9 @@ def fake(monkeypatch):
     monkeypatch.setattr(server_svc, "get_process_identity", lambda n: procs.get(n))
     monkeypatch.setattr(server_svc, "is_instance_running", lambda n: n in procs or n in starting)
     monkeypatch.setattr(server_svc, "get_per_instance_exit_info", lambda: dict(exits))
+    import services.autorestart as ar
+
+    monkeypatch.setattr(ar, "_states", {})  # no crash restart pending unless a test sets one
 
     def resource_usage(name=None):
         calls.append(name)
@@ -221,7 +224,8 @@ def test_restart_slower_than_a_sample_keeps_history(fake, how):
     if how == "exit8_relaunch":
         fake.starting.add("A")
     elif how == "crash_restart":
-        fake.exits["A"] = (T0 + 12, 1)  # crashed; a restart follows after its backoff
+        fake.exits["A"] = (T0 + 12, 1)  # crashed; its restart is pending (backoff)
+        pending_restart("A")
     else:
         # Gone, not yet starting, its exit not recorded (the worker is
         # finishing or about to relaunch after exit code 8); an older clean
@@ -239,16 +243,40 @@ def test_restart_slower_than_a_sample_keeps_history(fake, how):
     assert series["gap"] == [False, False, False, True, False]
 
 
-def test_crashed_servers_history_expires_after_the_grace(fake):
+def pending_restart(name, pending=True):
+    """Put services/autorestart's state for *name* in (or out of) "restart pending"."""
+    import services.autorestart as ar
+
+    st = ar._states.setdefault(name, ar._State())
+    st.restart_at = time.time() + 30 if pending else None
+
+
+def test_history_stays_while_a_crash_restart_is_pending(fake):
     fake.procs["A"] = (100, T0)
     metrics.tick(T0)
     del fake.procs["A"]
     fake.exits["A"] = (T0 + 2, 1)
+    pending_restart("A")  # e.g. a 300 s backoff, or postponed during an update
     metrics.tick(T0 + 5)
+    metrics.tick(T0 + 600)
     assert len(metrics.get_series("A", now=T0 + 6)["t"]) == 1
     assert metrics.get_cached_usage("A") is None  # never the gone process's figures
-    metrics.tick(T0 + 2 + metrics.RESTART_GRACE_SECONDS + 1)
-    assert metrics.get_series("A", now=T0 + 400)["t"] == []
+    pending_restart("A", False)  # gave up, cancelled, or the user stopped it
+    metrics.tick(T0 + 605)
+    assert metrics.get_series("A", now=T0 + 606)["t"] == []
+
+
+def test_crash_without_a_restart_drops_history_after_the_short_grace(fake):
+    """Auto-restart off, a give-up, or a force-killed user stop: no restart
+    is pending, so the history goes once the exit has had time to be reported."""
+    fake.procs["A"] = (100, T0)
+    metrics.tick(T0)
+    del fake.procs["A"]
+    fake.exits["A"] = (T0 + 2, 1)
+    metrics.tick(T0 + 5)  # just exited: its crash report may still be coming
+    assert len(metrics.get_series("A", now=T0 + 6)["t"]) == 1
+    metrics.tick(T0 + 2 + metrics.EXIT_PENDING_SECONDS + 1)
+    assert metrics.get_series("A", now=T0 + 30)["t"] == []
 
 
 def test_cached_values_of_a_replaced_process_are_not_served(fake):

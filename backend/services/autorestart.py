@@ -673,6 +673,15 @@ def _crash_payload(instance_name: str, st: _State) -> dict[str, Any]:
     }
 
 
+def is_restart_pending(instance_name: str) -> bool:
+    """A crash restart of the instance is scheduled or postponed (waiting for
+    an update, a backup...). Under _lock: a restart that is firing has
+    reserved the instance by the time this answers False."""
+    with _lock:
+        st = _states.get(instance_name)
+        return st is not None and st.restart_at is not None
+
+
 def get_status() -> dict[str, dict[str, Any]]:
     """{instance: crash/restart state} for every instance with something to show."""
     from services import server as server_svc

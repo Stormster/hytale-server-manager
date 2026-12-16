@@ -11,9 +11,11 @@ HISTORY_SECONDS in memory (a ring buffer per instance, 360 samples).
   (nitrado_query.query_players_for), queried in parallel with a short budget so
   one slow server can't stall the samples of the others.
 * When nothing runs, nothing is sampled (no psutil, no HTTP).
-* A stopped server's history is dropped: at once after a clean exit (code 0),
-  RESTART_GRACE_SECONDS after any other exit, so a server that comes back
-  (exit code 8 relaunch, a crash restart after its backoff) keeps its history.
+* A stopped server's history is dropped unless it is coming back: kept while
+  it is starting (exit code 8 relaunch included) and while a crash restart is
+  pending (services/autorestart, also while postponed). A clean exit (code 0)
+  drops it at once; any other exit after EXIT_PENDING_SECONDS, enough for the
+  crash to be reported and its restart scheduled.
   A server that restarted since the previous sample gets a gap: one sample of
   nulls (gap: true), which charts draw as a break in the line. The first
   sample of a new process has no CPU figure (psutil's first reading is 0).
@@ -41,10 +43,9 @@ CACHE_MAX_AGE_SECONDS = SAMPLE_INTERVAL_SECONDS * 2
 PLAYERS_BUDGET_SECONDS = 2.5
 MAX_POINTS = MAX_SAMPLES
 SPARKLINE_POINTS = 60
-# Longer than the crash auto-restart's longest backoff (300 s) plus a boot.
-RESTART_GRACE_SECONDS = 330.0
-# The worker records a run's exit only after draining its output; until then
-# (also the exit-code-8 relaunch, before it counts as starting) keep this long.
+# The worker records a run's exit only after draining its output, and reports
+# a crash to services/autorestart just after that; until a restart is pending
+# (or the exit-code-8 relaunch counts as starting) keep history this long.
 EXIT_PENDING_SECONDS = 3 * SAMPLE_INTERVAL_SECONDS
 
 
@@ -121,20 +122,32 @@ def _players_for(names: list[str]) -> dict[str, Optional[int]]:
     return out
 
 
+def _restart_pending(name: str) -> bool:
+    try:
+        from services import autorestart
+
+        return autorestart.is_restart_pending(name)
+    except Exception:
+        return False
+
+
 def _keep_history(name: str, now: float, last_sample: Optional[float]) -> bool:
     """A server that isn't running now but may be back soon: still starting
-    (start, staged update, exit code 8 relaunch), gone but its exit not
-    recorded yet (the worker is still finishing, or relaunching after exit
-    code 8), or ended with a non-zero code less than RESTART_GRACE_SECONDS ago
-    (a crash restart may follow). A clean stop (code 0) is dropped at once."""
+    (start, staged update, exit code 8 relaunch), waiting for its crash
+    restart, or just gone with its exit not recorded or not yet reported
+    (EXIT_PENDING_SECONDS). A clean stop (code 0) is dropped at once; a stop,
+    give-up or cancel without a pending restart after that short grace."""
     if server_svc.is_instance_running(name):  # includes "starting"
+        return True
+    if _restart_pending(name):
         return True
     exit_info = server_svc.get_per_instance_exit_info().get(name)
     if exit_info is None or (last_sample is not None and exit_info[0] < last_sample):
         # No exit recorded for the run sampled last: briefly, it may relaunch.
         return last_sample is not None and now - last_sample < EXIT_PENDING_SECONDS
     exit_time, exit_code = exit_info
-    return exit_code != 0 and now - exit_time < RESTART_GRACE_SECONDS
+    # Non-zero: the crash report (and a restart) follows within moments.
+    return exit_code != 0 and now - exit_time < EXIT_PENDING_SECONDS
 
 
 def tick(now: Optional[float] = None) -> list[str]:
