@@ -197,7 +197,9 @@ def get_settings():
 
     data = settings.get_all()
     # When running with tauri:dev:addons, expose dev license key from env so UI shows as validated (key never in repo)
-    if os.environ.get("HSM_DEV_ADDON"):
+    from plugin_loader import dev_addon_env_value
+
+    if dev_addon_env_value():  # None in a built app
         data["experimental_addon_license_key"] = (os.environ.get("HSM_DEV_LICENSE_KEY") or "").strip()
     data["default_root_dir"] = get_default_root_dir()
     data["onboarding_completed"] = settings.has_completed_onboarding()

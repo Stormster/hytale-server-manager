@@ -66,6 +66,30 @@ def _get_addons_dir() -> Path:
     return get_addons_dir()
 
 
+DEV_ADDON_ENV = "HSM_DEV_ADDON"
+_dev_addon_ignored_logged = False
+
+
+def dev_addon_env_value() -> str | None:
+    """HSM_DEV_ADDON (maintainer launcher `tauri:dev:addons`): a wheel path to load,
+    with the license check bypassed. Ignored in a built (frozen) app, so an env
+    var can't make a shipped build load an arbitrary file without a license."""
+    global _dev_addon_ignored_logged
+    value = os.environ.get(DEV_ADDON_ENV)
+    if not value:
+        return None
+    if getattr(sys, "frozen", False):
+        if not _dev_addon_ignored_logged:
+            _dev_addon_ignored_logged = True
+            print(
+                f"[plugin_loader] {DEV_ADDON_ENV} is set but ignored in a built app.",
+                file=sys.stderr,
+                flush=True,
+            )
+        return None
+    return value
+
+
 def _find_experimental_addon(addons_dir: Path) -> Path | None:
     """Return path to experimental_addon.whl or experimental_addon.pyz if present."""
     if not addons_dir.is_dir():
@@ -79,7 +103,7 @@ def _find_experimental_addon(addons_dir: Path) -> Path | None:
 
 def get_experimental_addon_artifact_path() -> Path | None:
     """Resolved .whl/.pyz path (dev env or addons dir), or None."""
-    dev_path = os.environ.get("HSM_DEV_ADDON")
+    dev_path = dev_addon_env_value()
     if dev_path:
         p = Path(dev_path)
         if p.is_file():
@@ -160,7 +184,7 @@ def load_experimental_addon(app: "FastAPI") -> bool:
     Returns True if the addon was loaded and registered, False otherwise.
     """
     addon_path = None
-    dev_path = os.environ.get("HSM_DEV_ADDON")
+    dev_path = dev_addon_env_value()
     if dev_path:
         p = Path(dev_path)
         if p.is_file():
@@ -174,7 +198,7 @@ def load_experimental_addon(app: "FastAPI") -> bool:
 
     license_key = None
     # When running with tauri:dev:addons (HSM_DEV_ADDON set), auto-enable addon without user license
-    if os.environ.get("HSM_DEV_ADDON"):
+    if dev_addon_env_value():
         license_key = "dev"
     else:
         try:
