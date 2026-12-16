@@ -23,8 +23,10 @@ sequence and than a boot) starts a new series, so a server that crashes now
 and then is always brought back, while a crash loop gives up after 5 tries.
 
 Every guard is checked again when the restart fires, not only when it is
-scheduled. While an update runs, a manual backup is being copied, or another
-manager backend still runs the server (stopping_elsewhere), the restart waits.
+scheduled. While an update runs (pre-update backups run inside it), a manual
+or scheduled backup is being copied (or another operation holds the instance
+in services/server's operation registry), or another manager backend still
+runs the server (stopping_elsewhere), the restart waits.
 
 Holds: Stop, Stop All, "stop restarting", a restore, a delete, a rename and a
 mod change cancel a pending restart AND hold the instance, so a crash whose
@@ -354,6 +356,24 @@ def _clear_pending(st: _State) -> bool:
     return had
 
 
+# services/server operation -> postponed_reason
+_OPERATION_REASONS = {
+    "backup": "backing_up",
+    "restore": "restoring",
+    "delete": "deleting",
+    "rename": "renaming",
+}
+
+
+def _operation_reason(instance_name: str) -> Optional[str]:
+    """Why start() would refuse now: a scheduled backup, restore, delete or
+    rename holds the instance's files (services/server operation registry)."""
+    from services import server as server_svc
+
+    op = server_svc.get_instance_operation(instance_name)
+    return None if op is None else _OPERATION_REASONS.get(op, op)
+
+
 def _postpone_reason(instance_name: str) -> Optional[str]:
     from services import server as server_svc
 
@@ -361,6 +381,9 @@ def _postpone_reason(instance_name: str) -> Optional[str]:
         return "updating"  # any update: it may share the server download and cache
     if _busy.get(instance_name):
         return "backing_up"
+    op_reason = _operation_reason(instance_name)
+    if op_reason:
+        return op_reason
     if server_svc.is_stopping_elsewhere(instance_name):
         return "stopping_elsewhere"
     return None
@@ -433,6 +456,11 @@ def _fire(instance_name: str, generation: int) -> None:
             _clear_pending(st)
             st.crashed = False
             st.message = None
+        elif (op_reason := _operation_reason(instance_name)) is not None:
+            # A scheduled backup (or restore...) took the instance between the
+            # check above and start(), which refused: wait for it, don't give up.
+            _schedule(st, instance_name, POSTPONE_SECONDS)
+            st.postponed_reason = op_reason
         else:
             _give_up(st, instance_name, "The restart failed: the server could not be started.")
     _log(instance_name, st.message or "")

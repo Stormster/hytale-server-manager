@@ -780,16 +780,21 @@ def test_exit_code_8_relaunch_respects_a_hold(env, monkeypatch):
             pass
         """
     entered, release = threading.Event(), threading.Event()
-    real_write = server_svc._write_running_registry
+    real_pump = server_svc._pump_console
 
-    def write():
-        # The worker's write after the exit-8 process is unregistered.
-        if marker.exists() and "A" not in server_svc._server_processes and not entered.is_set():
+    def pump(stream, on_output, inst):
+        real_pump(stream, on_output, inst)
+        # EOF: the exit-8 JVM is ending. Hold the worker once it's gone, before
+        # it unregisters it (and marks the relaunch "starting"): the window.
+        if marker.exists() and not entered.is_set():
+            deadline = time.monotonic() + 10
+            while server_svc.is_instance_running("A"):
+                assert time.monotonic() < deadline
+                time.sleep(0.01)
             entered.set()
             assert release.wait(10)
-        real_write()
 
-    monkeypatch.setattr(server_svc, "_write_running_registry", write)
+    monkeypatch.setattr(server_svc, "_pump_console", pump)
     env.start("A", script, stays_up())
     assert entered.wait(10)
     settings.set_active_instance("A")
@@ -919,3 +924,42 @@ def test_old_hold_cancels_a_due_restart_with_an_event(env, monkeypatch):
     env.settle()
     assert env.types()[-1] == "restart_cancelled"
     assert not server_svc.is_instance_running("A")
+
+
+def test_restart_waits_for_a_scheduled_backup(env):
+    """A restart that comes due while a scheduled backup holds the instance
+    (services/server operation registry, which start() refuses on) waits for
+    the backup instead of giving up."""
+    env.start("A", crasher(after=0.5), stays_up())
+    env.wait_ready("A")
+    with server_svc.instance_operation("A", "backup"):
+        env.wait(lambda: "crashed" in env.types(), what="crash")
+        env.wait(lambda: env.state("A")["postponed_reason"] == "backing_up", what="postponed")
+        gen = ar._states["A"].generation
+        env.wait(lambda: ar._states["A"].generation >= gen + 2, what="two more postponements")
+        assert not server_svc.is_instance_running("A")
+        assert "restarting" not in env.types()
+    env.wait_ready("A", 2)
+    assert "gave_up" not in env.types()
+    assert env.state("A")["attempt"] == 1
+
+
+def test_backup_taking_the_instance_as_the_restart_starts_postpones_it(env):
+    """The backup takes the instance between _fire's checks and start(): start()
+    refuses, and the restart waits for the backup instead of giving up."""
+    ops = []
+
+    def starter(name, out, done):
+        if not ops:
+            op = server_svc.instance_operation(name, "backup")
+            op.__enter__()
+            ops.append(op)
+        return server_svc.start(name, on_output=out, on_done=done, auto_restart=True) is not None
+
+    ar.set_starter(starter)
+    env.start("A", crasher(), stays_up())
+    env.wait(lambda: ops and env.state("A")["postponed_reason"] == "backing_up", what="postponed")
+    assert "gave_up" not in env.types() and not server_svc.is_instance_running("A")
+    ops[0].__exit__(None, None, None)
+    env.wait_ready("A", 2)
+    assert "gave_up" not in env.types()
