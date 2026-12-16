@@ -255,6 +255,7 @@ def _reveal_command(path: str, is_dir: bool, platform: str):
 
     A directory opens; a file is only selected in its folder (or its folder
     opens), because opening a file runs its handler, and an .exe would execute.
+    On macOS everything is revealed in Finder, since app bundles are directories.
     Returns a list (argv) or, for Explorer's /select, a raw command line.
     """
     if platform == "win32":
@@ -264,7 +265,8 @@ def _reveal_command(path: str, is_dir: bool, platform: str):
         # Explorer parses /select itself; list2cmdline quoting would break it.
         return f'explorer /select,"{path}"'
     if platform == "darwin":
-        return ["open", path] if is_dir else ["open", "-R", path]
+        # Always reveal: .app bundles are directories, and `open <dir>` launches them.
+        return ["open", "-R", path]
     return ["xdg-open", path if is_dir else os.path.dirname(path)]
 
 

@@ -137,7 +137,8 @@ def test_no_root_configured_still_allows_app_data_only(env, monkeypatch):
     [
         ("win32", True, ["explorer", "P"]),
         ("win32", False, 'explorer /select,"P"'),
-        ("darwin", True, ["open", "P"]),
+        # macOS: .app bundles are directories, so directories are revealed too.
+        ("darwin", True, ["open", "-R", "P"]),
         ("darwin", False, ["open", "-R", "P"]),
         ("linux", True, ["xdg-open", "P"]),
     ],
