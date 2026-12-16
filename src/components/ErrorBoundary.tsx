@@ -10,6 +10,11 @@ interface ErrorBoundaryProps {
   name?: string;
   /** Called once when a render error is caught (after React's own logging). */
   onError?: (error: Error, info: ErrorInfo) => void;
+  /**
+   * When any of these change while the error panel shows, the boundary resets (e.g. the active
+   * instance). Unlike a `key`, this doesn't remount healthy children.
+   */
+  resetKeys?: readonly unknown[];
 }
 
 interface ErrorBoundaryState {
@@ -36,6 +41,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     this.props.onError?.(err, info);
   }
 
+  componentDidUpdate(prev: ErrorBoundaryProps): void {
+    if (this.state.error && keysChanged(prev.resetKeys, this.props.resetKeys)) this.reset();
+  }
+
   reset = (): void => {
     this.setState({ error: null, componentStack: null });
   };
@@ -53,6 +62,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       />
     );
   }
+}
+
+function keysChanged(a: readonly unknown[] = [], b: readonly unknown[] = []): boolean {
+  return a.length !== b.length || a.some((v, i) => !Object.is(v, b[i]));
 }
 
 function toError(value: unknown): Error {
@@ -84,19 +97,19 @@ async function copyText(text: string): Promise<boolean> {
   } catch {
     // Fall through to the textarea fallback (clipboard API blocked or missing).
   }
+  const ta = document.createElement("textarea");
   try {
-    const ta = document.createElement("textarea");
     ta.value = text;
     ta.setAttribute("readonly", "");
     ta.style.position = "fixed";
     ta.style.opacity = "0";
     document.body.appendChild(ta);
     ta.select();
-    const ok = document.execCommand("copy");
-    ta.remove();
-    return ok;
+    return document.execCommand("copy");
   } catch {
     return false;
+  } finally {
+    ta.remove();
   }
 }
 

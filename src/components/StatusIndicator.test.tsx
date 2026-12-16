@@ -47,18 +47,22 @@ describe("StatusIndicator", () => {
     expect(svg?.getAttribute("data-status-glyph")).toBe(state);
   });
 
-  it("uses distinct shapes for the core states", () => {
-    const classes = (["running", "stopped", "starting", "crashed", "update"] as const).map(
-      (state) => {
-        render(<StatusIndicator state={state} />);
-        return container.querySelector("svg")?.getAttribute("class") ?? "";
-      },
-    );
-    expect(classes[0]).toContain("lucide-circle");
-    expect(classes[1]).toContain("lucide-square");
-    expect(classes[2]).toContain("lucide-loader-circle");
-    expect(classes[3]).toMatch(/lucide-triangle/);
-    expect(classes[4]).toContain("lucide-circle-arrow-up");
+  it("uses distinct shapes for the core states: filled circle, hollow square, spinner, triangle, arrow", () => {
+    const tokens = (state: ServerState) => {
+      render(<StatusIndicator state={state} />);
+      return (container.querySelector("svg")?.getAttribute("class") ?? "").split(/\s+/);
+    };
+    const running = tokens("running");
+    expect(running).toContain("lucide-circle");
+    expect(running).toContain("fill-current");
+    const stopped = tokens("stopped");
+    expect(stopped).toContain("lucide-square");
+    expect(stopped).not.toContain("fill-current");
+    expect(tokens("starting")).toContain("lucide-loader-circle");
+    const crashed = tokens("crashed");
+    expect(crashed).toContain("lucide-triangle-exclamation-point");
+    expect(crashed).toContain("fill-current");
+    expect(tokens("update")).toContain("lucide-circle-arrow-up");
   });
 
   it("spins only when motion is allowed (prefers-reduced-motion stops it)", () => {

@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ErrorBoundary, formatErrorDetails } from "./ErrorBoundary";
@@ -127,6 +127,55 @@ describe("ErrorBoundary", () => {
     expect(container.querySelector("[role=alert]")).toBeNull();
   });
 
+  it("resets when a reset key changes (switching server) without remounting healthy children", () => {
+    let mounts = 0;
+    function Counted() {
+      useEffect(() => {
+        mounts++;
+      }, []);
+      return <Boom />;
+    }
+    control.shouldThrow = false;
+    render(
+      <ErrorBoundary resetKeys={["A"]}>
+        <Counted />
+      </ErrorBoundary>,
+    );
+    const healthyMounts = mounts;
+    render(
+      <ErrorBoundary resetKeys={["B"]}>
+        <Counted />
+      </ErrorBoundary>,
+    );
+    // A healthy child just re-renders; the boundary doesn't remount it.
+    expect(container.querySelector("[data-testid=ok]")).not.toBeNull();
+    expect(healthyMounts).toBe(1);
+    expect(mounts).toBe(healthyMounts);
+
+    control.shouldThrow = true;
+    render(
+      <ErrorBoundary resetKeys={["B", 1]}>
+        <Counted />
+      </ErrorBoundary>,
+    );
+    expect(container.querySelector("[role=alert]")).not.toBeNull();
+    // Same keys: the panel stays.
+    render(
+      <ErrorBoundary resetKeys={["B", 1]}>
+        <Counted />
+      </ErrorBoundary>,
+    );
+    expect(container.querySelector("[role=alert]")).not.toBeNull();
+    control.shouldThrow = false;
+    render(
+      <ErrorBoundary resetKeys={["C", 1]}>
+        <Counted />
+      </ErrorBoundary>,
+    );
+    expect(container.querySelector("[role=alert]")).toBeNull();
+    expect(container.querySelector("[data-testid=ok]")).not.toBeNull();
+  });
+
   it("calls onError once with the error", () => {
     const onError = vi.fn();
     render(
@@ -164,6 +213,7 @@ describe("ErrorBoundary", () => {
     });
     const execCommand = vi.fn().mockReturnValue(true);
     Object.defineProperty(document, "execCommand", { value: execCommand, configurable: true });
+    const textareasBefore = document.querySelectorAll("textarea").length;
     render(
       <ErrorBoundary>
         <Boom />
@@ -174,6 +224,27 @@ describe("ErrorBoundary", () => {
     });
     expect(execCommand).toHaveBeenCalledWith("copy");
     expect(container.textContent).toContain("Copied");
+    expect(document.querySelectorAll("textarea").length).toBe(textareasBefore);
+  });
+
+  it("Copy details says so when every copy method fails, and leaves no textarea behind", async () => {
+    vi.stubGlobal("navigator", { ...navigator, clipboard: undefined });
+    Object.defineProperty(document, "execCommand", {
+      value: () => {
+        throw new Error("not allowed");
+      },
+      configurable: true,
+    });
+    render(
+      <ErrorBoundary>
+        <Boom />
+      </ErrorBoundary>,
+    );
+    await act(async () => {
+      button("Copy details").click();
+    });
+    expect(container.textContent).toContain("Couldn't copy");
+    expect(document.querySelectorAll("textarea").length).toBe(0);
   });
 
   it("wraps non-Error throws", () => {

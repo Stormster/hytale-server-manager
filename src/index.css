@@ -218,10 +218,10 @@
     --faint: 216 14.6% 46.9%;
     --accent: 214 27.5% 17.8%;
     --accent-foreground: 215 33% 92.9%;
-    /* #d6453d: about 4.2:1 against both white button text and the page, so it works as a
-       button fill and as error text. The brighter crash red (#ff6b62) is for icons and labels. */
-    --destructive: 3 65% 54%;
-    --destructive-foreground: 0 0% 98%;
+    /* The crash red (#ff6b62): about 6.7:1 as error text on the page and with dark text on a
+       filled destructive button. A darker red with white text can't reach 4.5:1 for both. */
+    --destructive: 3 100% 69.2%;
+    --destructive-foreground: 213 30% 7.3%;
     --border: 216 26.7% 19.8%;
     --input: 218 27.7% 27.6%;
     --ring: 215 22.4% 64.1%;
@@ -249,9 +249,9 @@
 }
 
 /*
-  Hytale art behind the shell. bg-backdrop.jpg is bg.jpg with the old blur(4px) brightness(0.22)
-  and the overlay gradient baked in, so nothing here filters live: WebKitGTK is very slow with
-  CSS filters and backdrop blur. In the main shell only the sidebar lets it show through; content
+  Hytale art behind the shell. bg-backdrop.jpg is bg.jpg with the old softening, dimming and
+  overlay gradient baked into the file, so nothing here filters live: WebKitGTK is very slow
+  with CSS filters. In the main shell only the sidebar lets it show through; content
   panels sit on the solid background.
 */
 .hytale-bg {

@@ -29,7 +29,7 @@ import { SettingsView } from "@/views/SettingsView";
 import { UpdateView } from "@/views/UpdateView";
 
 /**
- * The Hytale art behind the shell: a pre-blurred, pre-darkened image (public/bg-backdrop.jpg,
+ * The Hytale art behind the shell: a pre-softened, pre-darkened image (public/bg-backdrop.jpg,
  * no live filter). In the main shell only the translucent sidebar lets it through.
  */
 function AppBackdrop() {
@@ -160,6 +160,8 @@ export default function App() {
               key={activeView}
               scope="view"
               name={VIEW_LABELS[activeView]}
+              // Switching server retries a crashed view without remounting a healthy one.
+              resetKeys={[settings?.active_instance]}
               onError={() => {
                 // A crashed ConfigView can't report its unsaved edits any more; don't keep
                 // asking to discard changes that are no longer on screen.
