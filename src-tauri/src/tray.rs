@@ -6,9 +6,9 @@
 //! and waits exactly like closing the window used to.
 //!
 //! Whether the close button hides the window is decided in the frontend's
-//! close handler, the only close handler there is (see `hide_to_tray`). This
-//! module only refuses to hide when no tray is confirmed, and minimizes
-//! instead, so the app can always be found again.
+//! close handler, the only close handler there is (see `hide_to_tray`). Without
+//! a confirmed tray that handler runs the normal exit flow; this module also
+//! refuses to hide then, so the window can never vanish with no tray icon.
 //!
 //! Linux: the tray needs libayatana-appindicator3 (or libappindicator3) and a
 //! StatusNotifierItem host. Stock GNOME has neither host nor fallback, so the
@@ -140,18 +140,14 @@ pub fn show_main_window<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Hide the main window to the tray, or minimize it when no tray is
-/// confirmed. Returns true when it was hidden.
-pub fn hide_or_minimize<R: Runtime>(app: &AppHandle<R>) -> bool {
+/// Hide the main window to the tray, only when a tray is confirmed; otherwise
+/// leave the window alone. Returns true when it was hidden (false tells the
+/// caller to run the exit flow instead).
+pub fn hide_if_tray<R: Runtime>(app: &AppHandle<R>) -> bool {
     let Some(win) = app.get_webview_window(MAIN_WINDOW) else {
         return false;
     };
-    if available(app) {
-        win.hide().is_ok()
-    } else {
-        let _ = win.minimize();
-        false
-    }
+    available(app) && win.hide().is_ok()
 }
 
 /// Startup with `--minimized` (login autostart): stay hidden in the tray, or
@@ -232,7 +228,7 @@ mod linux {
     }
 
     /// A StatusNotifierItem host is running (KDE, Ubuntu's GNOME, XFCE with
-    /// the plugin...). Unknown counts as absent: the window then minimizes.
+    /// the plugin...). Unknown counts as absent: closing then quits.
     pub fn status_notifier_host_present() -> bool {
         let out = Command::new("gdbus")
             .args([

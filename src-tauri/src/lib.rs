@@ -541,11 +541,12 @@ async fn tray_available(app: tauri::AppHandle) -> bool {
 /// The close button's "hide to tray". The frontend's close handler is the only
 /// place that decides what closing does (a Rust `CloseRequested` handler would
 /// run alongside it, since Tauri routes every close to the JS listener). This
-/// still refuses to hide without a confirmed tray and minimizes instead, so the
-/// window can't become unreachable. Returns true when the window was hidden.
+/// still refuses to hide without a confirmed tray, so the window can't become
+/// unreachable. Returns true when the window was hidden; on false the
+/// frontend runs the normal exit flow.
 #[tauri::command]
 async fn hide_to_tray(app: tauri::AppHandle) -> bool {
-    tray::hide_or_minimize(&app)
+    tray::hide_if_tray(&app)
 }
 
 #[tauri::command]

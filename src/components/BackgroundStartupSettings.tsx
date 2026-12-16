@@ -66,8 +66,7 @@ export function BackgroundStartupSettings() {
             </p>
             {desktop && tray === false && closeToTray ? (
               <p className="text-xs text-amber-500">
-                No tray icon is available on this desktop, so closing minimizes the window instead.
-                Turn this off to quit with the close button.
+                No tray found on this desktop, so closing the window quits the manager.
               </p>
             ) : null}
           </div>

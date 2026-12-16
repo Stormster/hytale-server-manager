@@ -9,8 +9,6 @@
 export type CloseAction =
   /** Hide to the tray; the servers keep running. */
   | "hide"
-  /** No tray can be confirmed: minimize so the app is never unreachable. */
-  | "minimize"
   /** The normal exit flow: confirm, stop the servers gracefully, then exit. */
   | "exit";
 
@@ -21,9 +19,41 @@ export interface CloseInputs {
   trayAvailable: boolean;
 }
 
+/**
+ * Hide only when the setting is on AND a tray is confirmed. Without a tray the
+ * close button quits as it always has, so the manager can never end up with
+ * no way to quit it.
+ */
 export function decideCloseAction({ closeToTray, trayAvailable }: CloseInputs): CloseAction {
-  if (closeToTray === false) return "exit";
-  return trayAvailable ? "hide" : "minimize";
+  return closeToTray !== false && trayAvailable ? "hide" : "exit";
+}
+
+export interface CloseRequestDeps {
+  closeToTray: boolean | undefined;
+  /** Asks the shell whether a tray is confirmed. */
+  trayAvailable: () => Promise<boolean>;
+  /** Hides the window; true only when it really was hidden. */
+  hideToTray: () => Promise<boolean>;
+  /** The normal exit flow ("Close manager?" confirm, graceful stop, exit). */
+  exit: () => Promise<void>;
+}
+
+/**
+ * Everything the close button does, in order. If the hide fails (the tray went
+ * away between the check and the hide), it falls back to the exit flow rather
+ * than leave the window where it is with nothing having happened.
+ */
+export async function runCloseRequest(deps: CloseRequestDeps): Promise<"hidden" | "exit"> {
+  const action =
+    deps.closeToTray === false
+      ? "exit"
+      : decideCloseAction({
+          closeToTray: deps.closeToTray,
+          trayAvailable: await deps.trayAvailable(),
+        });
+  if (action === "hide" && (await deps.hideToTray())) return "hidden";
+  await deps.exit();
+  return "exit";
 }
 
 /** Show the one-time "still running in the tray" notice now? Only once settings are known. */

@@ -18,7 +18,7 @@ export function trayAvailable(): Promise<boolean> {
   return call("tray_available", undefined, false);
 }
 
-/** Hide the window to the tray; the shell minimizes instead without a tray. True when hidden. */
+/** Hide the window to the tray. The shell refuses without a confirmed tray. True when hidden. */
 export function hideToTray(): Promise<boolean> {
   return call("hide_to_tray", undefined, false);
 }

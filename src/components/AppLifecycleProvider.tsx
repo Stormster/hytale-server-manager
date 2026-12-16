@@ -35,7 +35,7 @@ import {
   stopAllServersAndWait,
 } from "@/lib/appLifecycle";
 import {
-  decideCloseAction,
+  runCloseRequest,
   shouldShowTrayHint,
   TRAY_HINT_BODY,
   TRAY_HINT_TITLE,
@@ -261,16 +261,17 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
         unlisten = await win.onCloseRequested(async (event) => {
           event.preventDefault();
           if (busyRef.current || dialogOpenRef.current) return;
-          const action = decideCloseAction({
+          // Hides only with the setting on and a confirmed tray; otherwise
+          // (or if the hide fails) it is today's exit flow.
+          const result = await runCloseRequest({
             closeToTray: closeToTrayRef.current,
-            trayAvailable: await trayAvailable(),
+            trayAvailable,
+            hideToTray,
+            exit: async () => {
+              await requestWithServerCheck("exit");
+            },
           });
-          if (action === "exit") {
-            await requestWithServerCheck("exit");
-            return;
-          }
-          // The shell hides only with a confirmed tray, else it minimizes.
-          const hidden = await hideToTray();
+          const hidden = result === "hidden";
           if (shouldShowTrayHint(hidden, trayHintShownRef.current, trayHintSentRef.current)) {
             void showTrayHintOnce();
           }
