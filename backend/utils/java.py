@@ -16,7 +16,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Mapping, Optional
+from typing import Mapping, Optional, Sequence
 
 from utils.process import child_env
 
@@ -59,7 +59,10 @@ def _exe_name(platform: str) -> str:
     return "java.exe" if platform == "win32" else "java"
 
 
-def _home_candidates(home_dir: str, platform: str) -> list[str]:
+LINUX_SYSTEM_GLOBS = ("/usr/lib/jvm/*", "/opt/*jdk*")
+
+
+def _home_candidates(home_dir: str, platform: str, system_globs: Optional[Sequence[str]] = None) -> list[str]:
     """Java home directories (containing bin/java) from well-known install folders."""
     patterns: list[str] = []
     if platform == "win32":
@@ -74,53 +77,72 @@ def _home_candidates(home_dir: str, platform: str) -> list[str]:
                 os.path.join(base, "Zulu", "*"),
             ]
     elif platform.startswith("linux"):
+        roots = LINUX_SYSTEM_GLOBS if system_globs is None else system_globs
         patterns += [
-            "/usr/lib/jvm/*",
+            roots[0] if roots else None,
             os.path.join(home_dir, ".sdkman", "candidates", "java", "*"),
             os.path.join(home_dir, ".jdks", "*"),
-            "/opt/*jdk*",
+            *roots[1:],
         ]
+        patterns = [p for p in patterns if p]
     homes: list[str] = []
     for pat in patterns:
         homes.extend(sorted(glob.glob(pat)))
     return homes
 
 
-def candidate_paths(
+def candidate_groups(
     *,
     configured: str = "",
     platform: Optional[str] = None,
     environ: Optional[Mapping[str, str]] = None,
     home_dir: Optional[str] = None,
-) -> list[str]:
-    """Existing java executables in search order (duplicates removed)."""
+    system_globs: Optional[Sequence[str]] = None,
+) -> list[list[str]]:
+    """Existing java executables as ``[configured, JAVA_HOME, PATH, folders]``.
+
+    Duplicates (same real file, e.g. /usr/bin/java and default-java symlinks)
+    appear once, in the earliest group that has them. ``system_globs`` replaces the
+    built-in Linux /usr/lib/jvm and /opt patterns (tests pass ``()``).
+    """
     platform = sys.platform if platform is None else platform
     environ = os.environ if environ is None else environ
     home_dir = os.path.expanduser("~") if home_dir is None else home_dir
     exe = _exe_name(platform)
 
-    found: list[str] = []
+    seen: set[str] = set()
 
-    def add(path: Optional[str]) -> None:
-        if path and os.path.isfile(path) and path not in found:
-            found.append(path)
+    def group(paths: Sequence[Optional[str]]) -> list[str]:
+        out: list[str] = []
+        for path in paths:
+            if not path or not os.path.isfile(path):
+                continue
+            real = os.path.normcase(os.path.realpath(path))
+            if real in seen:
+                continue
+            seen.add(real)
+            out.append(path)
+        return out
 
     configured = (configured or "").strip()
+    cfg = []
     if configured:
         # Either the executable itself or a Java home directory.
-        add(configured if os.path.isfile(configured) else os.path.join(configured, "bin", exe))
-
+        cfg.append(configured if os.path.isfile(configured) else os.path.join(configured, "bin", exe))
     java_home = (environ.get("JAVA_HOME") or "").strip()
-    if java_home:
-        add(os.path.join(java_home, "bin", exe))
-
-    add(shutil.which("java", path=environ.get("PATH")))
-
-    for home in _home_candidates(home_dir, platform):
-        add(os.path.join(home, "bin", exe))
+    jh = [os.path.join(java_home, "bin", exe)] if java_home else []
+    on_path = [shutil.which("java", path=environ.get("PATH"))]
+    folders: list[str] = []
+    for home in _home_candidates(home_dir, platform, system_globs):
+        folders.append(os.path.join(home, "bin", exe))
         # macOS-style bundles and some Windows layouts nest one level deeper.
-        add(os.path.join(home, "Contents", "Home", "bin", exe))
-    return found
+        folders.append(os.path.join(home, "Contents", "Home", "bin", exe))
+    return [group(cfg), group(jh), group(on_path), group(folders)]
+
+
+def candidate_paths(**kwargs) -> list[str]:
+    """Flat, ordered, de-duplicated list of :func:`candidate_groups`."""
+    return [p for g in candidate_groups(**kwargs) for p in g]
 
 
 def probe_java(path: str) -> Optional[tuple[int, str]]:
@@ -152,30 +174,60 @@ def _configured_java_path() -> str:
         return ""
 
 
+def _is_early_access(version: str) -> bool:
+    return bool(re.search(r"(^|[-.+])ea\b", version, re.IGNORECASE))
+
+
+def _found_entry(path: str, probed: tuple[int, str]) -> dict:
+    return {"path": path, "major": probed[0], "version": probed[1]}
+
+
 def detect_java() -> dict:
     """Search for Java and return a status dict (no caching)::
 
         {ok, path, version, major, message, found: [{path, major, version}, ...]}
 
-    ``ok`` is True when a Java >= 25 exists; ``path``/``version`` then describe
-    the highest one. Otherwise ``message`` says why (not found / too old).
+    An explicit choice wins: the configured path, then JAVA_HOME, then PATH, as
+    soon as one of them is Java >= 25. Only if none qualifies are the install
+    folders scanned, and there the highest release build wins (early-access
+    builds only if nothing else qualifies). ``ok`` False means no Java 25+;
+    ``message`` then says not found or too old.
     """
     found: list[dict] = []
-    for path in candidate_paths(configured=_configured_java_path()):
-        probed = probe_java(path)
-        if probed:
-            found.append({"path": path, "major": probed[0], "version": probed[1]})
+    groups = candidate_groups(configured=_configured_java_path())
+    chosen: Optional[dict] = None
 
-    good = [j for j in found if j["major"] >= REQUIRED_JAVA_MAJOR]
-    if good:
-        # max() keeps the earliest candidate on ties, so search order wins.
-        best = max(good, key=lambda j: j["major"])
+    for group in groups[:3]:
+        for path in group:
+            probed = probe_java(path)
+            if probed:
+                entry = _found_entry(path, probed)
+                found.append(entry)
+                if probed[0] >= REQUIRED_JAVA_MAJOR:
+                    chosen = entry
+                    break
+        if chosen:
+            break
+
+    if not chosen:
+        folder_found = []
+        for path in groups[3]:
+            probed = probe_java(path)
+            if probed:
+                folder_found.append(_found_entry(path, probed))
+        found.extend(folder_found)
+        good = [j for j in folder_found if j["major"] >= REQUIRED_JAVA_MAJOR]
+        if good:
+            # max() keeps the earliest on ties, so search order wins.
+            chosen = max(good, key=lambda j: (not _is_early_access(j["version"]), j["major"]))
+
+    if chosen:
         return {
             "ok": True,
-            "path": best["path"],
-            "version": best["version"],
-            "major": best["major"],
-            "message": f"Java {best['version']} ({best['path']})",
+            "path": chosen["path"],
+            "version": chosen["version"],
+            "major": chosen["major"],
+            "message": f"Java {chosen['version']} ({chosen['path']})",
             "found": found,
         }
     if found:
@@ -185,9 +237,7 @@ def detect_java() -> dict:
             "path": top["path"],
             "version": top["version"],
             "major": top["major"],
-            "message": (
-                f"Java {REQUIRED_JAVA_MAJOR}+ required, found {top['major']} ({top['path']})"
-            ),
+            "message": f"Java {REQUIRED_JAVA_MAJOR}+ required, found {top['major']} ({top['path']})",
             "found": found,
         }
     return {
