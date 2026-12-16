@@ -11,15 +11,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { buildSignInUrl, formatAuthCode, parseAuthOutput } from "@/lib/authOutput";
+import {
+  AUTH_SUCCESS,
+  buildSignInUrl,
+  formatAuthCode,
+  PERSISTENCE_DONE,
+  parseAuthOutput,
+} from "@/lib/authOutput";
 import { openExternalUrl } from "@/lib/openUrl";
-
-const AUTH_SUCCESS = /authentication successful/i;
-const PERSISTENCE_DONE = /credential storage changed to:\s*\w+|swapped credential store to:\s*\w+/i;
 
 interface ServerAuthModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Auth-relevant console lines only (AuthLineTracker.relevant), not the whole console. */
   lines: string[];
   running: boolean;
 }
