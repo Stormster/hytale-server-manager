@@ -188,6 +188,36 @@ def _looks_like_backup_path_failure(exc: Exception) -> bool:
     )
 
 
+def _wait_for_scheduled_backup(
+    instance_name: Optional[str], on_status: Optional[Callable[[str], None]] = None
+) -> bool:
+    """Wait for a scheduled backup (or restore) running on this instance to finish.
+
+    Called after the update flag is set, so the scheduler starts no new backup
+    meanwhile. False when it is still running after the wait.
+    """
+    from services import backup_schedule
+    from services import server as server_svc
+
+    if not server_svc.get_instance_operation(instance_name):
+        return True
+    if on_status:
+        on_status(f"{instance_name}: waiting for a running backup to finish...")
+    return server_svc.wait_for_instance_operation(
+        instance_name, timeout=backup_schedule.UPDATE_WAIT_SECONDS
+    )
+
+
+def _pre_update_backup_wanted(instance_name: Optional[str], skip_backup: bool) -> bool:
+    """skip_backup (the user's "continue without backup") always wins; otherwise
+    the instance's backup_before_update setting (default on) decides."""
+    if skip_backup:
+        return False
+    from services import backup_schedule
+
+    return backup_schedule.backup_before_update_enabled(instance_name)
+
+
 def perform_update(
     patchline: str = "release",
     on_status: Optional[Callable[[str], None]] = None,
@@ -210,6 +240,16 @@ def perform_update(
             return
         try:
             _set_update_in_progress(instance_name or "")
+
+            if not _wait_for_scheduled_backup(instance_name, on_status):
+                if on_done:
+                    on_done(
+                        False,
+                        "A backup of this server is still running, so the update was not "
+                        "started. Try again when it finishes.",
+                        None,
+                    )
+                return
 
             if server_svc.is_running():
                 if on_status:
@@ -252,6 +292,9 @@ def perform_update(
                             "Skipping pre-update backup by request. "
                             "Please create a manual backup after this update."
                         )
+                elif not _pre_update_backup_wanted(instance_name, skip_backup):
+                    if on_status:
+                        on_status("Pre-update backup is turned off for this server; skipping it.")
                 else:
                     if on_status:
                         on_status("Creating backup before update...")
@@ -559,6 +602,10 @@ def perform_update_all(
                                 f"{instance_name}: skipped (still stopping from a previous session)"
                             )
                         continue
+                    if not _wait_for_scheduled_backup(instance_name, on_status):
+                        skipped_names.append(instance_name)
+                        errors.append(f"{instance_name}: a backup is still running; not updated")
+                        continue
                     if server_svc.is_instance_running(instance_name):
                         if on_status:
                             on_status(f"{instance_name}: stopping for update...")
@@ -590,6 +637,12 @@ def perform_update_all(
                                     on_status(
                                         f"{instance_name}: skipping pre-update backup by request. "
                                         "Create a manual backup after update."
+                                    )
+                            elif not _pre_update_backup_wanted(instance_name, skip_backup):
+                                if on_status:
+                                    on_status(
+                                        f"{instance_name}: pre-update backup is turned off "
+                                        "for this server; skipping it."
                                     )
                             else:
                                 old_ver = read_version_for_instance(instance_name)

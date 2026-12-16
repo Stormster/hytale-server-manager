@@ -359,11 +359,41 @@ def set_instance_server_settings(instance_name: str, data: dict) -> None:
     _save(s)
 
 
+# -- Instance backup settings (schedule, retention, backup before update) ------
+# Stored raw here; services/backup_schedule.py validates and applies defaults.
+
+INSTANCE_BACKUP_SETTINGS_KEY = "instance_backup_settings"
+
+
+def get_instance_backup_settings_raw(instance_name: str) -> dict:
+    """The stored backup settings of one instance (unvalidated, may be empty)."""
+    all_settings = load().get(INSTANCE_BACKUP_SETTINGS_KEY)
+    entry = all_settings.get(instance_name) if isinstance(all_settings, dict) else None
+    return dict(entry) if isinstance(entry, dict) else {}
+
+
+def set_instance_backup_settings_raw(instance_name: str, data: dict) -> None:
+    """Replace one instance's backup settings (already validated by the caller)."""
+    if not instance_name:
+        return
+    with _lock:
+        s = load()
+        current = s.get(INSTANCE_BACKUP_SETTINGS_KEY)
+        all_settings = dict(current) if isinstance(current, dict) else {}
+        all_settings[instance_name] = dict(data)
+        s[INSTANCE_BACKUP_SETTINGS_KEY] = all_settings
+        _save(s)
+
+
+# Per-instance settings carried across a rename and dropped on delete.
+_PER_INSTANCE_KEYS = ("instance_ports", "instance_server_settings", INSTANCE_BACKUP_SETTINGS_KEY)
+
+
 def rename_instance_data(old_name: str, new_name: str) -> None:
-    """Carry per-instance settings (ports, RAM limits, startup args) across a rename."""
+    """Carry per-instance settings (ports, RAM limits, startup args, backups) across a rename."""
     s = load()
     changed = False
-    for key in ("instance_ports", "instance_server_settings"):
+    for key in _PER_INSTANCE_KEYS:
         entries = dict(s.get(key, {}))
         if old_name in entries:
             entries[new_name] = entries.pop(old_name)
@@ -378,7 +408,7 @@ def purge_instance_data(name: str) -> None:
     instance with the same name doesn't inherit stale ports or RAM limits."""
     s = load()
     changed = False
-    for key in ("instance_ports", "instance_server_settings"):
+    for key in _PER_INSTANCE_KEYS:
         entries = dict(s.get(key, {}))
         if name in entries:
             del entries[name]
