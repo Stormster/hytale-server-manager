@@ -43,7 +43,9 @@ See `.env.example` and [DEVELOPMENT.md](DEVELOPMENT.md). Key vars:
 |---------|-------------|
 | `npm run dev` | Desktop app (Tauri + backend) |
 | `npm run build:local` | Unsigned installer build on this machine (Windows installer or Linux package) |
-| `npm run test` | Backend pytest |
+| `npm test` | Everything: backend pytest, Vitest and script tests |
+| `npm run test:backend` | Backend pytest |
+| `npm run test:web` | Frontend unit tests (Vitest, jsdom) |
 | `npm run test:scripts` | Tests for the release/version scripts |
 | `npm run check:secrets` | Scan for accidental secrets |
 

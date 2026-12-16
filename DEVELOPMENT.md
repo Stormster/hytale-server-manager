@@ -18,7 +18,9 @@ copy .env.example .env    # Windows — optional local overrides (cp on Linux)
 |------|---------|
 | Run desktop app | `npm run dev` |
 | Dev with Remote UI (frozen feature) | `npm run dev:remote` |
-| Backend tests | `npm run test` |
+| All tests (backend, frontend, scripts) | `npm test` |
+| Backend tests (pytest) | `npm run test:backend` |
+| Frontend unit tests (Vitest) | `npm run test:web` |
 | Release script tests | `npm run test:scripts` |
 | **Ship a release** | `npm run release -- patch` (or `minor` / `major`), see [Releasing](#releasing) |
 | Build an unsigned installer on this machine | `npm run build:local` |
