@@ -1,16 +1,16 @@
-import { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
-import { List, ChevronDown, ChevronRight, Star, Plus } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { ChevronDown, ChevronRight, List, Plus, Star } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "@/api/client";
-import { parseAnsi } from "@/lib/ansiParser";
-import { openExternalUrl } from "@/lib/openUrl";
-import {
-  getMainCommandsList,
-  getAllCommandsFlat,
-  type ConsoleCommand,
-} from "@/lib/consoleCommands";
-import { useConsoleFavorites } from "@/lib/useConsoleFavorites";
 import { fetchAddonCustomCommands } from "@/components/Addon";
+import { parseAnsi } from "@/lib/ansiParser";
+import {
+  type ConsoleCommand,
+  getAllCommandsFlat,
+  getMainCommandsList,
+} from "@/lib/consoleCommands";
+import { openExternalUrl } from "@/lib/openUrl";
+import { useConsoleFavorites } from "@/lib/useConsoleFavorites";
+import { cn } from "@/lib/utils";
 
 const URL_RE = /(https?:\/\/[^\s<>"{}|\\^`[\]]+)/g;
 const SCROLL_AT_BOTTOM_THRESHOLD = 120;
@@ -34,10 +34,7 @@ function CommandRow({
   onHover?: () => void;
 }) {
   return (
-    <div
-      className="flex items-center gap-1"
-      onMouseEnter={() => onHover?.()}
-    >
+    <div className="flex items-center gap-1" onMouseEnter={() => onHover?.()}>
       {showFavorite ? (
         <button
           type="button"
@@ -48,9 +45,7 @@ function CommandRow({
           }}
           title={isFavorite ? "Remove from favorites" : "Add to favorites"}
         >
-          <Star
-            className={cn("h-3.5 w-3.5", isFavorite && "fill-amber-500 text-amber-500")}
-          />
+          <Star className={cn("h-3.5 w-3.5", isFavorite && "fill-amber-500 text-amber-500")} />
         </button>
       ) : (
         <span className="shrink-0 w-6" aria-hidden />
@@ -93,7 +88,7 @@ function parseLineWithLinks(text: string): React.ReactNode[] {
         }}
       >
         {url}
-      </a>
+      </a>,
     );
     lastIndex = re.lastIndex;
   }
@@ -116,7 +111,7 @@ function parseLine(line: string): React.ReactNode[] {
     out.push(
       <span key={key++} style={Object.keys(style).length ? style : undefined}>
         {content}
-      </span>
+      </span>,
     );
   }
   return out.length ? out : [line];
@@ -152,7 +147,6 @@ export function ServerConsole({
   const [customCommands, setCustomCommands] = useState<ConsoleCommand[]>([]);
 
   const builtInCommands = getMainCommandsList([]);
-  const mainCommands = getMainCommandsList(customCommands);
   const allFlat = getAllCommandsFlat(customCommands);
 
   const refreshCustomCommands = useCallback(async () => {
@@ -205,7 +199,7 @@ export function ServerConsole({
         }
       });
     },
-    [running]
+    [running],
   );
 
   const handleCommandChange = useCallback((value: string) => {
@@ -246,7 +240,7 @@ export function ServerConsole({
     try {
       await api("/api/server/command", {
         method: "POST",
-        body: JSON.stringify({ command: cmd + "\n" }),
+        body: JSON.stringify({ command: `${cmd}\n` }),
       });
     } catch {
       // Ignore - server might not support stdin
@@ -275,7 +269,8 @@ export function ServerConsole({
       restList.push(item);
     }
   }
-  type FavoriteEntry = { type: "builtin"; item: ConsoleCommand } | { type: "custom"; item: ConsoleCommand };
+  type FavoriteEntry =
+    { type: "builtin"; item: ConsoleCommand } | { type: "custom"; item: ConsoleCommand };
   const displayKey = (item: ConsoleCommand): string =>
     item.subCommands?.length
       ? item.command + (item.command.endsWith(" ") ? "" : " ")
@@ -321,168 +316,168 @@ export function ServerConsole({
               onClick={() => setCommandsOpen(!commandsOpen)}
               className={cn(
                 "rounded-md border border-white/20 bg-zinc-900 px-3 py-2 font-mono text-sm flex items-center gap-1.5 hover:bg-zinc-800 focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50",
-                commandsOpen && "bg-zinc-800"
+                commandsOpen && "bg-zinc-800",
               )}
               disabled={sending}
               title="View commands"
+            >
+              <List className="h-3.5 w-3.5" />
+              Commands
+              <ChevronDown
+                className={cn("h-3 w-3 transition-transform", commandsOpen && "rotate-180")}
+              />
+            </button>
+            {commandsOpen && (
+              <div
+                className="absolute left-0 bottom-full mb-1 flex z-50 gap-0"
+                onMouseEnter={() => {}}
+                onMouseLeave={() => setHoveredWithSubs(null)}
               >
-                <List className="h-3.5 w-3.5" />
-                Commands
-                <ChevronDown
-                  className={cn("h-3 w-3 transition-transform", commandsOpen && "rotate-180")}
-                />
-              </button>
-              {commandsOpen && (
                 <div
-                  className="absolute left-0 bottom-full mb-1 flex z-50 gap-0"
-                  onMouseEnter={() => {}}
-                  onMouseLeave={() => setHoveredWithSubs(null)}
+                  className={cn(
+                    "min-w-56 w-max max-w-[min(28rem,85vw)] max-h-72 overflow-y-auto overflow-x-hidden border border-white/20 bg-zinc-900 shadow-lg py-1 transition-[border-radius]",
+                    hoveredWithSubs?.subCommands?.length ? "rounded-l-md border-r-0" : "rounded-md",
+                  )}
                 >
-                  <div
-                    className={cn(
-                      "min-w-56 w-max max-w-[min(28rem,85vw)] max-h-72 overflow-y-auto overflow-x-hidden border border-white/20 bg-zinc-900 shadow-lg py-1 transition-[border-radius]",
-                      hoveredWithSubs?.subCommands?.length ? "rounded-l-md border-r-0" : "rounded-md"
-                    )}
-                  >
-                    <div className="px-2 py-1.5 text-xs text-zinc-500 uppercase tracking-wider">
-                      Click to insert
-                    </div>
-                    {allFavoritesSorted.length > 0 && (
-                      <>
-                        {allFavoritesSorted.map((entry) =>
-                          entry.item.subCommands?.length ? (
-                            <MainCommandRow
-                              key={`${entry.type}-${entry.item.command}`}
-                              item={entry.item}
-                              isFavorite={favoritesSet.has(displayKey(entry.item))}
-                              onInsert={insertCommand}
-                              onToggleFavorite={toggleFavorite}
-                              onHover={setHoveredWithSubs}
-                            />
-                          ) : (
-                            <CommandRow
-                              key={`${entry.type}-${entry.item.command}`}
-                              command={entry.item.command}
-                              hint={entry.item.hint}
-                              isFavorite={isFavorite(entry.item.command)}
-                              onInsert={() => insertCommand(entry.item.command, entry.item.hint)}
-                              onToggleFavorite={() => toggleFavorite(entry.item.command)}
-                              onHover={() => setHoveredWithSubs(null)}
-                            />
-                          )
-                        )}
-                        <div className="my-1 border-t border-white/10" aria-hidden />
-                      </>
-                    )}
-                    {restList.map((item) => (
+                  <div className="px-2 py-1.5 text-xs text-zinc-500 uppercase tracking-wider">
+                    Click to insert
+                  </div>
+                  {allFavoritesSorted.length > 0 && (
+                    <>
+                      {allFavoritesSorted.map((entry) =>
+                        entry.item.subCommands?.length ? (
+                          <MainCommandRow
+                            key={`${entry.type}-${entry.item.command}`}
+                            item={entry.item}
+                            isFavorite={favoritesSet.has(displayKey(entry.item))}
+                            onInsert={insertCommand}
+                            onToggleFavorite={toggleFavorite}
+                            onHover={setHoveredWithSubs}
+                          />
+                        ) : (
+                          <CommandRow
+                            key={`${entry.type}-${entry.item.command}`}
+                            command={entry.item.command}
+                            hint={entry.item.hint}
+                            isFavorite={isFavorite(entry.item.command)}
+                            onInsert={() => insertCommand(entry.item.command, entry.item.hint)}
+                            onToggleFavorite={() => toggleFavorite(entry.item.command)}
+                            onHover={() => setHoveredWithSubs(null)}
+                          />
+                        ),
+                      )}
+                      <div className="my-1 border-t border-white/10" aria-hidden />
+                    </>
+                  )}
+                  {restList.map((item) => (
+                    <MainCommandRow
+                      key={item.command}
+                      item={item}
+                      isFavorite={false}
+                      onInsert={insertCommand}
+                      onToggleFavorite={toggleFavorite}
+                      onHover={setHoveredWithSubs}
+                    />
+                  ))}
+                  <div className="my-1 border-t border-white/10" aria-hidden />
+                  <div className="px-2 py-1.5 text-xs text-zinc-500 uppercase tracking-wider">
+                    CUSTOM COMMANDS
+                  </div>
+                  {customRestTree.map((item) =>
+                    item.subCommands?.length ? (
                       <MainCommandRow
                         key={item.command}
                         item={item}
-                        isFavorite={false}
+                        isFavorite={favoritesSet.has(displayKey(item))}
                         onInsert={insertCommand}
                         onToggleFavorite={toggleFavorite}
                         onHover={setHoveredWithSubs}
                       />
-                    ))}
-                    <div className="my-1 border-t border-white/10" aria-hidden />
-                    <div className="px-2 py-1.5 text-xs text-zinc-500 uppercase tracking-wider">
-                      CUSTOM COMMANDS
-                    </div>
-                    {customRestTree.map((item) =>
-                      item.subCommands?.length ? (
-                        <MainCommandRow
-                          key={item.command}
-                          item={item}
-                          isFavorite={favoritesSet.has(displayKey(item))}
-                          onInsert={insertCommand}
-                          onToggleFavorite={toggleFavorite}
-                          onHover={setHoveredWithSubs}
-                        />
-                      ) : (
-                        <CommandRow
-                          key={item.command}
-                          command={item.command}
-                          hint={item.hint}
-                          isFavorite={false}
-                          onInsert={() => insertCommand(item.command, item.hint)}
-                          onToggleFavorite={() => toggleFavorite(item.command)}
-                          onHover={() => setHoveredWithSubs(null)}
-                        />
-                      )
-                    )}
-                    {onAddCustomCommands && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onAddCustomCommands();
-                          setCommandsOpen(false);
-                        }}
-                        className="mx-2 mb-1 mt-0.5 flex w-[calc(100%-0.5rem)] items-center justify-center gap-1.5 rounded-md border border-dashed border-white/20 py-1.5 text-xs text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300"
-                        title="Open Experimental → Custom console commands to add or edit"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        Add New
-                      </button>
-                    )}
-                  </div>
-                  {hoveredWithSubs?.subCommands && hoveredWithSubs.subCommands.length > 0 && (
-                    <div
-                      key={hoveredWithSubs.command}
-                      className="min-w-56 w-max max-w-[min(28rem,85vw)] max-h-72 overflow-y-auto overflow-x-hidden rounded-r-md border border-white/20 bg-zinc-900 shadow-lg py-1"
+                    ) : (
+                      <CommandRow
+                        key={item.command}
+                        command={item.command}
+                        hint={item.hint}
+                        isFavorite={false}
+                        onInsert={() => insertCommand(item.command, item.hint)}
+                        onToggleFavorite={() => toggleFavorite(item.command)}
+                        onHover={() => setHoveredWithSubs(null)}
+                      />
+                    ),
+                  )}
+                  {onAddCustomCommands && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onAddCustomCommands();
+                        setCommandsOpen(false);
+                      }}
+                      className="mx-2 mb-1 mt-0.5 flex w-[calc(100%-0.5rem)] items-center justify-center gap-1.5 rounded-md border border-dashed border-white/20 py-1.5 text-xs text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300"
+                      title="Open Experimental → Custom console commands to add or edit"
                     >
-                      <div className="px-2 py-1.5 text-xs text-zinc-500 uppercase tracking-wider">
-                        Sub-commands
-                      </div>
-                      {hoveredWithSubs.subCommands.map((sub) => (
-                        <CommandRow
-                          key={sub.command}
-                          command={sub.command}
-                          hint={sub.hint}
-                          isFavorite={false}
-                          onInsert={() => insertCommand(sub.command, sub.hint)}
-                          onToggleFavorite={() => {}}
-                          showFavorite={false}
-                        />
-                      ))}
-                    </div>
+                      <Plus className="h-3.5 w-3.5" />
+                      Add New
+                    </button>
                   )}
                 </div>
-              )}
-            </div>
+                {hoveredWithSubs?.subCommands && hoveredWithSubs.subCommands.length > 0 && (
+                  <div
+                    key={hoveredWithSubs.command}
+                    className="min-w-56 w-max max-w-[min(28rem,85vw)] max-h-72 overflow-y-auto overflow-x-hidden rounded-r-md border border-white/20 bg-zinc-900 shadow-lg py-1"
+                  >
+                    <div className="px-2 py-1.5 text-xs text-zinc-500 uppercase tracking-wider">
+                      Sub-commands
+                    </div>
+                    {hoveredWithSubs.subCommands.map((sub) => (
+                      <CommandRow
+                        key={sub.command}
+                        command={sub.command}
+                        hint={sub.hint}
+                        isFavorite={false}
+                        onInsert={() => insertCommand(sub.command, sub.hint)}
+                        onToggleFavorite={() => {}}
+                        showFavorite={false}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
-          <div className="relative flex-1 flex min-w-0">
-            <div className="relative flex-1 flex items-center">
-              <input
-                ref={inputRef}
-                type="text"
-                value={command}
-                onChange={(e) => handleCommandChange(e.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder={!helperText ? "Type a command..." : undefined}
-                className="flex-1 min-w-0 rounded-md border border-white/20 bg-zinc-900 px-3 py-2 font-mono text-sm placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50 disabled:cursor-not-allowed"
-                disabled={sending || !running}
-              />
-              {helperText && (
-                <div
-                  className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none select-none font-mono text-sm"
-                  aria-hidden
-                >
-                  <span ref={measureRef} className="invisible whitespace-pre">
-                    {command}
-                  </span>
-                  <span className="text-zinc-500">{helperText}</span>
-                </div>
-              )}
-            </div>
-          </div>
-          <button
-            onClick={sendCommand}
-            disabled={!command.trim() || sending || !running}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
-          >
-            Send
-          </button>
         </div>
+        <div className="relative flex-1 flex min-w-0">
+          <div className="relative flex-1 flex items-center">
+            <input
+              ref={inputRef}
+              type="text"
+              value={command}
+              onChange={(e) => handleCommandChange(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder={!helperText ? "Type a command..." : undefined}
+              className="flex-1 min-w-0 rounded-md border border-white/20 bg-zinc-900 px-3 py-2 font-mono text-sm placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50 disabled:cursor-not-allowed"
+              disabled={sending || !running}
+            />
+            {helperText && (
+              <div
+                className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none select-none font-mono text-sm"
+                aria-hidden
+              >
+                <span ref={measureRef} className="invisible whitespace-pre">
+                  {command}
+                </span>
+                <span className="text-zinc-500">{helperText}</span>
+              </div>
+            )}
+          </div>
+        </div>
+        <button
+          onClick={sendCommand}
+          disabled={!command.trim() || sending || !running}
+          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+        >
+          Send
+        </button>
+      </div>
     </div>
   );
 }
@@ -517,9 +512,7 @@ function MainCommandRow({
         }}
         title={isFavorite ? "Remove from favorites" : "Add to favorites"}
       >
-        <Star
-          className={cn("h-3.5 w-3.5", isFavorite && "fill-amber-500 text-amber-500")}
-        />
+        <Star className={cn("h-3.5 w-3.5", isFavorite && "fill-amber-500 text-amber-500")} />
       </button>
       <button
         type="button"
@@ -528,10 +521,15 @@ function MainCommandRow({
       >
         <span className="truncate min-w-0">
           {item.command.trim()}
-          {item.hint && !item.subCommands && <span className="text-zinc-500 ml-1">{item.hint}</span>}
+          {item.hint && !item.subCommands && (
+            <span className="text-zinc-500 ml-1">{item.hint}</span>
+          )}
         </span>
         {item.subCommands?.length ? (
-          <ChevronRight className="h-3 w-3 text-zinc-500 shrink-0 ml-auto" aria-label="Has sub-commands" />
+          <ChevronRight
+            className="h-3 w-3 text-zinc-500 shrink-0 ml-auto"
+            aria-label="Has sub-commands"
+          />
         ) : null}
       </button>
     </div>

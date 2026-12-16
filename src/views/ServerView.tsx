@@ -1,21 +1,17 @@
-import { useState, useEffect, useCallback, useRef } from "react";
-import { Button } from "@/components/ui/button";
-import { StatusBadge } from "@/components/StatusBadge";
-import { ServerConsole } from "@/components/ServerConsole";
-import { ServerAuthModal } from "@/components/ServerAuthModal";
-import {
-  useServerStatus,
-  useStartServer,
-  useStopServer,
-} from "@/api/hooks/useServer";
-import { useSettings } from "@/api/hooks/useSettings";
-import { usePublicIp } from "@/api/hooks/useInfo";
-import { subscribeSSE } from "@/api/client";
-import { formatUptime } from "@/lib/timeAgo";
-import { HardDrive, Cpu, Users, Copy, AlertTriangle } from "lucide-react";
+import { AlertTriangle, Copy, Cpu, HardDrive, Users } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import type { ViewName } from "@/components/AppSidebar";
+import { subscribeSSE } from "@/api/client";
+import { usePublicIp } from "@/api/hooks/useInfo";
 import { useAllNitradoUpdateStatus } from "@/api/hooks/useMods";
+import { useServerStatus, useStartServer, useStopServer } from "@/api/hooks/useServer";
+import { useSettings } from "@/api/hooks/useSettings";
+import type { ViewName } from "@/components/AppSidebar";
+import { ServerAuthModal } from "@/components/ServerAuthModal";
+import { ServerConsole } from "@/components/ServerConsole";
+import { StatusBadge } from "@/components/StatusBadge";
+import { Button } from "@/components/ui/button";
+import { formatUptime } from "@/lib/timeAgo";
 
 const AUTH_NEEDED = /no server tokens configured/i;
 const AUTH_ALREADY_LOADED = /token refresh scheduled|session service client initialized/i;
@@ -25,10 +21,7 @@ export interface ServerViewProps {
   onNavigateToCustomCommands?: () => void;
 }
 
-export function ServerView({
-  onNavigate,
-  onNavigateToCustomCommands,
-}: ServerViewProps = {}) {
+export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerViewProps = {}) {
   const { data: settings } = useSettings();
   const { data: status } = useServerStatus();
   const startServer = useStartServer();
@@ -37,8 +30,7 @@ export function ServerView({
   const activeInstance = settings?.active_instance ?? "";
   const runningInstance = status?.running_instance ?? null;
   const runningInstances = status?.running_instances ?? [];
-  const viewingRunningInstance =
-    !!activeInstance && activeInstance === runningInstance;
+  const viewingRunningInstance = !!activeInstance && activeInstance === runningInstance;
   const isActiveInstanceRunning =
     !!activeInstance && runningInstances.some((r) => r.name === activeInstance);
 
@@ -56,15 +48,14 @@ export function ServerView({
   const installed = status?.installed ?? false;
   const { data: publicIpData } = usePublicIp(installed);
   const { data: nitradoAll } = useAllNitradoUpdateStatus();
-  const nitradoForActive = activeInstance
-    ? nitradoAll?.instances?.[activeInstance]
-    : undefined;
+  const nitradoForActive = activeInstance ? nitradoAll?.instances?.[activeInstance] : undefined;
   const nitradoPluginUpdatePending =
-    !!nitradoForActive?.installed &&
-    nitradoForActive.update_available === true;
+    !!nitradoForActive?.installed && nitradoForActive.update_available === true;
 
   const displayRunInfo = running
-    ? runningInstances.find((r) => r.name === (viewingRunningInstance ? activeInstance : runningInstance))
+    ? runningInstances.find(
+        (r) => r.name === (viewingRunningInstance ? activeInstance : runningInstance),
+      )
     : null;
 
   // Detect "No server tokens configured" - only show modal if credentials aren't already loaded.
@@ -124,10 +115,7 @@ export function ServerView({
         } else if (event === "done") {
           if (exitedRef.current) return;
           exitedRef.current = true;
-          setLines((prev) => [
-            ...prev,
-            `\n[Manager] Server exited (code ${d.code}).`,
-          ]);
+          setLines((prev) => [...prev, `\n[Manager] Server exited (code ${d.code}).`]);
           setConnected(false);
         }
       },
@@ -210,10 +198,7 @@ export function ServerView({
       {/* Header */}
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-xl font-bold">Server Console</h2>
-        <StatusBadge
-          text={running ? "Running" : "Stopped"}
-          variant={running ? "ok" : "neutral"}
-        />
+        <StatusBadge text={running ? "Running" : "Stopped"} variant={running ? "ok" : "neutral"} />
       </div>
 
       {installed && nitradoPluginUpdatePending && (
@@ -232,8 +217,8 @@ export function ServerView({
                   onClick={() => onNavigate?.("mods")}
                 >
                   Mods
-                </button>
-                {" "}or see all pending items on{" "}
+                </button>{" "}
+                or see all pending items on{" "}
                 <button
                   type="button"
                   className="font-medium text-foreground underline decoration-amber-400/80 underline-offset-2 hover:text-amber-100"
@@ -241,7 +226,8 @@ export function ServerView({
                 >
                   Updates
                 </button>
-                . Using older plugin versions can cause missing remote features and inaccurate player counts.
+                . Using older plugin versions can cause missing remote features and inaccurate
+                player counts.
               </p>
             </div>
           </div>
@@ -252,11 +238,7 @@ export function ServerView({
       <div className="flex flex-wrap items-center gap-3 mb-4">
         <Button
           onClick={handleStart}
-          disabled={
-            isActiveInstanceRunning ||
-            !installed ||
-            !!status?.update_in_progress
-          }
+          disabled={isActiveInstanceRunning || !installed || !!status?.update_in_progress}
           title={
             status?.update_in_progress
               ? "Update in progress – cannot start"
@@ -276,10 +258,7 @@ export function ServerView({
             ? `Stopping… saving world (${Math.round(displayRunInfo.stop_elapsed_seconds ?? 0)} s)`
             : "Stop Server"}
         </Button>
-        <Button
-          variant="outline"
-          onClick={() => setLines([])}
-        >
+        <Button variant="outline" onClick={() => setLines([])}>
           Clear Log
         </Button>
         {installed && (

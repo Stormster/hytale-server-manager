@@ -1,15 +1,15 @@
 import { useState } from "react";
+import { useDeleteInstance } from "@/api/hooks/useInstances";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
-  DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogHeader,
+  DialogTitle,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { useDeleteInstance } from "@/api/hooks/useInstances";
 
 interface Props {
   open: boolean;
@@ -17,11 +17,7 @@ interface Props {
   instanceName: string | null;
 }
 
-export function DeleteInstanceDialog({
-  open,
-  onOpenChange,
-  instanceName,
-}: Props) {
+export function DeleteInstanceDialog({ open, onOpenChange, instanceName }: Props) {
   const [deleteFiles, setDeleteFiles] = useState(true);
   const deleteInstance = useDeleteInstance();
 
@@ -33,7 +29,7 @@ export function DeleteInstanceDialog({
         onSuccess: () => {
           handleClose();
         },
-      }
+      },
     );
   };
 
@@ -65,10 +61,7 @@ export function DeleteInstanceDialog({
               className="mt-1 h-4 w-4 rounded border-2 border-white/70 bg-transparent accent-white focus:ring-2 focus:ring-white/60 focus:ring-offset-2 focus:ring-offset-background"
             />
             <div className="grid gap-1.5 leading-none">
-              <Label
-                htmlFor="delete-files"
-                className="cursor-pointer text-sm font-medium"
-              >
+              <Label htmlFor="delete-files" className="cursor-pointer text-sm font-medium">
                 Delete files from disk
               </Label>
               <p className="text-xs text-muted-foreground">
@@ -80,9 +73,7 @@ export function DeleteInstanceDialog({
           </div>
 
           {deleteInstance.isError && (
-            <p className="text-sm text-red-500">
-              {(deleteInstance.error as Error).message}
-            </p>
+            <p className="text-sm text-red-500">{(deleteInstance.error as Error).message}</p>
           )}
 
           <DialogFooter>

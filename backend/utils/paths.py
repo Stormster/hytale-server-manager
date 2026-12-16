@@ -8,7 +8,7 @@ Two resolvers exist:
 
 import os
 
-from services.settings import get_root_dir, get_active_instance_dir
+from services.settings import get_active_instance_dir, get_root_dir
 
 
 def resolve_root(*parts: str) -> str:

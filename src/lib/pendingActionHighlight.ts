@@ -3,9 +3,7 @@ export const ACTION_HIGHLIGHT_MS = 7000;
 export const ACTION_HIGHLIGHT_CLASS =
   "animate-pulse ring-2 ring-amber-400 ring-offset-2 ring-offset-background shadow-[0_0_0.95rem_rgba(251,191,36,0.85)]";
 
-export type PendingActionHighlight =
-  | "mods-update-plugins"
-  | "experimental-addon-update";
+export type PendingActionHighlight = "mods-update-plugins" | "experimental-addon-update";
 
 export function setPendingActionHighlight(action: PendingActionHighlight): void {
   if (typeof window === "undefined") return;

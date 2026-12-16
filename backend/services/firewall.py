@@ -19,7 +19,8 @@ or blocked, because it can't tell.
 import os
 import shutil
 import subprocess
-from typing import Callable, Optional
+from collections.abc import Callable
+from typing import Optional
 
 from utils.process import child_env
 
@@ -43,7 +44,7 @@ def _run(cmd: list[str], runner: Runner) -> Optional["subprocess.CompletedProces
 
 def _ufw_enabled(conf_path: str) -> Optional[bool]:
     try:
-        with open(conf_path, "r", encoding="utf-8", errors="replace") as f:
+        with open(conf_path, encoding="utf-8", errors="replace") as f:
             for line in f:
                 key, _, value = line.strip().partition("=")
                 if key.strip().upper() == "ENABLED":
@@ -85,4 +86,9 @@ def linux_firewall_status(port_protocols: list[tuple[int, str]], **kwargs) -> di
     """Detection for the UI. ``ports`` maps ``"5520:UDP"`` to None (unknown)."""
     info = detect_linux_firewall(**kwargs)
     ports = {f"{port}:{proto}": None for port, proto in port_protocols}
-    return {"platform": "linux", "firewall": info["firewall"], "active": info["active"], "ports": ports}
+    return {
+        "platform": "linux",
+        "firewall": info["firewall"],
+        "active": info["active"],
+        "ports": ports,
+    }

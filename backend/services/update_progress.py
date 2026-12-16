@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from typing import Callable, Optional
+from collections.abc import Callable
+from typing import Optional
 
 _PROGRESS_RE = re.compile(r"(\d+\.?\d*)%\s*\(([^)]+)\)")
 

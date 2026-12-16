@@ -120,7 +120,9 @@ def test_vite_dev_origin_refused_in_frozen_build(origin):
 
 
 def test_env_origin_allowed_in_frozen_build():
-    c = _client(allowed_origins(environ={"HSM_ALLOWED_ORIGINS": "https://panel.example.com"}, frozen=True))
+    c = _client(
+        allowed_origins(environ={"HSM_ALLOWED_ORIGINS": "https://panel.example.com"}, frozen=True)
+    )
     r = _preflight(c, "https://panel.example.com")
     assert r.status_code == 200
 

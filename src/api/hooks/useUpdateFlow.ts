@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { subscribeSSE } from "@/api/client";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { subscribeSSE } from "@/api/client";
 
 export function useUpdateRefresh() {
   const queryClient = useQueryClient();
@@ -100,10 +100,10 @@ export function useUpdateFlow(refreshOnUpdateComplete: () => Promise<unknown>) {
             toast.error("Connection error");
           },
         },
-        { method: "POST", body: JSON.stringify({ graceful, skip_backup: skipBackup }) }
+        { method: "POST", body: JSON.stringify({ graceful, skip_backup: skipBackup }) },
       );
     },
-    [refreshOnUpdateComplete, resetProgress]
+    [refreshOnUpdateComplete, resetProgress],
   );
 
   const runUpdateAll = useCallback(
@@ -147,10 +147,10 @@ export function useUpdateFlow(refreshOnUpdateComplete: () => Promise<unknown>) {
             toast.error("Connection error");
           },
         },
-        { method: "POST", body: JSON.stringify({ graceful }) }
+        { method: "POST", body: JSON.stringify({ graceful }) },
       );
     },
-    [refreshOnUpdateComplete, resetProgress]
+    [refreshOnUpdateComplete, resetProgress],
   );
 
   return {

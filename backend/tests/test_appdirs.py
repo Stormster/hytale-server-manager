@@ -52,7 +52,9 @@ def test_linux_xdg_defaults(tmp_path):
     home = k["home"]
     assert appdirs.config_dir(**k) == os.path.join(home, ".config", "HytaleServerManager")
     assert appdirs.data_dir(**k) == os.path.join(home, ".local", "share", "HytaleServerManager")
-    assert appdirs.addons_dir(**k) == os.path.join(home, ".local", "share", "HytaleServerManager", "addons")
+    assert appdirs.addons_dir(**k) == os.path.join(
+        home, ".local", "share", "HytaleServerManager", "addons"
+    )
     assert appdirs.registry_dir(**k) == appdirs.data_dir(**k)
     assert appdirs.downloader_dir(**k) == os.path.join(
         home, ".local", "share", "HytaleServerManager", "downloader"
@@ -62,7 +64,9 @@ def test_linux_xdg_defaults(tmp_path):
 def test_linux_xdg_env_respected_relative_ignored(tmp_path):
     k = kw(tmp_path, XDG_CONFIG_HOME=str(tmp_path / "cfg"), XDG_DATA_HOME="relative/dir")
     assert appdirs.config_dir(**k) == os.path.join(str(tmp_path / "cfg"), "HytaleServerManager")
-    assert appdirs.data_dir(**k) == os.path.join(k["home"], ".local", "share", "HytaleServerManager")
+    assert appdirs.data_dir(**k) == os.path.join(
+        k["home"], ".local", "share", "HytaleServerManager"
+    )
 
 
 def test_linux_legacy_settings_kept_only_for_what_exists(tmp_path, capsys):
@@ -74,7 +78,9 @@ def test_linux_legacy_settings_kept_only_for_what_exists(tmp_path, capsys):
     assert appdirs.config_dir(**k) == legacy
     assert appdirs.addons_dir(**k) == os.path.join(legacy, "addons")
     # Nothing in legacy for the registry: goes to the XDG data dir.
-    assert appdirs.registry_dir(**k) == os.path.join(k["home"], ".local", "share", "HytaleServerManager")
+    assert appdirs.registry_dir(**k) == os.path.join(
+        k["home"], ".local", "share", "HytaleServerManager"
+    )
     # Logged exactly once.
     assert capsys.readouterr().err.count("previous location") == 1
 
@@ -128,7 +134,9 @@ def test_downloader_dir_follows_appdirs(monkeypatch, tmp_path):
     from services import downloader
 
     monkeypatch.setenv("HSM_DATA_DIR", str(tmp_path / "data"))
-    assert downloader._downloader_app_data_dir() == os.path.join(str(tmp_path / "data"), "downloader")
+    assert downloader._downloader_app_data_dir() == os.path.join(
+        str(tmp_path / "data"), "downloader"
+    )
 
 
 def test_registry_path_follows_appdirs(monkeypatch, tmp_path):

@@ -1,8 +1,9 @@
-import { useMemo, useState, useRef } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { useSettings } from "@/api/hooks/useSettings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -10,8 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ChevronDown, ChevronRight } from "lucide-react";
-import { useSettings } from "@/api/hooks/useSettings";
+import { Switch } from "@/components/ui/switch";
 import { ServerSettingsEditor, type ServerSettingsEditorRef } from "./ServerSettingsEditor";
 
 interface ConfigEditorProps {
@@ -85,11 +85,7 @@ export function ConfigEditor({
   };
 
   if (error) {
-    return (
-      <p className="text-sm text-destructive">
-        Invalid JSON: {error}
-      </p>
-    );
+    return <p className="text-sm text-destructive">Invalid JSON: {error}</p>;
   }
 
   if (!parsed) return null;
@@ -110,7 +106,9 @@ export function ConfigEditor({
     <div className="flex flex-col gap-4">
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <Label htmlFor="serverName" className="text-xs">Server Name</Label>
+          <Label htmlFor="serverName" className="text-xs">
+            Server Name
+          </Label>
           <Input
             id="serverName"
             value={serverName}
@@ -119,7 +117,9 @@ export function ConfigEditor({
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="motd" className="text-xs">Message of the Day</Label>
+          <Label htmlFor="motd" className="text-xs">
+            Message of the Day
+          </Label>
           <Input
             id="motd"
             value={motd}
@@ -130,7 +130,9 @@ export function ConfigEditor({
       </div>
 
       <div className="space-y-1.5">
-        <Label htmlFor="password" className="text-xs">Password</Label>
+        <Label htmlFor="password" className="text-xs">
+          Password
+        </Label>
         <Input
           id="password"
           type="password"
@@ -143,7 +145,9 @@ export function ConfigEditor({
 
       <div className="grid gap-4 sm:grid-cols-3">
         <div className="space-y-1.5">
-          <Label htmlFor="maxPlayers" className="text-xs">Max Players</Label>
+          <Label htmlFor="maxPlayers" className="text-xs">
+            Max Players
+          </Label>
           <Input
             id="maxPlayers"
             type="number"
@@ -157,7 +161,9 @@ export function ConfigEditor({
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="maxViewRadius" className="text-xs">View distance</Label>
+          <Label htmlFor="maxViewRadius" className="text-xs">
+            View distance
+          </Label>
           <Input
             id="maxViewRadius"
             type="number"
@@ -167,26 +173,25 @@ export function ConfigEditor({
             onChange={(e) =>
               update(
                 ["MaxViewRadius"],
-                Math.max(8, Math.min(64, parseInt(e.target.value, 10) || 32))
+                Math.max(8, Math.min(64, parseInt(e.target.value, 10) || 32)),
               )
             }
             className="h-8"
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="defaultWorld" className="text-xs">Default World</Label>
+          <Label htmlFor="defaultWorld" className="text-xs">
+            Default World
+          </Label>
           <Input
             id="defaultWorld"
             value={defaultWorld}
             onChange={(e) =>
-              update(
-                ["Defaults"],
-                {
-                  ...((parsed.Defaults as Record<string, unknown>) || {}),
-                  World: e.target.value,
-                  GameMode: gameMode,
-                }
-              )
+              update(["Defaults"], {
+                ...((parsed.Defaults as Record<string, unknown>) || {}),
+                World: e.target.value,
+                GameMode: gameMode,
+              })
             }
             className="h-8"
           />
@@ -195,18 +200,17 @@ export function ConfigEditor({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <Label htmlFor="gameMode" className="text-xs">Game Mode</Label>
+          <Label htmlFor="gameMode" className="text-xs">
+            Game Mode
+          </Label>
           <Select
             value={gameMode}
             onValueChange={(v) =>
-              update(
-                ["Defaults"],
-                {
-                  ...((parsed.Defaults as Record<string, unknown>) || {}),
-                  World: defaultWorld,
-                  GameMode: v,
-                }
-              )
+              update(["Defaults"], {
+                ...((parsed.Defaults as Record<string, unknown>) || {}),
+                World: defaultWorld,
+                GameMode: v,
+              })
             }
           >
             <SelectTrigger id="gameMode" className="h-8">
@@ -225,29 +229,39 @@ export function ConfigEditor({
         onClick={() => setAdvancedOpen(!advancedOpen)}
         className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground py-1"
       >
-        {advancedOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+        {advancedOpen ? (
+          <ChevronDown className="h-3.5 w-3.5" />
+        ) : (
+          <ChevronRight className="h-3.5 w-3.5" />
+        )}
         Advanced
       </button>
 
       {advancedOpen && (
         <div className="space-y-3 pt-1 border-t border-border/60">
           <div className="flex items-center justify-between">
-            <Label htmlFor="rateLimitEnabled" className="text-xs font-normal">Rate limiting</Label>
+            <Label htmlFor="rateLimitEnabled" className="text-xs font-normal">
+              Rate limiting
+            </Label>
             <Switch
               id="rateLimitEnabled"
               checked={rateLimitEnabled}
-              onCheckedChange={(c) => update(["RateLimit"], {
-                ...((parsed.RateLimit as Record<string, unknown>) || {}),
-                Enabled: c,
-                PacketsPerSecond: packetsPerSecond,
-                BurstCapacity: burstCapacity,
-              })}
+              onCheckedChange={(c) =>
+                update(["RateLimit"], {
+                  ...((parsed.RateLimit as Record<string, unknown>) || {}),
+                  Enabled: c,
+                  PacketsPerSecond: packetsPerSecond,
+                  BurstCapacity: burstCapacity,
+                })
+              }
             />
           </div>
           {rateLimitEnabled && (
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor="packetsPerSecond" className="text-xs">Packets/sec</Label>
+                <Label htmlFor="packetsPerSecond" className="text-xs">
+                  Packets/sec
+                </Label>
                 <Input
                   id="packetsPerSecond"
                   type="number"
@@ -265,7 +279,9 @@ export function ConfigEditor({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="burstCapacity" className="text-xs">Burst capacity</Label>
+                <Label htmlFor="burstCapacity" className="text-xs">
+                  Burst capacity
+                </Label>
                 <Input
                   id="burstCapacity"
                   type="number"
@@ -285,7 +301,9 @@ export function ConfigEditor({
             </div>
           )}
           <div className="flex items-center justify-between">
-            <Label htmlFor="displayTmpTags" className="text-xs font-normal">Display tmp tags (debug)</Label>
+            <Label htmlFor="displayTmpTags" className="text-xs font-normal">
+              Display tmp tags (debug)
+            </Label>
             <Switch
               id="displayTmpTags"
               checked={displayTmpTags}

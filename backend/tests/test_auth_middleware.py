@@ -227,11 +227,16 @@ def test_dev_flag_does_not_bypass_a_configured_token(no_token):
 
 
 def test_startup_prefers_cli_token():
-    assert resolve_startup_token(" cli ", environ={"HYTALE_BACKEND_TOKEN": "env"}, frozen=False) == "cli"
+    assert (
+        resolve_startup_token(" cli ", environ={"HYTALE_BACKEND_TOKEN": "env"}, frozen=False)
+        == "cli"
+    )
 
 
 def test_startup_uses_env_token():
-    assert resolve_startup_token(None, environ={"HYTALE_BACKEND_TOKEN": " env "}, frozen=True) == "env"
+    assert (
+        resolve_startup_token(None, environ={"HYTALE_BACKEND_TOKEN": " env "}, frozen=True) == "env"
+    )
 
 
 def test_startup_without_token_refuses_to_start():

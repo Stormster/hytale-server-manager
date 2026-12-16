@@ -17,11 +17,7 @@ interface StatusBadgeProps {
   className?: string;
 }
 
-export function StatusBadge({
-  text,
-  variant = "neutral",
-  className,
-}: StatusBadgeProps) {
+export function StatusBadge({ text, variant = "neutral", className }: StatusBadgeProps) {
   return (
     <Badge variant={variantMap[variant]} className={cn("text-xs", className)}>
       {text}

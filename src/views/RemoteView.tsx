@@ -1,16 +1,16 @@
-import { useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Globe, Plug, Terminal } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
 import {
   useAddRemoteConnection,
   useRemoteCommand,
   useRemoteConnections,
   useTestRemoteInfo,
 } from "@/api/hooks/useRemote";
-import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 export function RemoteView() {
   const { data, refetch } = useRemoteConnections();
@@ -26,8 +26,7 @@ export function RemoteView() {
   const [output, setOutput] = useState<string | null>(null);
 
   const connections = data?.connections ?? [];
-  const selected =
-    connections.find((c) => c.id === selectedId) ?? connections[0] ?? null;
+  const selected = connections.find((c) => c.id === selectedId) ?? connections[0] ?? null;
 
   const handleAdd = () => {
     if (!name.trim() || !baseUrl.trim() || !apiKey.trim()) {
@@ -43,7 +42,7 @@ export function RemoteView() {
           setApiKey("");
           setSelectedId(conn.id);
         },
-      }
+      },
     );
   };
 
@@ -52,7 +51,8 @@ export function RemoteView() {
       <div>
         <h1 className="text-2xl font-bold">Remote server</h1>
         <p className="text-sm text-muted-foreground">
-          Dev-only: manage hosted servers via the Hytale Remote plugin. Set HSM_ENABLE_REMOTE=1 to use.
+          Dev-only: manage hosted servers via the Hytale Remote plugin. Set HSM_ENABLE_REMOTE=1 to
+          use.
         </p>
       </div>
 
@@ -91,7 +91,11 @@ export function RemoteView() {
         <CardContent className="space-y-3 max-w-lg">
           <div className="space-y-1">
             <Label>Name</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="My hosted server" />
+            <Input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="My hosted server"
+            />
           </div>
           <div className="space-y-1">
             <Label>Server URL</Label>
@@ -155,7 +159,7 @@ export function RemoteView() {
                         if (res.timed_out) toast.warning("Command timed out on server");
                       },
                       onError: (e) => toast.error((e as Error).message),
-                    }
+                    },
                   );
                 }}
               >

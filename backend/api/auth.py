@@ -4,6 +4,7 @@ Auth API routes – credential status and SSE refresh stream.
 
 import asyncio
 import json
+
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
@@ -38,14 +39,10 @@ async def refresh_auth():
         loop = asyncio.get_running_loop()
 
         def on_output(line: str):
-            loop.call_soon_threadsafe(
-                queue.put_nowait, ("output", {"line": line})
-            )
+            loop.call_soon_threadsafe(queue.put_nowait, ("output", {"line": line}))
 
         def on_done(rc: int):
-            loop.call_soon_threadsafe(
-                queue.put_nowait, ("done", {"code": rc})
-            )
+            loop.call_soon_threadsafe(queue.put_nowait, ("done", {"code": rc}))
 
         auth_svc.refresh_auth(on_output=on_output, on_done=on_done)
 
@@ -55,7 +52,7 @@ async def refresh_auth():
                 yield f"event: {event_type}\ndata: {json.dumps(data)}\n\n"
                 if event_type == "done":
                     break
-            except asyncio.TimeoutError:
-                yield f"event: ping\ndata: {{}}\n\n"
+            except TimeoutError:
+                yield "event: ping\ndata: {}\n\n"
 
     return StreamingResponse(generate(), media_type="text/event-stream")

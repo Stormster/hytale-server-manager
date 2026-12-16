@@ -1,17 +1,17 @@
-import { useState, useCallback, useEffect, useRef } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
-import { Input } from "@/components/ui/input";
-import { Sparkles, Upload, ExternalLink, CheckCircle2, XCircle } from "lucide-react";
+import { CheckCircle2, ExternalLink, Sparkles, Upload, XCircle } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { api, apiUpload } from "@/api/client";
 import { useAppInfo } from "@/api/hooks/useInfo";
 import { useSettings, useUpdateSettings } from "@/api/hooks/useSettings";
-import { api, apiUpload } from "@/api/client";
-import { toast } from "sonner";
 import { AddonCustomCommandsManager } from "@/components/Addon";
-import { ExperimentalAutoUpdateSettings } from "@/components/ExperimentalAutoUpdateSettings";
 import { useAppLifecycle } from "@/components/AppLifecycleProvider";
+import { ExperimentalAutoUpdateSettings } from "@/components/ExperimentalAutoUpdateSettings";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import {
   ACTION_HIGHLIGHT_CLASS,
   ACTION_HIGHLIGHT_MS,
@@ -84,49 +84,49 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
     ? appInfo.experimental_addon_update_reason === "no_license_key"
       ? "Latest addon: enter your license key to check."
       : appInfo.experimental_addon_update_error
-      ? "Latest addon: check failed."
-      : appInfo.experimental_addon_latest_version
-      ? appInfo.experimental_addon_update_available
-        ? `Latest addon v${appInfo.experimental_addon_latest_version} (update available)`
-        : `Latest addon v${appInfo.experimental_addon_latest_version}${
-            appInfo.experimental_addon_installed_version
-              ? ` — installed v${appInfo.experimental_addon_installed_version}`
-              : ""
-          } (up to date)`
-      : null
+        ? "Latest addon: check failed."
+        : appInfo.experimental_addon_latest_version
+          ? appInfo.experimental_addon_update_available
+            ? `Latest addon v${appInfo.experimental_addon_latest_version} (update available)`
+            : `Latest addon v${appInfo.experimental_addon_latest_version}${
+                appInfo.experimental_addon_installed_version
+                  ? ` — installed v${appInfo.experimental_addon_installed_version}`
+                  : ""
+              } (up to date)`
+          : null
     : null;
 
   const hasLicenseInput = Boolean(licenseKey.trim() || savedKeySet);
 
   /** Call verify API and update licenseVerified state. Returns true if valid. */
-  const runVerify = useCallback(async (explicitKey?: string): Promise<boolean> => {
-    const key = (explicitKey ?? licenseKey).trim();
-    if (!key && !savedKeySet) return false;
-    try {
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      const body: { license_key?: string } = {};
-      if (key) {
-        body.license_key = key;
-        headers["x-license-key"] = key;
-      }
-      const res = await api<{ ok?: boolean; valid?: boolean }>(
-        "/api/addon/license/verify",
-        {
+  const runVerify = useCallback(
+    async (explicitKey?: string): Promise<boolean> => {
+      const key = (explicitKey ?? licenseKey).trim();
+      if (!key && !savedKeySet) return false;
+      try {
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        const body: { license_key?: string } = {};
+        if (key) {
+          body.license_key = key;
+          headers["x-license-key"] = key;
+        }
+        const res = await api<{ ok?: boolean; valid?: boolean }>("/api/addon/license/verify", {
           method: "POST",
           headers,
           body: JSON.stringify(body),
-        }
-      );
-      const valid = res.valid === true;
-      setLicenseVerified(valid);
-      verifiedKeyRef.current = key || "__stored__";
-      return valid;
-    } catch {
-      setLicenseVerified(false);
-      verifiedKeyRef.current = key || "__stored__";
-      return false;
-    }
-  }, [licenseKey, savedKeySet]);
+        });
+        const valid = res.valid === true;
+        setLicenseVerified(valid);
+        verifiedKeyRef.current = key || "__stored__";
+        return valid;
+      } catch {
+        setLicenseVerified(false);
+        verifiedKeyRef.current = key || "__stored__";
+        return false;
+      }
+    },
+    [licenseKey, savedKeySet],
+  );
 
   /** Auto-verify on startup when a saved key exists, or when the user enters a new key. */
   useEffect(() => {
@@ -225,7 +225,7 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
         setInstalling(false);
       }
     },
-    [refetchAppInfo]
+    [refetchAppInfo],
   );
 
   const onDrop = useCallback(
@@ -235,7 +235,7 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
       const file = e.dataTransfer.files[0];
       if (file) handleInstallFile(file);
     },
-    [handleInstallFile]
+    [handleInstallFile],
   );
   const onDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -258,7 +258,7 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
           setVerifyingLicense(true);
           runVerify(key).finally(() => setVerifyingLicense(false));
         },
-      }
+      },
     );
   };
 
@@ -272,7 +272,7 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
           verifiedKeyRef.current = "";
           toast.success("License key cleared.");
         },
-      }
+      },
     );
   };
 
@@ -319,60 +319,66 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
 
   const installFromSite = useCallback(
     async (options?: { forceReinstall?: boolean }) => {
-    if (!(await ensureLicenseValid())) return;
-    const key = licenseKey.trim();
-    const force = Boolean(options?.forceReinstall);
-    const diskV = (appInfo?.experimental_addon_installed_version ?? "").trim();
-    setInstallingFromSite(true);
-    try {
-      const body: {
-        license_key?: string;
-        current_version?: string;
-        force_reinstall?: boolean;
-      } = {};
-      if (key) body.license_key = key;
-      if (force) body.force_reinstall = true;
-      else if (diskV) body.current_version = diskV;
+      if (!(await ensureLicenseValid())) return;
+      const key = licenseKey.trim();
+      const force = Boolean(options?.forceReinstall);
+      const diskV = (appInfo?.experimental_addon_installed_version ?? "").trim();
+      setInstallingFromSite(true);
+      try {
+        const body: {
+          license_key?: string;
+          current_version?: string;
+          force_reinstall?: boolean;
+        } = {};
+        if (key) body.license_key = key;
+        if (force) body.force_reinstall = true;
+        else if (diskV) body.current_version = diskV;
 
-      const res = await api<{
-        ok: boolean;
-        update_available?: boolean;
-        message?: string;
-        reason?: string;
-        signature_warning?: string | null;
-      }>("/api/addon/update/install", {
-        method: "POST",
-        body: JSON.stringify(body),
-      });
-      if (res.update_available === false) {
-        toast.info(res.message || "No addon update available.");
-        setUpdateStatus({
-          checked: true,
-          update_available: false,
-          latest_version: undefined,
-          current_version: undefined,
-          reason: res.reason,
+        const res = await api<{
+          ok: boolean;
+          update_available?: boolean;
+          message?: string;
+          reason?: string;
+          signature_warning?: string | null;
+        }>("/api/addon/update/install", {
+          method: "POST",
+          body: JSON.stringify(body),
         });
-        await refetchAppInfo();
-      } else {
-        toast.success(res.message || "Addon updated. Restart the app to activate.");
-        showSignatureWarning(res.signature_warning);
-        setUpdateStatus({
-          checked: true,
-          update_available: false,
-          latest_version: undefined,
-          current_version: undefined,
-          reason: "restart_required",
-        });
-        await refetchAppInfo();
+        if (res.update_available === false) {
+          toast.info(res.message || "No addon update available.");
+          setUpdateStatus({
+            checked: true,
+            update_available: false,
+            latest_version: undefined,
+            current_version: undefined,
+            reason: res.reason,
+          });
+          await refetchAppInfo();
+        } else {
+          toast.success(res.message || "Addon updated. Restart the app to activate.");
+          showSignatureWarning(res.signature_warning);
+          setUpdateStatus({
+            checked: true,
+            update_available: false,
+            latest_version: undefined,
+            current_version: undefined,
+            reason: "restart_required",
+          });
+          await refetchAppInfo();
+        }
+      } catch (err) {
+        toast.error((err as Error).message);
+      } finally {
+        setInstallingFromSite(false);
       }
-    } catch (err) {
-      toast.error((err as Error).message);
-    } finally {
-      setInstallingFromSite(false);
-    }
-  },
-  [licenseKey, savedKeySet, ensureLicenseValid, refetchAppInfo, appInfo?.experimental_addon_installed_version]
+    },
+    [
+      licenseKey,
+      savedKeySet,
+      ensureLicenseValid,
+      refetchAppInfo,
+      appInfo?.experimental_addon_installed_version,
+    ],
   );
 
   const checkForUpdates = useCallback(async () => {
@@ -417,9 +423,12 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
   const uninstallAddon = useCallback(async () => {
     setUninstallingAddon(true);
     try {
-      const res = await api<{ ok: boolean; removed?: boolean; message?: string }>("/api/addon/uninstall", {
-        method: "POST",
-      });
+      const res = await api<{ ok: boolean; removed?: boolean; message?: string }>(
+        "/api/addon/uninstall",
+        {
+          method: "POST",
+        },
+      );
       toast.success(res.message || "Addon uninstalled. Restart the app.");
       setUpdateStatus(null);
       await refetchAppInfo();
@@ -434,25 +443,24 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
     ? updateStatus.update_available
       ? `Update available${updateStatus.latest_version ? `: v${updateStatus.latest_version}` : ""}`
       : updateStatus.reason === "restart_required"
-      ? null
-      : `Up to date${updateStatus.latest_version ? ` (latest v${updateStatus.latest_version})` : ""}`
+        ? null
+        : `Up to date${updateStatus.latest_version ? ` (latest v${updateStatus.latest_version})` : ""}`
     : null;
   const showRestartRequired = updateStatus?.reason === "restart_required";
 
-  const licenseStatusLine =
-    !hasLicenseInput ? null : verifyingLicense ? (
-      <p className="text-xs text-muted-foreground">Verifying license…</p>
-    ) : licenseVerified === true ? (
-      <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-        License verified
-      </p>
-    ) : licenseVerified === false ? (
-      <p className="text-xs text-destructive flex items-center gap-1">
-        <XCircle className="h-3.5 w-3.5 shrink-0" />
-        License invalid or inactive
-      </p>
-    ) : null;
+  const licenseStatusLine = !hasLicenseInput ? null : verifyingLicense ? (
+    <p className="text-xs text-muted-foreground">Verifying license…</p>
+  ) : licenseVerified === true ? (
+    <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+      License verified
+    </p>
+  ) : licenseVerified === false ? (
+    <p className="text-xs text-destructive flex items-center gap-1">
+      <XCircle className="h-3.5 w-3.5 shrink-0" />
+      License invalid or inactive
+    </p>
+  ) : null;
 
   const licensePlaceholder =
     savedKeySet && !licenseKey.trim()
@@ -465,386 +473,379 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
     <div className="flex h-full flex-col">
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-4xl space-y-6 px-6 py-8">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
-          <Sparkles className="h-6 w-6 text-amber-500" />
-          Experimental
-        </h1>
-        <p className="text-muted-foreground text-sm mt-1">
-          Unlock extra features with the Experimental addon.
-        </p>
-      </div>
-
-      {/* Support CTA / thank-you */}
-      <Card className="border-amber-500/30 bg-amber-500/5">
-        <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2">
-            {hasFeatures ? "Thank you for supporting" : "Get the Experimental addon"}
-          </CardTitle>
-          <p className="text-sm text-muted-foreground">
-            {hasFeatures
-              ? "Your support helps keep development going. If you run into any problems with the addon or have feedback, please report issues on Patreon."
-              : "JSON Checker, Custom Console Commands, server auto-update, and more."}
-          </p>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {!hasFeatures && (
-            <ol className="space-y-2 text-sm text-muted-foreground list-decimal list-inside">
-              <li>
-                <span className="text-foreground font-medium">Join Patreon</span>
-                {" "}to become a supporter
-              </li>
-              <li>
-                <span className="text-foreground font-medium">Connect your account</span>
-                {" "}at hytalemanager.com/license and copy your key
-              </li>
-              <li>
-                <span className="text-foreground font-medium">Paste the key below</span>
-                {" "}and install the addon
-              </li>
-            </ol>
-          )}
-          <div className="flex flex-wrap gap-2">
-            {!hasFeatures && (
-              <a
-                href={LICENSE_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-amber-700 transition-colors"
-              >
-                <ExternalLink className="h-4 w-4" />
-                Get your license key
-              </a>
-            )}
-            <a
-              href={PATREON_URL}
-              target="_blank"
-              rel="noreferrer"
-              className={
-                hasFeatures
-                  ? "inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-amber-700 transition-colors"
-                  : "inline-flex items-center gap-2 rounded-lg border border-amber-600/50 bg-transparent px-4 py-2.5 text-sm font-medium text-amber-200 hover:bg-amber-500/10 transition-colors"
-              }
-            >
-              <ExternalLink className="h-4 w-4" />
-              {hasFeatures ? "Report issues on Patreon" : "Join Patreon"}
-            </a>
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
+              <Sparkles className="h-6 w-6 text-amber-500" />
+              Experimental
+            </h1>
+            <p className="text-muted-foreground text-sm mt-1">
+              Unlock extra features with the Experimental addon.
+            </p>
           </div>
-        </CardContent>
-      </Card>
 
-      {/* Unified status + license + install/update */}
-      {(() => {
-        const addonActive = addonUsable && hasFeatures;
-        const updateAvailable =
-          updateStatus?.update_available === true ||
-          appInfo?.experimental_addon_update_available === true;
-        const showReinstall = addonActive && !updateAvailable;
-        const licenseLabel = !hasLicenseInput
-          ? "Not set"
-          : verifyingLicense
-            ? "Checking…"
-            : licenseVerified === true
-              ? "Valid"
-              : licenseVerified === false
-                ? "Invalid"
-                : "—";
-
-        return (
-          <Card>
+          {/* Support CTA / thank-you */}
+          <Card className="border-amber-500/30 bg-amber-500/5">
             <CardHeader>
-              <CardTitle className="text-base">Addon & license</CardTitle>
+              <CardTitle className="text-base flex items-center gap-2">
+                {hasFeatures ? "Thank you for supporting" : "Get the Experimental addon"}
+              </CardTitle>
               <p className="text-sm text-muted-foreground">
-                {addonActive
-                  ? "Manage your license, check for updates, or uninstall."
-                  : (
-                    <>
-                      Paste your key from{" "}
-                      <a
-                        href={LICENSE_URL}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-foreground underline underline-offset-2 hover:text-amber-400"
-                      >
-                        hytalemanager.com/license
-                      </a>
-                      , then download and install.
-                    </>
-                  )}
+                {hasFeatures
+                  ? "Your support helps keep development going. If you run into any problems with the addon or have feedback, please report issues on Patreon."
+                  : "JSON Checker, Custom Console Commands, server auto-update, and more."}
               </p>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid gap-2 sm:grid-cols-3 text-sm">
-                <div className="rounded-md border px-3 py-2">
-                  <p className="text-xs text-muted-foreground">Installed</p>
-                  <p className="font-medium">{addonInstalled ? "Yes" : "No"}</p>
-                </div>
-                <div className="rounded-md border px-3 py-2">
-                  <p className="text-xs text-muted-foreground">Loaded</p>
-                  <p className="font-medium">
-                    {addonLoaded
-                      ? addonInstalled
-                        ? "Yes"
-                        : "Yes — restart to clear"
-                      : "No"}
-                  </p>
-                </div>
-                <div className="rounded-md border px-3 py-2">
-                  <p className="text-xs text-muted-foreground">License</p>
-                  <p className="font-medium">{licenseLabel}</p>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="experimental-license">License key</Label>
-                <div className="flex gap-2">
-                  <Input
-                    id="experimental-license"
-                    type="password"
-                    placeholder={licensePlaceholder}
-                    value={licenseKey}
-                    onChange={(e) => setLicenseKey(e.target.value)}
-                    className="font-mono text-sm"
-                  />
-                  <Button onClick={saveLicense} disabled={updateSettings.isPending || !licenseKey.trim()}>
-                    Save
-                  </Button>
-                  {savedKeySet && (
-                    <Button variant="outline" onClick={clearLicense} disabled={updateSettings.isPending}>
-                      Remove
-                    </Button>
-                  )}
-                </div>
-                {licenseStatusLine}
-              </div>
-
+              {!hasFeatures && (
+                <ol className="space-y-2 text-sm text-muted-foreground list-decimal list-inside">
+                  <li>
+                    <span className="text-foreground font-medium">Join Patreon</span> to become a
+                    supporter
+                  </li>
+                  <li>
+                    <span className="text-foreground font-medium">Connect your account</span> at
+                    hytalemanager.com/license and copy your key
+                  </li>
+                  <li>
+                    <span className="text-foreground font-medium">Paste the key below</span> and
+                    install the addon
+                  </li>
+                </ol>
+              )}
               <div className="flex flex-wrap gap-2">
-                {licenseVerified === false && (
-                  <Button
-                    variant="outline"
-                    onClick={verifyLicense}
-                    disabled={verifyingLicense || installingFromSite}
+                {!hasFeatures && (
+                  <a
+                    href={LICENSE_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-amber-700 transition-colors"
                   >
-                    {verifyingLicense ? "Verifying..." : "Verify license"}
-                  </Button>
+                    <ExternalLink className="h-4 w-4" />
+                    Get your license key
+                  </a>
                 )}
-                {!addonActive ? (
-                  <Button
-                    onClick={() => void installFromSite()}
-                    disabled={
-                      installingFromSite || verifyingLicense || !hasLicenseInput
-                    }
-                  >
-                    {installingFromSite ? "Downloading..." : "Download & install addon"}
-                  </Button>
-                ) : (
-                  <>
-                    <Button
-                      variant="outline"
-                      onClick={checkForUpdates}
-                      disabled={
-                        checkingForUpdates ||
-                        installingFromSite ||
-                        verifyingLicense ||
-                        !hasLicenseInput
-                      }
-                    >
-                      {checkingForUpdates ? "Checking..." : "Check for updates"}
-                    </Button>
-                    {updateAvailable && (
+                <a
+                  href={PATREON_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={
+                    hasFeatures
+                      ? "inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-amber-700 transition-colors"
+                      : "inline-flex items-center gap-2 rounded-lg border border-amber-600/50 bg-transparent px-4 py-2.5 text-sm font-medium text-amber-200 hover:bg-amber-500/10 transition-colors"
+                  }
+                >
+                  <ExternalLink className="h-4 w-4" />
+                  {hasFeatures ? "Report issues on Patreon" : "Join Patreon"}
+                </a>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Unified status + license + install/update */}
+          {(() => {
+            const addonActive = addonUsable && hasFeatures;
+            const updateAvailable =
+              updateStatus?.update_available === true ||
+              appInfo?.experimental_addon_update_available === true;
+            const showReinstall = addonActive && !updateAvailable;
+            const licenseLabel = !hasLicenseInput
+              ? "Not set"
+              : verifyingLicense
+                ? "Checking…"
+                : licenseVerified === true
+                  ? "Valid"
+                  : licenseVerified === false
+                    ? "Invalid"
+                    : "—";
+
+            return (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Addon & license</CardTitle>
+                  <p className="text-sm text-muted-foreground">
+                    {addonActive ? (
+                      "Manage your license, check for updates, or uninstall."
+                    ) : (
+                      <>
+                        Paste your key from{" "}
+                        <a
+                          href={LICENSE_URL}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-foreground underline underline-offset-2 hover:text-amber-400"
+                        >
+                          hytalemanager.com/license
+                        </a>
+                        , then download and install.
+                      </>
+                    )}
+                  </p>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid gap-2 sm:grid-cols-3 text-sm">
+                    <div className="rounded-md border px-3 py-2">
+                      <p className="text-xs text-muted-foreground">Installed</p>
+                      <p className="font-medium">{addonInstalled ? "Yes" : "No"}</p>
+                    </div>
+                    <div className="rounded-md border px-3 py-2">
+                      <p className="text-xs text-muted-foreground">Loaded</p>
+                      <p className="font-medium">
+                        {addonLoaded ? (addonInstalled ? "Yes" : "Yes — restart to clear") : "No"}
+                      </p>
+                    </div>
+                    <div className="rounded-md border px-3 py-2">
+                      <p className="text-xs text-muted-foreground">License</p>
+                      <p className="font-medium">{licenseLabel}</p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="experimental-license">License key</Label>
+                    <div className="flex gap-2">
+                      <Input
+                        id="experimental-license"
+                        type="password"
+                        placeholder={licensePlaceholder}
+                        value={licenseKey}
+                        onChange={(e) => setLicenseKey(e.target.value)}
+                        className="font-mono text-sm"
+                      />
                       <Button
-                        ref={updateInstallButtonRef}
+                        onClick={saveLicense}
+                        disabled={updateSettings.isPending || !licenseKey.trim()}
+                      >
+                        Save
+                      </Button>
+                      {savedKeySet && (
+                        <Button
+                          variant="outline"
+                          onClick={clearLicense}
+                          disabled={updateSettings.isPending}
+                        >
+                          Remove
+                        </Button>
+                      )}
+                    </div>
+                    {licenseStatusLine}
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {licenseVerified === false && (
+                      <Button
+                        variant="outline"
+                        onClick={verifyLicense}
+                        disabled={verifyingLicense || installingFromSite}
+                      >
+                        {verifyingLicense ? "Verifying..." : "Verify license"}
+                      </Button>
+                    )}
+                    {!addonActive ? (
+                      <Button
                         onClick={() => void installFromSite()}
-                        disabled={
-                          installingFromSite || verifyingLicense || !hasLicenseInput
-                        }
-                        className={
-                          highlightUpdateInstall ? ACTION_HIGHLIGHT_CLASS : undefined
-                        }
+                        disabled={installingFromSite || verifyingLicense || !hasLicenseInput}
                       >
-                        {installingFromSite ? "Downloading..." : "Download & install update"}
+                        {installingFromSite ? "Downloading..." : "Download & install addon"}
                       </Button>
+                    ) : (
+                      <>
+                        <Button
+                          variant="outline"
+                          onClick={checkForUpdates}
+                          disabled={
+                            checkingForUpdates ||
+                            installingFromSite ||
+                            verifyingLicense ||
+                            !hasLicenseInput
+                          }
+                        >
+                          {checkingForUpdates ? "Checking..." : "Check for updates"}
+                        </Button>
+                        {updateAvailable && (
+                          <Button
+                            ref={updateInstallButtonRef}
+                            onClick={() => void installFromSite()}
+                            disabled={installingFromSite || verifyingLicense || !hasLicenseInput}
+                            className={highlightUpdateInstall ? ACTION_HIGHLIGHT_CLASS : undefined}
+                          >
+                            {installingFromSite ? "Downloading..." : "Download & install update"}
+                          </Button>
+                        )}
+                        {showReinstall && (
+                          <Button
+                            variant="outline"
+                            onClick={() => void installFromSite({ forceReinstall: true })}
+                            disabled={installingFromSite || verifyingLicense || !hasLicenseInput}
+                            title="Re-download the latest addon from the site. Use if the install looks corrupted."
+                          >
+                            {installingFromSite ? "Downloading..." : "Reinstall addon"}
+                          </Button>
+                        )}
+                        {addonInstalled && (
+                          <Button
+                            variant="outline"
+                            onClick={uninstallAddon}
+                            disabled={uninstallingAddon || installingFromSite}
+                          >
+                            {uninstallingAddon ? "Uninstalling..." : "Uninstall addon"}
+                          </Button>
+                        )}
+                      </>
                     )}
-                    {showReinstall && (
-                      <Button
-                        variant="outline"
-                        onClick={() => void installFromSite({ forceReinstall: true })}
-                        disabled={
-                          installingFromSite || verifyingLicense || !hasLicenseInput
-                        }
-                        title="Re-download the latest addon from the site. Use if the install looks corrupted."
-                      >
-                        {installingFromSite ? "Downloading..." : "Reinstall addon"}
-                      </Button>
-                    )}
-                    {addonInstalled && (
-                      <Button
-                        variant="outline"
-                        onClick={uninstallAddon}
-                        disabled={uninstallingAddon || installingFromSite}
-                      >
-                        {uninstallingAddon ? "Uninstalling..." : "Uninstall addon"}
-                      </Button>
-                    )}
-                  </>
-                )}
-              </div>
+                  </div>
 
-              {autoUpdateLine && (
-                <p className="text-xs text-muted-foreground">{autoUpdateLine}</p>
-              )}
-              {showRestartRequired && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-xs text-muted-foreground">
-                    Updated successfully. Restart required.
-                  </p>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 px-2.5 text-xs"
-                    onClick={() => void requestRestart()}
-                  >
-                    Restart
-                  </Button>
-                </div>
-              )}
-              {needsUnloadRestart && (
-                <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2">
-                  <p className="text-xs text-amber-800 dark:text-amber-200 flex-1">
-                    Addon files were removed. Restart to unload it from memory and clear feature UI.
-                  </p>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 px-2.5 text-xs"
-                    onClick={() => void requestRestart()}
-                  >
-                    Restart
-                  </Button>
-                </div>
-              )}
-              {updateStatusText && (
-                <p className="text-xs text-muted-foreground">{updateStatusText}</p>
-              )}
-              {!needsUnloadRestart && (
-                <p className="text-xs text-muted-foreground">
-                  Restart the app after install, update, or uninstall so the addon load state refreshes.
+                  {autoUpdateLine && (
+                    <p className="text-xs text-muted-foreground">{autoUpdateLine}</p>
+                  )}
+                  {showRestartRequired && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-xs text-muted-foreground">
+                        Updated successfully. Restart required.
+                      </p>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2.5 text-xs"
+                        onClick={() => void requestRestart()}
+                      >
+                        Restart
+                      </Button>
+                    </div>
+                  )}
+                  {needsUnloadRestart && (
+                    <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2">
+                      <p className="text-xs text-amber-800 dark:text-amber-200 flex-1">
+                        Addon files were removed. Restart to unload it from memory and clear feature
+                        UI.
+                      </p>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2.5 text-xs"
+                        onClick={() => void requestRestart()}
+                      >
+                        Restart
+                      </Button>
+                    </div>
+                  )}
+                  {updateStatusText && (
+                    <p className="text-xs text-muted-foreground">{updateStatusText}</p>
+                  )}
+                  {!needsUnloadRestart && (
+                    <p className="text-xs text-muted-foreground">
+                      Restart the app after install, update, or uninstall so the addon load state
+                      refreshes.
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })()}
+
+          {/* Manual .whl fallback when addon is not usable yet */}
+          {(!addonUsable || !hasFeatures) && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Advanced / manual install</CardTitle>
+                <p className="text-sm text-muted-foreground">
+                  Drag and drop the <code className="text-xs bg-muted px-1 rounded">.whl</code> file
+                  here, or click to browse. Fallback for offline, testing, or emergencies only.
                 </p>
-              )}
-            </CardContent>
-          </Card>
-        );
-      })()}
-
-      {/* Manual .whl fallback when addon is not usable yet */}
-      {(!addonUsable || !hasFeatures) && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Advanced / manual install</CardTitle>
-              <p className="text-sm text-muted-foreground">
-                Drag and drop the <code className="text-xs bg-muted px-1 rounded">.whl</code> file
-                here, or click to browse. Fallback for offline, testing, or emergencies only.
-              </p>
-            </CardHeader>
-            <CardContent>
-              <div
-                onDrop={onDrop}
-                onDragOver={onDragOver}
-                onDragLeave={onDragLeave}
-                className={`border-2 border-dashed rounded-lg p-8 text-center transition-colors ${
-                  dragOver ? "border-primary bg-primary/5" : "border-muted-foreground/30"
-                }`}
-              >
-                <input
-                  type="file"
-                  accept=".whl"
-                  className="hidden"
-                  id="addon-whl-input"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) handleInstallFile(f);
-                    e.target.value = "";
-                  }}
-                />
-                <label
-                  htmlFor="addon-whl-input"
-                  className="cursor-pointer flex flex-col items-center gap-2"
-                >
-                  <Upload className="h-10 w-10 text-muted-foreground" />
-                  <span className="text-sm text-muted-foreground">
-                    {installing ? "Installing…" : "Drop .whl here or click to select"}
-                  </span>
-                </label>
-              </div>
-            </CardContent>
-          </Card>
-      )}
-
-      {/* Addon usable: feature toggles and settings (requires files on disk) */}
-      {addonUsable && hasFeatures && (
-        <Card className="border-emerald-500/30 bg-emerald-500/5">
-          <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-              Experimental addon active
-            </CardTitle>
-            <p className="text-sm text-muted-foreground">
-              Toggle individual features below. All are on by default.
-            </p>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {features.map((featureId) => {
-              const enabled =
-                appInfo?.experimental_addon_feature_flags?.[featureId] !== false;
-              const label = FEATURE_LABELS[featureId] ?? featureId;
-              return (
+              </CardHeader>
+              <CardContent>
                 <div
-                  key={featureId}
-                  className="flex items-center justify-between gap-4"
+                  onDrop={onDrop}
+                  onDragOver={onDragOver}
+                  onDragLeave={onDragLeave}
+                  className={`border-2 border-dashed rounded-lg p-8 text-center transition-colors ${
+                    dragOver ? "border-primary bg-primary/5" : "border-muted-foreground/30"
+                  }`}
                 >
-                  <Label
-                    htmlFor={`exp-feature-${featureId}`}
-                    className="text-sm font-normal cursor-pointer"
-                  >
-                    {label}
-                  </Label>
-                  <Switch
-                    id={`exp-feature-${featureId}`}
-                    checked={enabled}
-                    onCheckedChange={(checked) => {
-                      const flags = {
-                        ...(appInfo?.experimental_addon_feature_flags ?? {}),
-                        [featureId]: checked,
-                      };
-                      updateSettings.mutate({
-                        experimental_addon_feature_flags: flags,
-                      });
+                  <input
+                    type="file"
+                    accept=".whl"
+                    className="hidden"
+                    id="addon-whl-input"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleInstallFile(f);
+                      e.target.value = "";
                     }}
-                    disabled={updateSettings.isPending}
                   />
+                  <label
+                    htmlFor="addon-whl-input"
+                    className="cursor-pointer flex flex-col items-center gap-2"
+                  >
+                    <Upload className="h-10 w-10 text-muted-foreground" />
+                    <span className="text-sm text-muted-foreground">
+                      {installing ? "Installing…" : "Drop .whl here or click to select"}
+                    </span>
+                  </label>
                 </div>
-              );
-            })}
-          </CardContent>
-        </Card>
-      )}
-
-      {addonUsable &&
-        hasFeatures &&
-        features.includes("auto_update") &&
-        appInfo?.experimental_addon_feature_flags?.["auto_update"] !== false && (
-          <ExperimentalAutoUpdateSettings />
-        )}
-
-      {/* Custom Console Commands management */}
-      <div id={CUSTOM_COMMANDS_SECTION_ID}>
-        {addonUsable &&
-          hasFeatures &&
-          features.includes("custom_commands") &&
-          appInfo?.experimental_addon_feature_flags?.["custom_commands"] !== false && (
-            <AddonCustomCommandsManager />
+              </CardContent>
+            </Card>
           )}
-      </div>
+
+          {/* Addon usable: feature toggles and settings (requires files on disk) */}
+          {addonUsable && hasFeatures && (
+            <Card className="border-emerald-500/30 bg-emerald-500/5">
+              <CardHeader>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                  Experimental addon active
+                </CardTitle>
+                <p className="text-sm text-muted-foreground">
+                  Toggle individual features below. All are on by default.
+                </p>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {features.map((featureId) => {
+                  const enabled = appInfo?.experimental_addon_feature_flags?.[featureId] !== false;
+                  const label = FEATURE_LABELS[featureId] ?? featureId;
+                  return (
+                    <div key={featureId} className="flex items-center justify-between gap-4">
+                      <Label
+                        htmlFor={`exp-feature-${featureId}`}
+                        className="text-sm font-normal cursor-pointer"
+                      >
+                        {label}
+                      </Label>
+                      <Switch
+                        id={`exp-feature-${featureId}`}
+                        checked={enabled}
+                        onCheckedChange={(checked) => {
+                          const flags = {
+                            ...(appInfo?.experimental_addon_feature_flags ?? {}),
+                            [featureId]: checked,
+                          };
+                          updateSettings.mutate({
+                            experimental_addon_feature_flags: flags,
+                          });
+                        }}
+                        disabled={updateSettings.isPending}
+                      />
+                    </div>
+                  );
+                })}
+              </CardContent>
+            </Card>
+          )}
+
+          {addonUsable &&
+            hasFeatures &&
+            features.includes("auto_update") &&
+            appInfo?.experimental_addon_feature_flags?.["auto_update"] !== false && (
+              <ExperimentalAutoUpdateSettings />
+            )}
+
+          {/* Custom Console Commands management */}
+          <div id={CUSTOM_COMMANDS_SECTION_ID}>
+            {addonUsable &&
+              hasFeatures &&
+              features.includes("custom_commands") &&
+              appInfo?.experimental_addon_feature_flags?.["custom_commands"] !== false && (
+                <AddonCustomCommandsManager />
+              )}
+          </div>
         </div>
       </div>
     </div>

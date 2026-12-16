@@ -1,4 +1,8 @@
-from utils.secret_redaction import mask_secret, sanitize_remote_connection, sanitize_settings_for_api
+from utils.secret_redaction import (
+    mask_secret,
+    sanitize_remote_connection,
+    sanitize_settings_for_api,
+)
 
 
 def test_mask_secret_short():
@@ -29,7 +33,12 @@ def test_sanitize_settings_for_api():
             "root_dir": "/tmp",
             "experimental_addon_license_key": "HM-EXP-1234567890",
             "remote_connections": [
-                {"id": "1", "name": "Remote", "base_url": "https://x", "api_key": "remotekey12345678"}
+                {
+                    "id": "1",
+                    "name": "Remote",
+                    "base_url": "https://x",
+                    "api_key": "remotekey12345678",
+                }
             ],
         }
     )

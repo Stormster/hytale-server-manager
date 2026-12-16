@@ -48,7 +48,7 @@
     {
       "label": "Test: Backend only",
       "type": "npm",
-      "script": "test",
+      "script": "test:backend",
       "problemMatcher": [],
       "presentation": { "reveal": "always", "panel": "dedicated" }
     }

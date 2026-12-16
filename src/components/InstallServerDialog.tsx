@@ -1,18 +1,18 @@
-import { useState, useRef, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { subscribeSSE } from "@/api/client";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
-  DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogHeader,
+  DialogTitle,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Progress } from "@/components/ui/progress";
-import { toast } from "sonner";
-import { subscribeSSE } from "@/api/client";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 
 const STUCK_TIMEOUT_MS = 30_000;
 
@@ -22,11 +22,7 @@ interface Props {
   onSuccess?: () => void;
 }
 
-export function InstallServerDialog({
-  open,
-  onOpenChange,
-  onSuccess,
-}: Props) {
+export function InstallServerDialog({ open, onOpenChange, onSuccess }: Props) {
   const [channel, setChannel] = useState("release");
   const [step, setStep] = useState<"form" | "installing" | "done">("form");
   const [progress, setProgress] = useState(0);
@@ -79,35 +75,32 @@ export function InstallServerDialog({
     }
 
     setStatus("Starting installation...");
-    abortRef.current = subscribeSSE(
-      `/api/updater/setup?patchline=${encodeURIComponent(channel)}`,
-      {
-        onEvent(event, data) {
-          lastActivityRef.current = Date.now();
-          const d = data as Record<string, unknown>;
-          if (event === "status") {
-            const msg = d.message as string;
-            setStatus(msg);
-            setStatusLog((prev) => [...prev, msg]);
-          } else if (event === "progress") {
-            setProgress(d.percent as number);
-            setDetail(d.detail as string);
-          } else if (event === "done") {
-            setResult({
-              ok: d.ok as boolean,
-              message: d.message as string,
-            });
-            setStep("done");
-            if (d.ok) setProgress(100);
-          }
-        },
-        onError(err) {
-          const msg = err?.message || "Connection error";
-          setResult({ ok: false, message: msg });
+    abortRef.current = subscribeSSE(`/api/updater/setup?patchline=${encodeURIComponent(channel)}`, {
+      onEvent(event, data) {
+        lastActivityRef.current = Date.now();
+        const d = data as Record<string, unknown>;
+        if (event === "status") {
+          const msg = d.message as string;
+          setStatus(msg);
+          setStatusLog((prev) => [...prev, msg]);
+        } else if (event === "progress") {
+          setProgress(d.percent as number);
+          setDetail(d.detail as string);
+        } else if (event === "done") {
+          setResult({
+            ok: d.ok as boolean,
+            message: d.message as string,
+          });
           setStep("done");
-        },
-      }
-    );
+          if (d.ok) setProgress(100);
+        }
+      },
+      onError(err) {
+        const msg = err?.message || "Connection error";
+        setResult({ ok: false, message: msg });
+        setStep("done");
+      },
+    });
   };
 
   const handleCancelInstall = () => {
@@ -142,8 +135,7 @@ export function InstallServerDialog({
         <DialogHeader>
           <DialogTitle>Install Server</DialogTitle>
           <DialogDescription>
-            Download and install the Hytale server for this instance. Choose
-            your update channel.
+            Download and install the Hytale server for this instance. Choose your update channel.
           </DialogDescription>
         </DialogHeader>
 
@@ -154,15 +146,11 @@ export function InstallServerDialog({
               <RadioGroup value={channel} onValueChange={setChannel}>
                 <div className="flex items-center space-x-2">
                   <RadioGroupItem value="release" id="install-ch-release" />
-                  <Label htmlFor="install-ch-release">
-                    Release (recommended, stable)
-                  </Label>
+                  <Label htmlFor="install-ch-release">Release (recommended, stable)</Label>
                 </div>
                 <div className="flex items-center space-x-2">
                   <RadioGroupItem value="pre-release" id="install-ch-pre" />
-                  <Label htmlFor="install-ch-pre">
-                    Pre-Release (experimental)
-                  </Label>
+                  <Label htmlFor="install-ch-pre">Pre-Release (experimental)</Label>
                 </div>
               </RadioGroup>
             </div>
@@ -191,9 +179,7 @@ export function InstallServerDialog({
             </p>
             <div className="flex items-center gap-3">
               <Progress value={progress} className="flex-1 h-3" />
-              <span className="text-sm font-medium w-12 text-right">
-                {Math.round(progress)}%
-              </span>
+              <span className="text-sm font-medium w-12 text-right">{Math.round(progress)}%</span>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={handleCancelInstall}>
@@ -219,7 +205,9 @@ export function InstallServerDialog({
                         const { api } = await import("@/api/client");
                         const res = await api<{ logs: string }>("/api/debug/recent-logs");
                         const header = `--- Install stuck, no output ---\nFrontend log: ${statusLog.join(" | ") || "(none)"}\n\nBackend logs:\n`;
-                        await navigator.clipboard.writeText(header + (res?.logs ?? "(failed to fetch)"));
+                        await navigator.clipboard.writeText(
+                          header + (res?.logs ?? "(failed to fetch)"),
+                        );
                         toast.success("Debug info copied");
                       } catch {
                         const header = `--- Install stuck ---\nFrontend: ${statusLog.join(" | ") || "no output"}\n`;
@@ -260,11 +248,7 @@ export function InstallServerDialog({
 
         {step === "done" && result && (
           <div className="space-y-3 py-2">
-            <p
-              className={`text-sm font-medium ${
-                result.ok ? "text-emerald-500" : "text-red-500"
-              }`}
-            >
+            <p className={`text-sm font-medium ${result.ok ? "text-emerald-500" : "text-red-500"}`}>
               {result.message}
             </p>
             {!result.ok && (
@@ -276,10 +260,14 @@ export function InstallServerDialog({
                     const { api } = await import("@/api/client");
                     const res = await api<{ logs: string }>("/api/debug/recent-logs");
                     const header = `--- Install failed ---\nError: ${result.message}\n\nBackend logs:\n`;
-                    await navigator.clipboard.writeText(header + (res?.logs ?? "(failed to fetch)"));
+                    await navigator.clipboard.writeText(
+                      header + (res?.logs ?? "(failed to fetch)"),
+                    );
                     toast.success("Debug info copied");
                   } catch {
-                    await navigator.clipboard.writeText(`--- Install failed ---\nError: ${result.message}`);
+                    await navigator.clipboard.writeText(
+                      `--- Install failed ---\nError: ${result.message}`,
+                    );
                     toast.success("Copied");
                   }
                 }}
@@ -288,9 +276,7 @@ export function InstallServerDialog({
               </Button>
             )}
             <DialogFooter>
-              <Button onClick={handleClose}>
-                {result.ok ? "Done" : "Close"}
-              </Button>
+              <Button onClick={handleClose}>{result.ok ? "Done" : "Close"}</Button>
             </DialogFooter>
           </div>
         )}

@@ -12,9 +12,9 @@
  * that undo what was done so far (see undoHint).
  */
 import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
-import { checkVersions, syncVersion, readVersions, SEMVER } from "./sync-version.js";
+import { fileURLToPath } from "node:url";
+import { checkVersions, readVersions, SEMVER, syncVersion } from "./sync-version.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const REPO = "Stormster/hytale-server-manager";
@@ -45,7 +45,12 @@ export function bumpVersion(current, kind) {
 
 function git(args, opts = {}) {
   // With inherited stdout execFileSync returns null, hence the `?? ""`.
-  const out = execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opts });
+  const out = execFileSync("git", args, {
+    cwd: ROOT,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    ...opts,
+  });
   return (out ?? "").trim();
 }
 
@@ -111,7 +116,7 @@ function failAt(stage, err, ctx) {
           (landed === "unknown"
             ? `origin could not be asked whether ${ctx.tag} arrived. Check before undoing anything:\n  git ls-remote origin refs/tags/${ctx.tag}\n`
             : `${ctx.tag} is on origin, so the release went out. Do not undo it; check the release workflow.\n`) +
-          `If the tag is not on origin, undo with:\n  ${undoHint(stage, ctx).join("\n  ")}\n`
+          `If the tag is not on origin, undo with:\n  ${undoHint(stage, ctx).join("\n  ")}\n`,
       );
     }
   }
@@ -122,7 +127,7 @@ function failAt(stage, err, ctx) {
   fail(
     `the ${stage} step failed (${why}). Nothing was pushed.\n` +
       `To undo everything this run changed:\n  ${undoHint(stage, ctx).join("\n  ")}\n` +
-      retry
+      retry,
   );
 }
 
@@ -144,16 +149,22 @@ function main(argv) {
   const head = git(["rev-parse", "HEAD"]);
   const upstream = git(["rev-parse", `origin/${BRANCH}`]);
   if (head !== upstream) {
-    fail(`${BRANCH} (${head.slice(0, 7)}) is not the same as origin/${BRANCH} (${upstream.slice(0, 7)}). Pull or push first.`);
+    fail(
+      `${BRANCH} (${head.slice(0, 7)}) is not the same as origin/${BRANCH} (${upstream.slice(0, 7)}). Pull or push first.`,
+    );
   }
   const problems = checkVersions();
-  if (problems.length) fail(`version fields disagree before the bump:\n  - ${problems.join("\n  - ")}\nRun "npm run version:sync" and commit first.`);
+  if (problems.length)
+    fail(
+      `version fields disagree before the bump:\n  - ${problems.join("\n  - ")}\nRun "npm run version:sync" and commit first.`,
+    );
 
   const current = readVersions()["package.json"];
   const next = bumpVersion(current, kind);
   const tag = `v${next}`;
   if (git(["tag", "--list", tag])) fail(`tag ${tag} already exists locally.`);
-  if (git(["ls-remote", "--tags", "origin", `refs/tags/${tag}`])) fail(`tag ${tag} already exists on origin.`);
+  if (git(["ls-remote", "--tags", "origin", `refs/tags/${tag}`]))
+    fail(`tag ${tag} already exists on origin.`);
 
   console.log(`\n${current} -> ${next} (${kind})`);
   console.log(`Will commit "Release ${tag}", tag ${tag}, and push ${BRANCH} + ${tag} to origin.`);

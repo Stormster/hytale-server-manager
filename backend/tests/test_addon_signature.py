@@ -105,7 +105,10 @@ def test_pinned_no_signature_enforcement_off_warns_and_allows(release_key, sig):
 def test_pinned_no_signature_enforcement_on_refuses(release_key):
     with pytest.raises(HTTPException) as exc:
         check_addon_signature(
-            sha256_hex=WHEEL_SHA, signature_b64=None, pinned_key_b64=_pub_b64(release_key), enforce=True
+            sha256_hex=WHEEL_SHA,
+            signature_b64=None,
+            pinned_key_b64=_pub_b64(release_key),
+            enforce=True,
         )
     assert exc.value.status_code == 400
 
@@ -148,7 +151,10 @@ def test_pinned_key_verifies_even_if_server_sends_no_key(release_key):
 def test_invalid_pinned_key_is_a_500(release_key):
     with pytest.raises(HTTPException) as exc:
         check_addon_signature(
-            sha256_hex=WHEEL_SHA, signature_b64=_sign(release_key), pinned_key_b64="AAAA", enforce=False
+            sha256_hex=WHEEL_SHA,
+            signature_b64=_sign(release_key),
+            pinned_key_b64="AAAA",
+            enforce=False,
         )
     assert exc.value.status_code == 500
 
@@ -169,7 +175,9 @@ def test_no_pin_enforcement_on_refuses_everything(release_key):
 
 
 def test_no_pin_unsigned_update_proceeds_logged_but_no_ui_warning(capsys):
-    r = check_addon_signature(sha256_hex=WHEEL_SHA, signature_b64=None, pinned_key_b64=None, enforce=False)
+    r = check_addon_signature(
+        sha256_hex=WHEEL_SHA, signature_b64=None, pinned_key_b64=None, enforce=False
+    )
     assert not r.verified and r.warning is None
     assert "[addon-signature] WARNING" in capsys.readouterr().err
 
@@ -217,14 +225,22 @@ def test_no_pin_legacy_malformed_metadata_still_502(release_key, bad):
     key = _pub_b64(release_key) if bad[1] == "key" else bad[1]
     with pytest.raises(HTTPException) as exc:
         check_addon_signature(
-            sha256_hex=WHEEL_SHA, signature_b64=sig, server_public_key_b64=key, pinned_key_b64=None, enforce=False
+            sha256_hex=WHEEL_SHA,
+            signature_b64=sig,
+            server_public_key_b64=key,
+            pinned_key_b64=None,
+            enforce=False,
         )
     assert exc.value.status_code == 502
 
 
 def test_no_pin_manual_install_proceeds_logged_but_no_ui_warning(release_key, capsys):
     r = check_addon_signature(
-        sha256_hex=WHEEL_SHA, signature_b64=_sign(release_key), manual=True, pinned_key_b64=None, enforce=False
+        sha256_hex=WHEEL_SHA,
+        signature_b64=_sign(release_key),
+        manual=True,
+        pinned_key_b64=None,
+        enforce=False,
     )
     assert not r.verified and r.warning is None
     assert "no pinned signing key" in capsys.readouterr().err
@@ -275,7 +291,9 @@ def addon_app(tmp_path, monkeypatch):
 
 
 def _pin(monkeypatch, priv, enforce=False):
-    monkeypatch.setattr(addon_signature, "PINNED_ADDON_PUBLIC_KEY_B64", _pub_b64(priv) if priv else None)
+    monkeypatch.setattr(
+        addon_signature, "PINNED_ADDON_PUBLIC_KEY_B64", _pub_b64(priv) if priv else None
+    )
     monkeypatch.setattr(addon_signature, "ENFORCE_ADDON_SIGNATURE", enforce)
 
 
@@ -304,7 +322,9 @@ def test_manual_install_pinned_valid_signature(addon_app, monkeypatch, release_k
     assert r.json()["signature_warning"] is None
 
 
-def test_manual_install_enforced_unsigned_is_refused_and_keeps_old_addon(addon_app, monkeypatch, release_key):
+def test_manual_install_enforced_unsigned_is_refused_and_keeps_old_addon(
+    addon_app, monkeypatch, release_key
+):
     client, d, _ = addon_app
     (d / "experimental_addon.whl").write_bytes(b"old addon")
     _pin(monkeypatch, release_key, enforce=True)
@@ -343,7 +363,9 @@ def test_update_install_pinned_valid(addon_app, monkeypatch, release_key):
     assert (d / "experimental_addon.whl").read_bytes() == WHEEL
 
 
-def test_update_install_unsigned_enforcement_off_installs_with_warning(addon_app, monkeypatch, release_key):
+def test_update_install_unsigned_enforcement_off_installs_with_warning(
+    addon_app, monkeypatch, release_key
+):
     client, d, routes = addon_app
     _pin(monkeypatch, release_key, enforce=False)
     _fake_site(monkeypatch, routes)
@@ -353,7 +375,9 @@ def test_update_install_unsigned_enforcement_off_installs_with_warning(addon_app
     assert (d / "experimental_addon.whl").read_bytes() == WHEEL
 
 
-def test_update_install_spoofed_server_key_enforced_is_refused(addon_app, monkeypatch, release_key, other_key):
+def test_update_install_spoofed_server_key_enforced_is_refused(
+    addon_app, monkeypatch, release_key, other_key
+):
     client, d, routes = addon_app
     (d / "experimental_addon.whl").write_bytes(b"old addon")
     _pin(monkeypatch, release_key, enforce=True)

@@ -1,20 +1,21 @@
 // node --test scripts/tests
-import { test } from "node:test";
+
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, dirname } from "node:path";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { bumpVersion } from "../release.mjs";
 import {
+  checkVersions,
+  setCargoLockVersion,
+  setCargoTomlVersion,
   setJsonTopLevelVersion,
   setPackageLockVersion,
-  setCargoTomlVersion,
-  setCargoLockVersion,
   setPythonVersion,
   syncVersion,
-  checkVersions,
 } from "../sync-version.js";
-import { bumpVersion } from "../release.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const FILES = [
@@ -69,7 +70,8 @@ for (const eol of ["\n", "\r\n"]) {
 }
 
 test("tauri.conf.json keeps its missing trailing newline and nested version keys", () => {
-  const text = '{\r\n  "version": "1.0.0",\r\n  "plugins": {\r\n    "x": { "version": "1.0.0" }\r\n  }\r\n}';
+  const text =
+    '{\r\n  "version": "1.0.0",\r\n  "plugins": {\r\n    "x": { "version": "1.0.0" }\r\n  }\r\n}';
   const out = setJsonTopLevelVersion(text, "2.0.0");
   assert.equal(out, text.replace('"version": "1.0.0",', '"version": "2.0.0",'));
   assert.equal(JSON.parse(out).plugins.x.version, "1.0.0");
@@ -85,9 +87,14 @@ test("top-level version is found even when a nested one comes first", () => {
 
 test("package-lock: only the root version fields move", () => {
   const text = JSON.stringify(
-    { name: "x", version: "1.0.0", lockfileVersion: 3, packages: { "": { name: "x", version: "1.0.0" }, "node_modules/y": { version: "1.0.0" } } },
+    {
+      name: "x",
+      version: "1.0.0",
+      lockfileVersion: 3,
+      packages: { "": { name: "x", version: "1.0.0" }, "node_modules/y": { version: "1.0.0" } },
+    },
     null,
-    2
+    2,
   );
   const out = JSON.parse(setPackageLockVersion(text, "1.0.1"));
   assert.equal(out.version, "1.0.1");
@@ -96,13 +103,26 @@ test("package-lock: only the root version fields move", () => {
 });
 
 test("Cargo.toml: only the [package] version", () => {
-  const text = '[package]\r\nname = "a"\r\nversion = "1.0.0"\r\n\r\n[dependencies]\r\nserde = { version = "1" }\r\n';
-  assert.equal(setCargoTomlVersion(text, "2.0.0"), text.replace('version = "1.0.0"', 'version = "2.0.0"'));
+  const text =
+    '[package]\r\nname = "a"\r\nversion = "1.0.0"\r\n\r\n[dependencies]\r\nserde = { version = "1" }\r\n';
+  assert.equal(
+    setCargoTomlVersion(text, "2.0.0"),
+    text.replace('version = "1.0.0"', 'version = "2.0.0"'),
+  );
 });
 
 test("Cargo.lock: only this crate's entry, CRLF or LF", () => {
   for (const eol of ["\n", "\r\n"]) {
-    const text = ['[[package]]', 'name = "other"', 'version = "1.0.0"', '', '[[package]]', 'name = "hytale-server-manager"', 'version = "1.0.0"', ''].join(eol);
+    const text = [
+      "[[package]]",
+      'name = "other"',
+      'version = "1.0.0"',
+      "",
+      "[[package]]",
+      'name = "hytale-server-manager"',
+      'version = "1.0.0"',
+      "",
+    ].join(eol);
     const out = setCargoLockVersion(text, "1.2.3");
     assert.ok(out.includes(`name = "other"${eol}version = "1.0.0"`));
     assert.ok(out.includes(`name = "hytale-server-manager"${eol}version = "1.2.3"`));
@@ -111,7 +131,10 @@ test("Cargo.lock: only this crate's entry, CRLF or LF", () => {
 });
 
 test("config.py", () => {
-  assert.equal(setPythonVersion('A = 1\r\nMANAGER_VERSION = "3.2.1"\r\n', "3.3.0"), 'A = 1\r\nMANAGER_VERSION = "3.3.0"\r\n');
+  assert.equal(
+    setPythonVersion('A = 1\r\nMANAGER_VERSION = "3.2.1"\r\n', "3.3.0"),
+    'A = 1\r\nMANAGER_VERSION = "3.3.0"\r\n',
+  );
 });
 
 test("checkVersions reports a mismatched file and a tag mismatch", () => {

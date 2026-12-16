@@ -19,8 +19,8 @@
  *       defaults to the one in plugins.updater.endpoints.
  */
 import { createHash, createPublicKey, verify as edVerify } from "node:crypto";
-import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
-import { dirname, join, resolve, basename } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -95,7 +95,7 @@ export function verifySignature(data, sigB64, pubkeyB64) {
   if (!sig.keyId.equals(pub.keyId)) {
     throw new Error(
       `signed with key ${keyIdHex(sig.keyId)}, but the app trusts key ${keyIdHex(pub.keyId)}. ` +
-        "TAURI_SIGNING_PRIVATE_KEY does not belong to plugins.updater.pubkey."
+        "TAURI_SIGNING_PRIVATE_KEY does not belong to plugins.updater.pubkey.",
     );
   }
   const message = sig.prehashed ? createHash("blake2b512").update(data).digest() : data;
@@ -160,10 +160,14 @@ function escapeRegExp(s) {
 export function assetNameForUrl(url, assets, { repo, version }) {
   if (typeof url !== "string") return undefined;
   const r = escapeRegExp(repo);
-  const api = url.match(new RegExp(`^https://api\\.github\\.com/repos/${r}/releases/assets/(\\d+)$`, "i"));
+  const api = url.match(
+    new RegExp(`^https://api\\.github\\.com/repos/${r}/releases/assets/(\\d+)$`, "i"),
+  );
   if (api) return assets.find((a) => String(a.id) === api[1])?.name;
   const tag = escapeRegExp(`v${version}`);
-  const dl = url.match(new RegExp(`^https://github\\.com/${r}/releases/download/${tag}/([^/?#]+)$`, "i"));
+  const dl = url.match(
+    new RegExp(`^https://github\\.com/${r}/releases/download/${tag}/([^/?#]+)$`, "i"),
+  );
   if (!dl) return undefined;
   let name;
   try {
@@ -196,7 +200,8 @@ export function verifyLatestJson(latest, assetsDir, { version, pubkey, repo = co
       : key.endsWith("-deb")
         ? "deb"
         : "appimage"; // linux-x86_64 and linux-x86_64-appimage
-    if (!BUNDLE_KINDS[expectedKind](name)) errors.push(`${key}: ${name} is not a ${expectedKind} bundle`);
+    if (!BUNDLE_KINDS[expectedKind](name))
+      errors.push(`${key}: ${name} is not a ${expectedKind} bundle`);
     const file = join(assetsDir, name);
     try {
       if (!existsSync(file)) throw new Error(`asset ${name} was not downloaded`);
@@ -240,7 +245,9 @@ function main(argv) {
     console.log(`latest.json OK: ${Object.keys(latest.platforms).sort().join(", ")}`);
     return;
   }
-  console.error("usage: verify-updater.mjs signatures <dir> [--expect ...] | latest-json <file> <assets-dir> --version X.Y.Z [--repo owner/name]");
+  console.error(
+    "usage: verify-updater.mjs signatures <dir> [--expect ...] | latest-json <file> <assets-dir> --version X.Y.Z [--repo owner/name]",
+  );
   process.exit(2);
 }
 

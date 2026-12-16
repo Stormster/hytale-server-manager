@@ -11,16 +11,15 @@ import time
 import urllib.request
 from pathlib import Path
 
-import requests
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from config import MANAGER_VERSION, GITHUB_REPO, REPORT_URL, is_remote_enabled
-from utils.java import REQUIRED_JAVA_MAJOR, get_java_status
-from utils.process import child_env
+from config import GITHUB_REPO, MANAGER_VERSION, REPORT_URL, is_remote_enabled
 from services import downloader as dl
 from services import github as gh
+from utils.java import REQUIRED_JAVA_MAJOR, get_java_status
+from utils.process import child_env
 
 router = APIRouter()
 _ADDON_UPDATE_CACHE_TTL_S = 300
@@ -41,7 +40,9 @@ def _is_addon_file_installed() -> bool:
         from plugin_loader import get_addons_dir
 
         addons_dir = Path(get_addons_dir())
-        return (addons_dir / "experimental_addon.whl").is_file() or (addons_dir / "experimental_addon.pyz").is_file()
+        return (addons_dir / "experimental_addon.whl").is_file() or (
+            addons_dir / "experimental_addon.pyz"
+        ).is_file()
     except Exception:
         return False
 
@@ -66,8 +67,8 @@ def _get_experimental_addon_update_snapshot() -> dict:
     }
 
     try:
-        from services import settings
         from plugin_loader import get_installed_experimental_addon_version
+        from services import settings
 
         key = settings.get_experimental_addon_license_key().strip()
         if not key:
@@ -77,6 +78,7 @@ def _get_experimental_addon_update_snapshot() -> dict:
             return snapshot
 
         from fastapi import HTTPException
+
         from services.hytalemanager_client import request_site_json
 
         current_v = get_installed_experimental_addon_version() or ""
@@ -114,12 +116,13 @@ def _get_experimental_addon_update_snapshot() -> dict:
 def info(refresh_java: bool = False):
     java = get_java_status(refresh=refresh_java)
     try:
-        from plugin_loader import experimental_addon_loaded, experimental_addon_features
+        from plugin_loader import experimental_addon_features, experimental_addon_loaded
     except ImportError:
         experimental_addon_loaded = False
         experimental_addon_features = []
     try:
         from services import settings
+
         feature_flags = settings.get_experimental_addon_feature_flags()
     except Exception:
         feature_flags = {}
@@ -157,6 +160,7 @@ def _get_local_ip() -> str | None:
     """Get the machine's local IPv4 address (for port forwarding)."""
     try:
         import socket
+
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.connect(("8.8.8.8", 80))
         ip = s.getsockname()[0]
@@ -212,7 +216,7 @@ async def fetch_downloader():
                 yield f"event: {event_type}\ndata: {_json.dumps(data)}\n\n"
                 if event_type == "done":
                     break
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 yield "event: ping\ndata: {}\n\n"
 
     return StreamingResponse(generate(), media_type="text/event-stream")
@@ -227,7 +231,6 @@ def _open_path_roots() -> list[str]:
     (settings dir, which holds addons in installed builds, plus the dev addons dir)."""
     from plugin_loader import get_addons_dir
     from services import settings as app_settings
-
     from utils import appdirs
 
     roots = [app_settings.get_root_dir(), app_settings._SETTINGS_DIR, *appdirs.known_roots()]

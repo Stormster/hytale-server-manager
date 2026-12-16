@@ -9,8 +9,8 @@ from typing import Optional
 from fastapi import APIRouter, Body
 from fastapi.responses import StreamingResponse
 
-from services import updater
 from services import downloader as dl
+from services import updater
 
 router = APIRouter()
 
@@ -19,13 +19,16 @@ router = APIRouter()
 def setup_ready():
     """Pre-check before running setup. Returns specific errors for common issues.
     Use a simple GET (no streaming) so we get immediate feedback even when SSE fails."""
-    from services.settings import get_root_dir, get_active_instance
+    from services.settings import get_active_instance, get_root_dir
 
     ok, err = dl.check_downloader_runnable()
     if not ok and err:
         return {"ok": False, "error": err}
     if not dl.has_credentials():
-        return {"ok": False, "error": "You need to sign in with your Hytale account first. Go to Settings."}
+        return {
+            "ok": False,
+            "error": "You need to sign in with your Hytale account first. Go to Settings.",
+        }
     root = get_root_dir()
     if not root:
         return {"ok": False, "error": "No servers folder configured. Complete the setup first."}
@@ -66,14 +69,13 @@ def _sse_stream_for_operation(
 
     async def generate():
         from utils.log_buffer import append
+
         append(f"[SSE] setup/update stream started, patchline={patchline}")
         queue: asyncio.Queue = asyncio.Queue()
         loop = asyncio.get_running_loop()
 
         def on_status(msg: str):
-            loop.call_soon_threadsafe(
-                queue.put_nowait, ("status", {"message": msg})
-            )
+            loop.call_soon_threadsafe(queue.put_nowait, ("status", {"message": msg}))
 
         def on_progress(percent: float, detail: str):
             loop.call_soon_threadsafe(
@@ -109,8 +111,8 @@ def _sse_stream_for_operation(
                 yield f"event: {event_type}\ndata: {json.dumps(data)}\n\n"
                 if event_type == "done":
                     break
-            except asyncio.TimeoutError:
-                yield f"event: ping\ndata: {{}}\n\n"
+            except TimeoutError:
+                yield "event: ping\ndata: {}\n\n"
 
     return StreamingResponse(generate(), media_type="text/event-stream")
 
@@ -136,6 +138,7 @@ async def update(
 
 def _sse_stream_for_update_all(graceful: bool = False):
     """Create an SSE StreamingResponse for update-all operation."""
+
     async def generate():
         queue = asyncio.Queue()
         loop = asyncio.get_running_loop()
@@ -144,7 +147,9 @@ def _sse_stream_for_update_all(graceful: bool = False):
             loop.call_soon_threadsafe(queue.put_nowait, ("status", {"message": msg}))
 
         def on_progress(percent: float, detail: str):
-            loop.call_soon_threadsafe(queue.put_nowait, ("progress", {"percent": percent, "detail": detail}))
+            loop.call_soon_threadsafe(
+                queue.put_nowait, ("progress", {"percent": percent, "detail": detail})
+            )
 
         def on_done(ok: bool, msg: str, meta: Optional[dict] = None):
             payload = {"ok": ok, "message": msg}
@@ -166,8 +171,8 @@ def _sse_stream_for_update_all(graceful: bool = False):
                 yield f"event: {event_type}\ndata: {json.dumps(data)}\n\n"
                 if event_type == "done":
                     break
-            except asyncio.TimeoutError:
-                yield f"event: ping\ndata: {{}}\n\n"
+            except TimeoutError:
+                yield "event: ping\ndata: {}\n\n"
 
     return StreamingResponse(generate(), media_type="text/event-stream")
 

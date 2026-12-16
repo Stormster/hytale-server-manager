@@ -37,7 +37,9 @@ def fake_server(monkeypatch, tmp_path):
     def use_script(source: str):
         script = textwrap.dedent(source)
         monkeypatch.setattr(
-            server_svc, "_build_java_cmd", lambda name, port, java_exe="java": [sys.executable, "-c", script]
+            server_svc,
+            "_build_java_cmd",
+            lambda name, port, java_exe="java": [sys.executable, "-c", script],
         )
         monkeypatch.setattr(java_util, "get_java_executable", lambda: sys.executable)
 
@@ -158,6 +160,7 @@ def test_stdin_commands_reach_the_server_as_utf8(fake_server):
 
 # -- JVM stdio encoding --------------------------------------------------------
 
+
 @pytest.fixture
 def installed(monkeypatch, tmp_path):
     settings_dir = tmp_path / "appdata" / "HytaleServerManager"
@@ -205,7 +208,8 @@ def test_start_refuses_without_java_and_clears_starting(installed, monkeypatch):
     _stub_ports(monkeypatch)
     monkeypatch.setattr(java_util, "get_java_executable", lambda: None)
     monkeypatch.setattr(
-        java_util, "get_java_status",
+        java_util,
+        "get_java_status",
         lambda refresh=False: {"ok": False, "message": "Java 25+ required, found 21 (/x/java)"},
     )
 

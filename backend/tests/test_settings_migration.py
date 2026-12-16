@@ -52,7 +52,9 @@ def test_preserves_remote_connections_when_dev_flag_set(settings_module, monkeyp
     settings_file.write_text(
         json.dumps(
             {
-                "remote_connections": [{"id": "abc", "name": "Test", "base_url": "https://x", "api_key": "k"}],
+                "remote_connections": [
+                    {"id": "abc", "name": "Test", "base_url": "https://x", "api_key": "k"}
+                ],
                 "active_connection": "abc",
             }
         ),

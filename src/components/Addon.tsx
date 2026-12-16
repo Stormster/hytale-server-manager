@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { fetchRaw, getBaseUrl, getAuthHeaders } from "@/api/client";
+import { fetchRaw, getAuthHeaders, getBaseUrl } from "@/api/client";
 import type { ConsoleCommand } from "@/lib/consoleCommands";
 
 type JsonEditorHandle = {
@@ -19,7 +19,7 @@ type AddonComponents = {
         value: string;
         onChange: (v: string) => void;
         onError?: (message: string | null, line?: number, column?: number) => void;
-      }
+      },
     ): JsonEditorHandle;
   };
   custom_commands?: {
@@ -51,8 +51,8 @@ async function runScript(js: string): Promise<void> {
       script.onerror = () =>
         reject(
           new Error(
-            "Could not run addon script (often blocked by Content Security Policy: allow blob: in script-src, or check the browser console for a CSP error)."
-          )
+            "Could not run addon script (often blocked by Content Security Policy: allow blob: in script-src, or check the browser console for a CSP error).",
+          ),
         );
       document.head.appendChild(script);
     });
@@ -61,10 +61,7 @@ async function runScript(js: string): Promise<void> {
   }
 }
 
-async function ensureAddonFeature(
-  scriptPath: string,
-  isReady: () => boolean
-): Promise<void> {
+async function ensureAddonFeature(scriptPath: string, isReady: () => boolean): Promise<void> {
   if (isReady()) return;
   const existing = loadCache.get(scriptPath);
   if (existing) return existing;
@@ -74,7 +71,9 @@ async function ensureAddonFeature(
     if (!resp.ok) throw new Error(`Failed to load addon script: ${resp.status}`);
     const text = await resp.text();
     if (text.trimStart().startsWith("<"))
-      throw new Error("Addon script URL returned HTML (wrong server or 404). Check backend is running and addon .whl includes frontend assets.");
+      throw new Error(
+        "Addon script URL returned HTML (wrong server or 404). Check backend is running and addon .whl includes frontend assets.",
+      );
     await runScript(text);
   })();
 
@@ -107,10 +106,7 @@ export function AddonJsonEditor({
   useEffect(() => {
     let cancelled = false;
     setLoadError(null);
-    ensureAddonFeature(
-      JSON_EDITOR_SCRIPT,
-      () => Boolean(getComponents()?.json_checker)
-    )
+    ensureAddonFeature(JSON_EDITOR_SCRIPT, () => Boolean(getComponents()?.json_checker))
       .then(() => {
         if (!cancelled) setReady(true);
       })
@@ -145,7 +141,9 @@ export function AddonJsonEditor({
 
   if (loadError) {
     return (
-      <div className={`rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive ${className ?? ""}`}>
+      <div
+        className={`rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive ${className ?? ""}`}
+      >
         {loadError}
       </div>
     );
@@ -173,10 +171,7 @@ export function AddonCustomCommandsManager() {
     setLoadError(null);
     ensureAddonApiGlobals()
       .then(() =>
-        ensureAddonFeature(
-          CUSTOM_COMMANDS_SCRIPT,
-          () => Boolean(getComponents()?.custom_commands)
-        )
+        ensureAddonFeature(CUSTOM_COMMANDS_SCRIPT, () => Boolean(getComponents()?.custom_commands)),
       )
       .then(() => {
         if (!cancelled) setReady(true);
@@ -208,8 +203,8 @@ export function AddonCustomCommandsManager() {
   if (loadError) {
     return (
       <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
-        {loadError}{" "}
-        If the message mentions CSP or blob URLs, update the manager app. Otherwise try reinstalling the addon and restarting.
+        {loadError} If the message mentions CSP or blob URLs, update the manager app. Otherwise try
+        reinstalling the addon and restarting.
       </div>
     );
   }
@@ -238,7 +233,7 @@ export function AddonAutoUpdateSettings() {
     setReady(false);
     ensureAddonApiGlobals()
       .then(() =>
-        ensureAddonFeature(AUTO_UPDATE_SCRIPT, () => Boolean(getComponents()?.auto_update))
+        ensureAddonFeature(AUTO_UPDATE_SCRIPT, () => Boolean(getComponents()?.auto_update)),
       )
       .then(() => {
         if (!cancelled) setReady(true);
@@ -273,9 +268,8 @@ export function AddonAutoUpdateSettings() {
 export async function fetchAddonCustomCommands(): Promise<ConsoleCommand[]> {
   try {
     await ensureAddonApiGlobals();
-    await ensureAddonFeature(
-      CUSTOM_COMMANDS_SCRIPT,
-      () => Boolean(getComponents()?.custom_commands)
+    await ensureAddonFeature(CUSTOM_COMMANDS_SCRIPT, () =>
+      Boolean(getComponents()?.custom_commands),
     );
     const result = await getComponents()?.custom_commands?.getCommands?.();
     return Array.isArray(result) ? result : [];

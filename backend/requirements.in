@@ -1,0 +1,12 @@
+# Runtime dependencies of the sidecar. Edit here, then regenerate requirements.txt
+# (see DEVELOPMENT.md, "Updating Python dependencies").
+fastapi>=0.115.0
+python-multipart>=0.0.6
+uvicorn[standard]>=0.34.0
+requests>=2.31.0
+packaging>=23.0
+psutil>=6.0.0
+# 2.3.4+ ship no Windows wheels (the sdist does not build there), so cap at 2.3.3.
+miniupnpc>=2.2.0,<2.3.4
+watchfiles>=0.21.0
+cryptography

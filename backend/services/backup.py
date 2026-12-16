@@ -12,12 +12,12 @@ from typing import Optional
 
 from config import (
     BACKUP_DIR,
+    PATCHLINE_FILE,
     SERVER_DIR,
     VERSION_FILE,
-    PATCHLINE_FILE,
 )
 from utils.atomic_io import atomic_write_json
-from utils.paths import resolve_instance, resolve_instance_by_name, ensure_dir
+from utils.paths import ensure_dir, resolve_instance, resolve_instance_by_name
 
 _META_FILE = "backup_info.json"
 
@@ -25,6 +25,7 @@ _META_FILE = "backup_info.json"
 # ---------------------------------------------------------------------------
 # Data class for backup entries
 # ---------------------------------------------------------------------------
+
 
 class BackupEntry:
     """Represents a single backup folder."""
@@ -58,7 +59,7 @@ class BackupEntry:
 
     def _load_meta(self, meta_path: str):
         try:
-            with open(meta_path, "r", encoding="utf-8") as f:
+            with open(meta_path, encoding="utf-8") as f:
                 data = json.load(f)
             self.backup_type = data.get("type", self.backup_type)
             self.label = data.get("label", self.label)
@@ -78,8 +79,9 @@ class BackupEntry:
         name = self.folder_name
 
         m = re.match(
-            r'update from\s+(\S+)\s+\(([^)]+)\)\s+to\s+(\S+)\s+\(([^)]+)\)',
-            name, re.IGNORECASE,
+            r"update from\s+(\S+)\s+\(([^)]+)\)\s+to\s+(\S+)\s+\(([^)]+)\)",
+            name,
+            re.IGNORECASE,
         )
         if m:
             self.backup_type = "pre-update"
@@ -135,10 +137,11 @@ class BackupEntry:
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _short_version(v: str) -> str:
     if not v:
         return v
-    m = re.match(r'(\d{4}\.\d{2}\.\d{2})', v)
+    m = re.match(r"(\d{4}\.\d{2}\.\d{2})", v)
     return m.group(1) if m else v
 
 
@@ -177,7 +180,9 @@ def _copy_server_for_backup(
         details = ""
         errors = exc.args[0] if exc.args else []
         if isinstance(errors, list) and errors:
-            sample = "; ".join(str(err[2]) for err in errors[:3] if isinstance(err, tuple) and len(err) >= 3)
+            sample = "; ".join(
+                str(err[2]) for err in errors[:3] if isinstance(err, tuple) and len(err) >= 3
+            )
             details = sample.lower()
         else:
             details = str(exc).lower()
@@ -199,6 +204,7 @@ def _copy_server_for_backup(
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+
 
 def list_backups() -> list[BackupEntry]:
     backup_root = resolve_instance(BACKUP_DIR)
@@ -265,8 +271,9 @@ def create_backup_for_instance(
     extra = {"server_was_running": True} if server_was_running else {}
     if label and "update from" in label.lower():
         m = re.match(
-            r'update from\s+(\S+)\s+\(([^)]+)\)\s+to\s+(\S+)\s+\(([^)]+)\)',
-            label, re.IGNORECASE,
+            r"update from\s+(\S+)\s+\(([^)]+)\)\s+to\s+(\S+)\s+\(([^)]+)\)",
+            label,
+            re.IGNORECASE,
         )
         if m:
             _save_meta(
@@ -287,7 +294,9 @@ def create_backup_for_instance(
     return BackupEntry(dest)
 
 
-def create_backup(label: Optional[str] = None, *, exclude_server_cache: bool = False) -> BackupEntry:
+def create_backup(
+    label: Optional[str] = None, *, exclude_server_cache: bool = False
+) -> BackupEntry:
     """Create a backup of the active instance."""
     from services.settings import get_active_instance
 
@@ -362,7 +371,7 @@ def rename_backup(entry: BackupEntry, new_label: str) -> None:
     data = {}
     if os.path.isfile(meta_path):
         try:
-            with open(meta_path, "r", encoding="utf-8") as f:
+            with open(meta_path, encoding="utf-8") as f:
                 data = json.load(f)
         except (OSError, json.JSONDecodeError) as exc:
             # Rewriting from scratch would wipe version provenance – refuse.
@@ -384,9 +393,11 @@ def delete_backup(entry: BackupEntry) -> None:
 # Hytale world backups (universe snapshots from --backup / /backup)
 # ---------------------------------------------------------------------------
 
+
 def list_hytale_world_backups() -> list[dict]:
     """List .zip backups created by Hytale (--backup, /backup). Path: Server/backups/."""
     from config import SERVER_DIR
+
     backups_root = resolve_instance(SERVER_DIR, "backups")
     if not os.path.isdir(backups_root):
         return []
@@ -405,13 +416,17 @@ def list_hytale_world_backups() -> list[dict]:
                             except OSError:
                                 mtime = 0
                                 size = 0
-                            entries.append({
-                                "filename": sub,
-                                "path": f"backups/archive/{sub}",
-                                "created": datetime.fromtimestamp(mtime).isoformat() if mtime else None,
-                                "size_bytes": size,
-                                "archived": True,
-                            })
+                            entries.append(
+                                {
+                                    "filename": sub,
+                                    "path": f"backups/archive/{sub}",
+                                    "created": datetime.fromtimestamp(mtime).isoformat()
+                                    if mtime
+                                    else None,
+                                    "size_bytes": size,
+                                    "archived": True,
+                                }
+                            )
         elif name.lower().endswith(".zip"):
             full = os.path.join(backups_root, name)
             if os.path.isfile(full):
@@ -421,20 +436,23 @@ def list_hytale_world_backups() -> list[dict]:
                 except OSError:
                     mtime = 0
                     size = 0
-                entries.append({
-                    "filename": name,
-                    "path": f"backups/{name}",
-                    "created": datetime.fromtimestamp(mtime).isoformat() if mtime else None,
-                    "size_bytes": size,
-                    "archived": False,
-                })
-    entries.sort(key=lambda e: (e["created"] or ""), reverse=True)
+                entries.append(
+                    {
+                        "filename": name,
+                        "path": f"backups/{name}",
+                        "created": datetime.fromtimestamp(mtime).isoformat() if mtime else None,
+                        "size_bytes": size,
+                        "archived": False,
+                    }
+                )
+    entries.sort(key=lambda e: e["created"] or "", reverse=True)
     return entries
 
 
 def get_hytale_world_backups_folder() -> str:
     """Absolute path to Server/backups (Hytale world snapshots)."""
     from config import SERVER_DIR
+
     return resolve_instance(SERVER_DIR, "backups")
 
 
@@ -468,7 +486,11 @@ def restore_hytale_world_backup(filename: str) -> None:
     # Resolve source zip (main backups/ or backups/archive/)
     source_zip = None
     for sub in ["", "archive"]:
-        candidate = os.path.join(backups_root, sub, base_name) if sub else os.path.join(backups_root, base_name)
+        candidate = (
+            os.path.join(backups_root, sub, base_name)
+            if sub
+            else os.path.join(backups_root, base_name)
+        )
         if os.path.isfile(candidate):
             source_zip = candidate
             break

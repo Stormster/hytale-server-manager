@@ -7,7 +7,9 @@ import os
 import requests
 from fastapi import HTTPException
 
-SITE_BASE_URL = os.environ.get("HYTALE_MANAGER_SITE_BASE_URL", "https://hytalemanager.com").rstrip("/")
+SITE_BASE_URL = os.environ.get("HYTALE_MANAGER_SITE_BASE_URL", "https://hytalemanager.com").rstrip(
+    "/"
+)
 REQUEST_TIMEOUT = 20
 
 

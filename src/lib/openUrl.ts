@@ -54,6 +54,6 @@ export function installExternalLinkHandler(): void {
       e.stopPropagation();
       void openExternalUrl(url.href);
     },
-    true
+    true,
   );
 }

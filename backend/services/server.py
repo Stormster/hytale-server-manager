@@ -6,6 +6,7 @@ Nitrado WebServer runs on game_port + 100.
 """
 
 import os
+
 try:
     import psutil
 except ImportError:
@@ -15,8 +16,9 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable, Optional
+from typing import Optional
 
 from config import SERVER_DIR, SERVER_JAR
 from services.settings import (
@@ -91,6 +93,7 @@ _stop_jobs: dict[str, _StopJob] = {}
 # holding their ports and world files with no way to stop them from the UI.
 # ---------------------------------------------------------------------------
 
+
 def _registry_path() -> str:
     from utils import appdirs
 
@@ -101,7 +104,7 @@ def _read_registry() -> Optional[dict]:
     import json as _json
 
     try:
-        with open(_registry_path(), "r", encoding="utf-8") as f:
+        with open(_registry_path(), encoding="utf-8") as f:
             data = _json.load(f)
     except (OSError, ValueError):
         return None
@@ -263,7 +266,9 @@ def reconcile_orphaned_servers() -> None:
             except psutil.NoSuchProcess:
                 continue
             except Exception as exc:
-                print(f"[server] Could not stop orphan '{name}': {exc}", file=sys.stderr, flush=True)
+                print(
+                    f"[server] Could not stop orphan '{name}': {exc}", file=sys.stderr, flush=True
+                )
 
     try:
         if keep:
@@ -384,7 +389,9 @@ def _get_psutil_process(entry: _ProcessEntry) -> "Optional[object]":
         return None
 
 
-def get_resource_usage(instance_name: Optional[str] = None) -> tuple[Optional[float], Optional[float]]:
+def get_resource_usage(
+    instance_name: Optional[str] = None,
+) -> tuple[Optional[float], Optional[float]]:
     """
     (ram_mb, cpu_percent) for the Java server process tree.
     Uses persistent psutil.Process objects so cpu_percent accumulates between polls.
@@ -460,6 +467,7 @@ def get_players() -> Optional[int]:
     """
     try:
         from services import nitrado_query
+
         return nitrado_query.query_players()
     except Exception:
         return None
@@ -468,7 +476,9 @@ def get_players() -> Optional[int]:
 _UTF8_STDIO_PROPS = ("-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8")
 
 
-def _build_java_cmd(instance_name: str, game_port: int, java_exe: str = "java") -> Optional[list[str]]:
+def _build_java_cmd(
+    instance_name: str, game_port: int, java_exe: str = "java"
+) -> Optional[list[str]]:
     """
     Build java command with --bind for the given instance and port.
     ``java_exe`` is the resolved absolute path from utils.java (a bare "java" is only a fallback).
@@ -476,6 +486,7 @@ def _build_java_cmd(instance_name: str, game_port: int, java_exe: str = "java") 
     Returns None if jar/assets not found.
     """
     from services.settings import get_root_dir
+
     root = get_root_dir()
     if not root or not instance_name:
         return None
@@ -525,8 +536,12 @@ def _replace_file(src: str, dst: str) -> None:
     os.replace(tmp, dst)
 
 
-def _apply_staged_update(instance_name: str, on_output: Optional[Callable[[str], None]] = None) -> bool:
-    staging_jar = resolve_instance_by_name(instance_name, "updater", "staging", "Server", "HytaleServer.jar")
+def _apply_staged_update(
+    instance_name: str, on_output: Optional[Callable[[str], None]] = None
+) -> bool:
+    staging_jar = resolve_instance_by_name(
+        instance_name, "updater", "staging", "Server", "HytaleServer.jar"
+    )
     if not os.path.isfile(staging_jar):
         return False
 
@@ -638,8 +653,8 @@ def start(
         _starting.add(inst)
         _stop_requested.discard(inst)
 
-    from services.ports import assign_port_for_instance
     from services.nitrado_plugins import set_webserver_port_from_game
+    from services.ports import assign_port_for_instance
     from services.settings import get_root_dir
 
     game_port, webserver_port = assign_port_for_instance(inst)
@@ -740,7 +755,9 @@ def start(
                     rc = process.wait()
                 except FileNotFoundError:
                     if on_output:
-                        on_output("[ERROR] Could not run Java. Install Java 25+ from https://adoptium.net")
+                        on_output(
+                            "[ERROR] Could not run Java. Install Java 25+ from https://adoptium.net"
+                        )
                     rc = -1
                     break
                 except Exception as exc:

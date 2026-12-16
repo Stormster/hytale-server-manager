@@ -9,7 +9,8 @@ https://github.com/nitrado/hytale-plugin-query
 import json
 import os
 import sys
-from typing import Callable, Optional
+from collections.abc import Callable
+from typing import Optional
 
 import requests
 
@@ -26,7 +27,7 @@ def _load_json_or_backup(path: str) -> dict:
     """
     if not os.path.isfile(path):
         return {}
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         raw = f.read()
     try:
         data = json.loads(raw)
@@ -41,6 +42,7 @@ def _load_json_or_backup(path: str) -> dict:
             flush=True,
         )
         return {}
+
 
 # Nitrado WebServer = game_port + 100. When game port unknown, use 5620-5720.
 WEBSERVER_PORT_BASE = 5620  # 5520 + 100
@@ -64,7 +66,7 @@ def _get_jar_url(repo: str) -> tuple[str, str] | None:
         resp.raise_for_status()
         data = resp.json()
         for a in data.get("assets", []):
-            name = (a.get("name") or "")
+            name = a.get("name") or ""
             if name.endswith(".jar"):
                 return (a.get("browser_download_url", ""), name)
     except Exception:
@@ -83,7 +85,7 @@ def _get_latest_version(repo: str, prefix: str) -> str | None:
         if tag:
             return tag
         for a in data.get("assets", []):
-            name = (a.get("name") or "")
+            name = a.get("name") or ""
             if name.startswith(prefix) and name.endswith(".jar"):
                 # nitrado-webserver-1.1.1.jar -> 1.1.1
                 mid = name[len(prefix) : -4]
@@ -185,7 +187,7 @@ def _pick_unique_webserver_port(server_dir: str) -> int:
             cfg = os.path.join(inst_server, "mods", "Nitrado_WebServer", "config.json")
             if os.path.isfile(cfg):
                 try:
-                    with open(cfg, "r", encoding="utf-8") as f:
+                    with open(cfg, encoding="utf-8") as f:
                         p = json.load(f).get("BindPort")
                         if isinstance(p, int) and WEBSERVER_PORT_BASE <= p <= WEBSERVER_PORT_MAX:
                             used.add(p)
@@ -212,13 +214,17 @@ def set_webserver_port(server_dir: str, port: int) -> None:
     atomic_write_json(path, data)
 
 
-def set_webserver_port_from_game(server_dir: str, game_port: int, webserver_port: Optional[int] = None) -> None:
+def set_webserver_port_from_game(
+    server_dir: str, game_port: int, webserver_port: Optional[int] = None
+) -> None:
     """Set Nitrado WebServer BindPort. Uses webserver_port if provided, else game_port + 100."""
     port = webserver_port if webserver_port is not None else game_port + NITRADO_OFFSET
     set_webserver_port(server_dir, port)
 
 
-def _ensure_webserver_config(server_dir: str, *, force_unique: bool = False, game_port: Optional[int] = None) -> None:
+def _ensure_webserver_config(
+    server_dir: str, *, force_unique: bool = False, game_port: Optional[int] = None
+) -> None:
     """
     Ensure Nitrado_WebServer/config.json has BindPort.
     When game_port given: use game_port + 100.
@@ -229,7 +235,11 @@ def _ensure_webserver_config(server_dir: str, *, force_unique: bool = False, gam
     path = os.path.join(ws_dir, "config.json")
     data = _load_json_or_backup(path)
     if force_unique or data.get("BindPort") is None or game_port is not None:
-        port = (game_port + NITRADO_OFFSET) if game_port is not None else _pick_unique_webserver_port(server_dir)
+        port = (
+            (game_port + NITRADO_OFFSET)
+            if game_port is not None
+            else _pick_unique_webserver_port(server_dir)
+        )
         data["BindPort"] = port
         data.setdefault("BindHost", "0.0.0.0")
         atomic_write_json(path, data)
@@ -297,7 +307,12 @@ def install_nitrado_plugins(
             ok = False
             continue
         try:
-            resp = requests.get(download_url, timeout=60, stream=True, headers={"User-Agent": "Hytale-Server-Manager"})
+            resp = requests.get(
+                download_url,
+                timeout=60,
+                stream=True,
+                headers={"User-Agent": "Hytale-Server-Manager"},
+            )
             resp.raise_for_status()
             dest = os.path.join(mods_path, filename)
             # Download to a .part file so an interrupted transfer never leaves

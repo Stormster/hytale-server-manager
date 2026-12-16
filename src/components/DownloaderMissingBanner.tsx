@@ -1,12 +1,16 @@
-import { useState, useEffect, useRef } from "react";
-import { Button } from "@/components/ui/button";
-import { Download, AlertTriangle } from "lucide-react";
-import { useAppInfo } from "@/api/hooks/useInfo";
 import { useQueryClient } from "@tanstack/react-query";
-import { subscribeSSE } from "@/api/client";
+import { AlertTriangle, Download } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { subscribeSSE } from "@/api/client";
+import { useAppInfo } from "@/api/hooks/useInfo";
+import { Button } from "@/components/ui/button";
 
-export function DownloaderMissingBanner({ onNavigateToSettings }: { onNavigateToSettings?: () => void }) {
+export function DownloaderMissingBanner({
+  onNavigateToSettings,
+}: {
+  onNavigateToSettings?: () => void;
+}) {
   const { data: appInfo } = useAppInfo();
   const queryClient = useQueryClient();
   const [fetching, setFetching] = useState(false);
@@ -19,8 +23,7 @@ export function DownloaderMissingBanner({ onNavigateToSettings }: { onNavigateTo
     if (!missing || notifiedRef.current) return;
     notifiedRef.current = true;
     toast.warning("Hytale downloader not found", {
-      description:
-        "Server installs and updates are disabled. Go to Settings to download it.",
+      description: "Server installs and updates are disabled. Go to Settings to download it.",
       duration: 8000,
       action: onNavigateToSettings
         ? { label: "Open Settings", onClick: onNavigateToSettings }
@@ -54,7 +57,7 @@ export function DownloaderMissingBanner({ onNavigateToSettings }: { onNavigateTo
           toast.error("Connection error");
         },
       },
-      { method: "POST" }
+      { method: "POST" },
     );
   };
 
@@ -65,26 +68,17 @@ export function DownloaderMissingBanner({ onNavigateToSettings }: { onNavigateTo
       <div className="flex items-center gap-2">
         <AlertTriangle className="h-4 w-4 shrink-0" />
         <p className="text-sm">
-          Hytale downloader not found. Server installs and updates are disabled
-          until it is downloaded.
+          Hytale downloader not found. Server installs and updates are disabled until it is
+          downloaded.
         </p>
       </div>
       <div className="flex gap-2">
         {onNavigateToSettings && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onNavigateToSettings}
-          >
+          <Button variant="outline" size="sm" onClick={onNavigateToSettings}>
             Settings
           </Button>
         )}
-        <Button
-          size="sm"
-          onClick={handleDownload}
-          disabled={fetching}
-          className="gap-1.5"
-        >
+        <Button size="sm" onClick={handleDownload} disabled={fetching} className="gap-1.5">
           <Download className="h-3.5 w-3.5" />
           {fetching ? "Downloading…" : "Download now"}
         </Button>

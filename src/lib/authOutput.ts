@@ -9,8 +9,7 @@ export interface ParsedAuthOutput {
 }
 
 const URL_RE = /https:\/\/oauth\.accounts\.hytale\.com\/[^\s<>"{}|\\^`[\]]+/g;
-const CODE_RE =
-  /(?:Authorization code|user_code=)(?:\s*:\s*)?([a-z0-9]+(?:-[a-z0-9]+)?)/i;
+const CODE_RE = /(?:Authorization code|user_code=)(?:\s*:\s*)?([a-z0-9]+(?:-[a-z0-9]+)?)/i;
 
 function userCodeFromUrl(url: string): string | null {
   try {

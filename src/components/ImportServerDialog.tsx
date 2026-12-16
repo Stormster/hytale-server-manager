@@ -1,17 +1,17 @@
+import { FolderOpen } from "lucide-react";
 import { useState } from "react";
+import { useImportInstance } from "@/api/hooks/useInstances";
+import { useSettings } from "@/api/hooks/useSettings";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
-  DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogHeader,
+  DialogTitle,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { FolderOpen } from "lucide-react";
-import { useImportInstance } from "@/api/hooks/useInstances";
-import { useSettings } from "@/api/hooks/useSettings";
 
 interface Props {
   open: boolean;
@@ -42,9 +42,7 @@ export function ImportServerDialog({ open, onOpenChange }: Props) {
         setSourcePath(selected as string);
         // Auto-fill name from folder name if empty
         if (!name) {
-          const parts = (selected as string)
-            .replace(/[\\/]+$/, "")
-            .split(/[\\/]/);
+          const parts = (selected as string).replace(/[\\/]+$/, "").split(/[\\/]/);
           setName(parts[parts.length - 1] || "");
         }
       }
@@ -68,7 +66,7 @@ export function ImportServerDialog({ open, onOpenChange }: Props) {
             });
           }
         },
-      }
+      },
     );
   };
 
@@ -84,9 +82,7 @@ export function ImportServerDialog({ open, onOpenChange }: Props) {
     <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>
-            {isSuccess ? "Import Complete" : "Import Existing Server"}
-          </DialogTitle>
+          <DialogTitle>{isSuccess ? "Import Complete" : "Import Existing Server"}</DialogTitle>
           <DialogDescription>
             {isSuccess
               ? successResult?.copied
@@ -103,13 +99,11 @@ export function ImportServerDialog({ open, onOpenChange }: Props) {
                 <p className="text-xs font-medium text-muted-foreground">
                   {successResult?.copied ? "Copied to" : "Location"}
                 </p>
-                <p className="mt-0.5 text-sm font-medium break-all">
-                  {successResult?.path}
-                </p>
+                <p className="mt-0.5 text-sm font-medium break-all">{successResult?.path}</p>
                 {successResult?.copied && (
                   <p className="mt-2 text-xs text-muted-foreground">
-                    This is the copy in your root servers directory. Edit files
-                    here, not in the original folder.
+                    This is the copy in your root servers directory. Edit files here, not in the
+                    original folder.
                   </p>
                 )}
               </div>
@@ -147,8 +141,8 @@ export function ImportServerDialog({ open, onOpenChange }: Props) {
                   </Button>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Select the folder that contains your Assets.zip, with a Server/
-                  subfolder and HytaleServer.jar inside.
+                  Select the folder that contains your Assets.zip, with a Server/ subfolder and
+                  HytaleServer.jar inside.
                 </p>
               </div>
 
@@ -156,28 +150,20 @@ export function ImportServerDialog({ open, onOpenChange }: Props) {
                 <div className="rounded-md border border-dashed bg-muted/30 px-3 py-2">
                   <p className="text-xs text-muted-foreground">
                     Will be copied to{" "}
-                    <span className="font-medium text-foreground break-all">
-                      {destPath}
-                    </span>
+                    <span className="font-medium text-foreground break-all">{destPath}</span>
                   </p>
                 </div>
               )}
 
               {importInstance.isError && (
-                <p className="text-sm text-red-500">
-                  {(importInstance.error as Error).message}
-                </p>
+                <p className="text-sm text-red-500">{(importInstance.error as Error).message}</p>
               )}
 
               {importInstance.isPending && (
                 <p className="text-sm text-muted-foreground">
                   {destPath ? (
                     <>
-                      Importing to{" "}
-                      <span className="font-medium text-foreground">
-                        {destPath}
-                      </span>
-                      …
+                      Importing to <span className="font-medium text-foreground">{destPath}</span>…
                     </>
                   ) : (
                     "Importing…"
@@ -191,11 +177,7 @@ export function ImportServerDialog({ open, onOpenChange }: Props) {
                 </Button>
                 <Button
                   onClick={handleImport}
-                  disabled={
-                    !name.trim() ||
-                    !sourcePath.trim() ||
-                    importInstance.isPending
-                  }
+                  disabled={!name.trim() || !sourcePath.trim() || importInstance.isPending}
                 >
                   {importInstance.isPending ? "Importing…" : "Import"}
                 </Button>

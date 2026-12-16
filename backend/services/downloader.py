@@ -7,27 +7,27 @@ servers folder, so it survives across root_dir changes and is shared by the app.
 Credentials stay in root_dir (user's servers folder) as the downloader uses cwd.
 """
 
-import os
 import io
+import os
 import platform
-import sys
 import subprocess
-import zipfile
+import sys
 import threading
-from typing import Callable, Optional
+import zipfile
+from collections.abc import Callable
+from typing import Optional
 
 import requests
 
 from config import (
-    DOWNLOADER_WINDOWS,
+    CREDENTIALS_FILE,
     DOWNLOADER_LINUX,
     DOWNLOADER_LINUX_BY_ARCH,
+    DOWNLOADER_WINDOWS,
     DOWNLOADER_ZIP_URL,
-    CREDENTIALS_FILE,
 )
 from utils.paths import resolve_root
 from utils.process import run_capture, run_in_thread
-
 
 # Handle on the in-flight auth subprocess so the UI can cancel a login that
 # is waiting on the browser instead of forcing a restart of the manager.
@@ -128,6 +128,7 @@ def check_downloader_runnable() -> tuple[bool, str | None]:
     if not has_downloader():
         return False, "Hytale downloader is missing. Go to Settings and download it first."
     from services.settings import get_root_dir
+
     root = (get_root_dir() or "").strip() or os.getcwd()
     root = os.path.abspath(root)
     os.makedirs(root, exist_ok=True)
@@ -140,14 +141,26 @@ def check_downloader_runnable() -> tuple[bool, str | None]:
         return True, None
     err = (out or "").strip()
     if "Permission denied" in err or "PermissionError" in str(out):
-        return False, "The Hytale downloader cannot be run. Open Settings and try downloading it again, or check file permissions."
+        return (
+            False,
+            "The Hytale downloader cannot be run. Open Settings and try downloading it again, or check file permissions.",
+        )
     if "not found" in err.lower() or "no such file" in err.lower():
-        return False, "Hytale downloader is missing or incomplete. Go to Settings and download it again."
+        return (
+            False,
+            "Hytale downloader is missing or incomplete. Go to Settings and download it again.",
+        )
     if "timed out" in err.lower() or rc == -1:
-        return False, "The Hytale downloader did not respond. It may be missing required libraries (on Linux, try installing dependencies)."
+        return (
+            False,
+            "The Hytale downloader did not respond. It may be missing required libraries (on Linux, try installing dependencies).",
+        )
     if "[ERROR]" in err:
         return False, err.replace("[ERROR]", "").strip() or "The Hytale downloader failed to run."
-    return False, "The Hytale downloader could not be started. Go to Settings to download or re-download it."
+    return (
+        False,
+        "The Hytale downloader could not be started. Go to Settings to download or re-download it.",
+    )
 
 
 def fetch_downloader(
@@ -160,7 +173,9 @@ def fetch_downloader(
             if unsupported:
                 print(f"[downloader] Warning: {unsupported}", file=sys.stderr, flush=True)
                 if on_status:
-                    on_status("Warning: this CPU is not x86-64; the downloader needs an emulator (box64/qemu). Trying anyway...")
+                    on_status(
+                        "Warning: this CPU is not x86-64; the downloader needs an emulator (box64/qemu). Trying anyway..."
+                    )
             if on_status:
                 on_status("Downloading Hytale downloader...")
             headers = {
@@ -227,6 +242,7 @@ def fetch_downloader(
 
 def print_version(patchline: str = "release") -> tuple[int, str]:
     from services.settings import get_root_dir
+
     cmd = [downloader_path(), "-print-version", "-patchline", patchline, "-skip-update-check"]
     return run_capture(cmd, cwd=get_root_dir(), timeout=30)
 
@@ -277,7 +293,9 @@ def download_server(
     on_done: Optional[Callable[[int], None]] = None,
 ) -> threading.Thread:
     import sys
+
     from services.settings import get_root_dir
+
     path = downloader_path()
     print(f"[downloader] Running: {path} (cwd={get_root_dir()})", file=sys.stderr, flush=True)
     cmd = [path, "-download-path", dest_zip, "-patchline", patchline, "-skip-update-check"]
@@ -289,13 +307,16 @@ def run_auth(
     on_done: Optional[Callable[[int], None]] = None,
 ) -> threading.Thread:
     from services.settings import get_root_dir
+
     root = (get_root_dir() or "").strip()
     if not root:
+
         def _fail():
             if on_output:
                 on_output("[ERROR] Servers folder is not set.")
             if on_done:
                 on_done(1)
+
         t = threading.Thread(target=_fail, daemon=True)
         t.start()
         return t
@@ -315,6 +336,4 @@ def run_auth(
         if on_done:
             on_done(rc)
 
-    return run_in_thread(
-        cmd, cwd=root, on_output=on_output, on_done=_on_done, on_start=_on_start
-    )
+    return run_in_thread(cmd, cwd=root, on_output=on_output, on_done=_on_done, on_start=_on_start)

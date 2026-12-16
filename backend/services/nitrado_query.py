@@ -53,7 +53,7 @@ def _get_webserver_config(server_dir: str) -> tuple[str, int, bool]:
     use_https = True
     if os.path.isfile(path):
         try:
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 data = json.load(f)
             raw_host = data.get("BindHost") or DEFAULT_HOST
             # 0.0.0.0 / :: are bind-all addresses, not connectable – use loopback
@@ -83,6 +83,7 @@ def query_players() -> int | None:
         return None
     # Import here to avoid circular dependency
     from services import server as server_svc
+
     if not server_svc.is_running():
         return None
 
@@ -93,8 +94,10 @@ def query_players() -> int | None:
 
     try:
         import requests
+
         if use_https:
             import urllib3
+
             urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
         resp = requests.get(
             url,
@@ -123,4 +126,5 @@ def query_players() -> int | None:
 def is_running() -> bool:
     """Avoid import loop - check via server module lazily."""
     from services import server as server_svc
+
     return server_svc.is_running()

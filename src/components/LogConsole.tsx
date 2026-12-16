@@ -15,12 +15,7 @@ export function LogConsole({ lines, className }: LogConsoleProps) {
   }, [lines.length]);
 
   return (
-    <ScrollArea
-      className={cn(
-        "rounded-lg border bg-zinc-950 font-mono text-sm",
-        className
-      )}
-    >
+    <ScrollArea className={cn("rounded-lg border bg-zinc-950 font-mono text-sm", className)}>
       <div className="p-4 min-h-[200px]">
         {lines.length === 0 ? (
           <span className="text-muted-foreground">No output yet...</span>

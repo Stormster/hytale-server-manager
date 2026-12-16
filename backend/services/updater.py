@@ -7,17 +7,16 @@ import shutil
 import sys
 import threading
 import time
-import zipfile
-from typing import Callable, Optional
+from collections.abc import Callable
+from typing import Optional
 
 from config import SERVER_DIR
 from services import backup as bk
 from services import downloader as dl
 from services import nitrado_plugins as nitrado
-from services.update_progress import make_dl_output_handler, parse_progress
+from services.update_progress import make_dl_output_handler
 from services.version_check import (
     get_all_instances_update_status,
-    get_update_status,
     read_installed_patchline,
     read_installed_version,
     read_patchline_for_instance,
@@ -42,13 +41,10 @@ def _set_update_in_progress(instance_name: Optional[str]) -> None:
         _update_in_progress = instance_name
 
 
-from services.version_check import check_remote_versions, version_greater, version_less
-
-
 CACHE_ZIP = "server.zip"
 CACHE_VERSION_FILE = "version.txt"
 
-from utils.paths import resolve_cache, ensure_dir
+from utils.paths import ensure_dir, resolve_cache
 
 
 def _clear_patchline_cache(patchline: str) -> None:
@@ -74,7 +70,7 @@ def _get_cached_zip(patchline: str) -> str | None:
     if rc != 0 or not remote:
         return None
     remote = remote.strip()
-    with open(version_path, "r") as f:
+    with open(version_path) as f:
         cached_ver = f.read().strip()
     return zip_path if cached_ver == remote else None
 
@@ -142,6 +138,7 @@ def _extract_server_zip_to_instance(zip_path: str, instance_dir: str) -> None:
     os.makedirs(temp_dir)
 
     from utils.safe_zip import safe_extractall
+
     safe_extractall(zip_path, temp_dir)
 
     extracted_server = os.path.join(temp_dir, "Server")
@@ -200,8 +197,8 @@ def perform_update(
     skip_backup: bool = False,
 ) -> threading.Thread:
     def _worker():
-        from services.settings import get_active_instance, get_root_dir
         from services import server as server_svc
+        from services.settings import get_active_instance, get_root_dir
 
         instance_name = get_active_instance()
         root = get_root_dir()
@@ -218,7 +215,9 @@ def perform_update(
                 if on_status:
                     on_status("Stopping server for update...")
                 if graceful:
-                    if not _graceful_shutdown_with_warning(instance_name, minutes=1, on_status=on_status):
+                    if not _graceful_shutdown_with_warning(
+                        instance_name, minutes=1, on_status=on_status
+                    ):
                         _set_update_in_progress(None)
                         if on_done:
                             on_done(False, "Failed to stop server.", None)
@@ -235,7 +234,9 @@ def perform_update(
                             on_done(False, "Server did not stop in time.", None)
                         return
 
-            zip_path = _ensure_cached_server(patchline, on_status=on_status, on_progress=on_progress)
+            zip_path = _ensure_cached_server(
+                patchline, on_status=on_status, on_progress=on_progress
+            )
 
             rc, new_ver = dl.print_version(patchline)
             if rc != 0 or not new_ver:
@@ -286,7 +287,11 @@ def perform_update(
             save_version_for_instance(instance_name, new_ver, patchline)
 
             if on_done:
-                on_done(True, f"Update complete! Version: {new_ver}. You can start the server when ready.", None)
+                on_done(
+                    True,
+                    f"Update complete! Version: {new_ver}. You can start the server when ready.",
+                    None,
+                )
         except Exception as exc:
             if on_done:
                 on_done(False, str(exc), None)
@@ -309,16 +314,22 @@ def perform_first_time_setup(
     """Install server for the first time. Uses shared cache: if a build for this
     branch was already downloaded (by another instance or update), reuses it
     as long as it's still the latest. Checks remote version before deciding."""
+
     def _worker():
         import sys
-        from services.settings import get_active_instance
+
         from services import server as server_svc
+        from services.settings import get_active_instance
 
         instance_name = get_active_instance()
         try:
             if on_status:
                 on_status("Setup starting...")
-            print(f"[updater] First-time setup starting for instance: {instance_name}", file=sys.stderr, flush=True)
+            print(
+                f"[updater] First-time setup starting for instance: {instance_name}",
+                file=sys.stderr,
+                flush=True,
+            )
             _set_update_in_progress(instance_name or "")
 
             if instance_name and server_svc.is_instance_running(instance_name):
@@ -343,13 +354,21 @@ def perform_first_time_setup(
                 evt.wait()
 
                 if not fetch_result["ok"]:
-                    print(f"[updater] Fetch downloader failed: {fetch_result['msg']}", file=sys.stderr, flush=True)
+                    print(
+                        f"[updater] Fetch downloader failed: {fetch_result['msg']}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
                     if on_done:
                         on_done(False, fetch_result["msg"], None)
                     return
 
-            print(f"[updater] Ensuring cached server for {patchline}...", file=sys.stderr, flush=True)
-            zip_path = _ensure_cached_server(patchline, on_status=on_status, on_progress=on_progress)
+            print(
+                f"[updater] Ensuring cached server for {patchline}...", file=sys.stderr, flush=True
+            )
+            zip_path = _ensure_cached_server(
+                patchline, on_status=on_status, on_progress=on_progress
+            )
 
             rc, new_ver = dl.print_version(patchline)
             if rc != 0 or not new_ver:
@@ -358,12 +377,15 @@ def perform_first_time_setup(
             if on_status:
                 on_status("Extracting server files...")
             from services.settings import get_root_dir
+
             instance_dir = os.path.join(get_root_dir(), instance_name)
             os.makedirs(os.path.join(instance_dir, SERVER_DIR), exist_ok=True)
             _extract_server_zip_to_instance(zip_path, instance_dir)
 
             # Install Nitrado plugins on first-time setup (new server has no mods yet)
-            nitrado.install_nitrado_plugins(os.path.join(instance_dir, SERVER_DIR), on_status=on_status)
+            nitrado.install_nitrado_plugins(
+                os.path.join(instance_dir, SERVER_DIR), on_status=on_status
+            )
 
             save_version_for_instance(instance_name, new_ver, patchline)
 
@@ -398,7 +420,7 @@ def _graceful_shutdown_with_warning(
 
     def _say(remaining: str) -> None:
         server_svc.send_command(
-            f'/say {msg.format(remaining=remaining)}\n',
+            f"/say {msg.format(remaining=remaining)}\n",
             instance_name=inst,
         )
         if on_status:
@@ -477,9 +499,10 @@ def perform_update_all(
 ) -> threading.Thread:
     """Update installed instances that have updates available. Uses cache – downloads each version once.
     If instance_filter is provided, only update those instances. Otherwise update all with updates."""
+
     def _worker():
-        from services.settings import get_root_dir
         from services import server as server_svc
+        from services.settings import get_root_dir
 
         try:
             _set_update_in_progress("__update_all__")
@@ -515,7 +538,9 @@ def perform_update_all(
 
             for patchline, items in by_patchline.items():
                 try:
-                    zip_path = _ensure_cached_server(patchline, on_status=on_status, on_progress=on_progress)
+                    zip_path = _ensure_cached_server(
+                        patchline, on_status=on_status, on_progress=on_progress
+                    )
                 except Exception as exc:
                     errors.append(f"Download failed ({patchline}): {exc}")
                     continue
@@ -524,13 +549,15 @@ def perform_update_all(
                 if rc != 0 or not new_ver:
                     new_ver = "unknown"
 
-                for instance_name, info in items:
+                for instance_name, _info in items:
                     if server_svc.is_stopping_elsewhere(instance_name):
                         # Skip it, never touch its files; the rest of the run goes on.
                         skipped_names.append(instance_name)
                         errors.append(f"{instance_name}: {server_svc.STOPPING_ELSEWHERE_MESSAGE}")
                         if on_status:
-                            on_status(f"{instance_name}: skipped (still stopping from a previous session)")
+                            on_status(
+                                f"{instance_name}: skipped (still stopping from a previous session)"
+                            )
                         continue
                     if server_svc.is_instance_running(instance_name):
                         if on_status:

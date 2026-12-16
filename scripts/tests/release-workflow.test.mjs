@@ -3,15 +3,16 @@
 // run signs with a throwaway key, third-party actions are pinned to commits,
 // and multi-line shell steps stop on the first error. Also runs the throwaway
 // key script for real.
-import { test } from "node:test";
+
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { configuredPubkey, verifySignature } from "../verify-updater.mjs";
 import { makeThrowawayKey } from "../throwaway-signing-key.mjs";
+import { configuredPubkey, verifySignature } from "../verify-updater.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const WORKFLOW = join(ROOT, ".github", "workflows", "release.yml");
@@ -56,12 +57,17 @@ test("only the `release` environment job references the signing secrets, and onl
   assert.deepEqual(
     signing.map(([name]) => name),
     ["build"],
-    "exactly one job may use the signing key"
+    "exactly one job may use the signing key",
   );
   for (const [name, body] of Object.entries(jobs)) {
-    if (SIGNING.test(body)) assert.equal(jobEnv(body), "release", `${name} uses the key outside the environment`);
+    if (SIGNING.test(body))
+      assert.equal(jobEnv(body), "release", `${name} uses the key outside the environment`);
     if (jobEnv(body) === "release") {
-      assert.match(jobIf(body), /needs\.prepare\.outputs\.publish == 'true'/, `${name} must run only for a release`);
+      assert.match(
+        jobIf(body),
+        /needs\.prepare\.outputs\.publish == 'true'/,
+        `${name} must run only for a release`,
+      );
     }
   }
 });
@@ -89,7 +95,7 @@ test("third-party actions are pinned to a full commit SHA with the version in a 
   for (const file of [WORKFLOW, ...actionFiles()]) {
     for (const [, ref] of read(file).matchAll(/^\s*(?:-\s+)?uses:\s*(.+)$/gm)) {
       if (ref.startsWith("./")) continue;
-      assert.match(ref, /^[\w.-]+\/[\w.\/-]+@[0-9a-f]{40} # \S+/, `${file}: ${ref}`);
+      assert.match(ref, /^[\w.-]+\/[\w./-]+@[0-9a-f]{40} # \S+/, `${file}: ${ref}`);
     }
   }
 });
@@ -121,16 +127,22 @@ test("throwaway key signs bundles that verify against it and not against the app
   try {
     const k = makeThrowawayKey(join(dir, "key"));
     assert.notEqual(k.pubkey, configuredPubkey());
-    assert.deepEqual(JSON.parse(readFileSync(k.config, "utf8")), { plugins: { updater: { pubkey: k.pubkey } } });
+    assert.deepEqual(JSON.parse(readFileSync(k.config, "utf8")), {
+      plugins: { updater: { pubkey: k.pubkey } },
+    });
     assert.ok(!k.config.includes("\\"), "config path uses forward slashes");
     for (const v of Object.values(k)) assert.doesNotMatch(v, /[\r\n]/);
 
     const file = join(dir, "bundle.bin");
     writeFileSync(file, "pretend installer");
     const cli = join(ROOT, "node_modules", "@tauri-apps", "cli", "tauri.js");
-    execFileSync(process.execPath, [cli, "signer", "sign", "-f", join(dir, "key", "throwaway.key"), "-p", k.password, file], {
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    execFileSync(
+      process.execPath,
+      [cli, "signer", "sign", "-f", join(dir, "key", "throwaway.key"), "-p", k.password, file],
+      {
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
     const sig = readFileSync(`${file}.sig`, "utf8");
     verifySignature(readFileSync(file), sig, k.pubkey);
     assert.throws(() => verifySignature(readFileSync(file), sig, configuredPubkey()));
@@ -146,16 +158,20 @@ test("throwaway key script writes masked single-line GitHub outputs", () => {
   try {
     const out = join(dir, "github_output");
     writeFileSync(out, "");
-    const r = spawnSync(process.execPath, [join(ROOT, "scripts", "throwaway-signing-key.mjs"), join(dir, "key")], {
-      env: { ...process.env, GITHUB_OUTPUT: out },
-      encoding: "utf8",
-    });
+    const r = spawnSync(
+      process.execPath,
+      [join(ROOT, "scripts", "throwaway-signing-key.mjs"), join(dir, "key")],
+      {
+        env: { ...process.env, GITHUB_OUTPUT: out },
+        encoding: "utf8",
+      },
+    );
     assert.equal(r.status, 0, r.stderr);
     const outputs = Object.fromEntries(
       read(out)
         .split("\n")
         .filter(Boolean)
-        .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)])
+        .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
     );
     assert.deepEqual(Object.keys(outputs).sort(), ["config", "key", "password", "pubkey"]);
     assert.ok(r.stdout.includes(`::add-mask::${outputs.key}`));

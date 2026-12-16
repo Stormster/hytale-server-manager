@@ -71,7 +71,8 @@ def list_instances() -> list[dict]:
 
     instances = []
     all_names = [
-        n for n in os.listdir(root)
+        n
+        for n in os.listdir(root)
         if n not in ignored and not n.startswith(".") and os.path.isdir(os.path.join(root, n))
     ]
     for name in sorted(all_names, key=sort_key):
@@ -86,7 +87,7 @@ def list_instances() -> list[dict]:
         vf = os.path.join(full, "server_version.txt")
         if os.path.isfile(vf):
             try:
-                with open(vf, "r") as f:
+                with open(vf) as f:
                     version = f.read().strip() or "unknown"
             except Exception:
                 pass
@@ -95,7 +96,7 @@ def list_instances() -> list[dict]:
         pf = os.path.join(full, "server_patchline.txt")
         if os.path.isfile(pf):
             try:
-                with open(pf, "r") as f:
+                with open(pf) as f:
                     patchline = f.read().strip() or "release"
             except Exception:
                 pass
@@ -106,6 +107,7 @@ def list_instances() -> list[dict]:
         try:
             from services.ports import assign_port_for_instance, get_instance_ports_display
             from services.settings import get_root_dir
+
             root = get_root_dir()
             if root and installed:
                 # Ensure port assigned (idempotent) so we display correct values
@@ -132,7 +134,7 @@ def list_instances() -> list[dict]:
                 meta = os.path.join(sub_path, meta_file)
                 try:
                     if os.path.isfile(meta):
-                        with open(meta, "r", encoding="utf-8") as f:
+                        with open(meta, encoding="utf-8") as f:
                             data = json.load(f)
                         ts = data.get("created")
                         if ts is not None:
@@ -180,15 +182,17 @@ def list_instances() -> list[dict]:
         if best_created:
             last_backup_created = best_created.isoformat()
 
-        instances.append({
-            "name": name,
-            "installed": installed,
-            "version": version,
-            "patchline": patchline,
-            "game_port": game_port,
-            "webserver_port": webserver_port,
-            "last_backup_created": last_backup_created,
-        })
+        instances.append(
+            {
+                "name": name,
+                "installed": installed,
+                "version": version,
+                "patchline": patchline,
+                "game_port": game_port,
+                "webserver_port": webserver_port,
+                "last_backup_created": last_backup_created,
+            }
+        )
 
     return instances
 
@@ -199,7 +203,8 @@ def reorder_instances(names: list[str]) -> None:
     if not root or not os.path.isdir(root):
         raise ValueError("Root directory not configured")
     valid = set(
-        n for n in os.listdir(root)
+        n
+        for n in os.listdir(root)
         if os.path.isdir(os.path.join(root, n)) and not n.startswith(".")
     )
     valid -= set(settings.get_ignored_instances())
@@ -280,11 +285,7 @@ def import_instance(name: str, source_path: str) -> dict:
         source_rel = os.path.relpath(source_abs, root_abs)
     except ValueError:
         source_rel = None  # different drives on Windows
-    if (
-        source_rel
-        and not source_rel.startswith("..")
-        and os.path.sep not in source_rel
-    ):
+    if source_rel and not source_rel.startswith("..") and os.path.sep not in source_rel:
         path_name = source_rel
         if path_name and path_name.lower() == name.lower():
             settings.remove_ignored_instance(path_name)
@@ -375,8 +376,6 @@ def rename_instance(old_name: str, new_name: str) -> dict:
     # Update instance order
     order = settings.get_instance_order()
     if old_name in order:
-        settings.set_instance_order(
-            [new_name if n == old_name else n for n in order]
-        )
+        settings.set_instance_order([new_name if n == old_name else n for n in order])
 
     return {"name": new_name}

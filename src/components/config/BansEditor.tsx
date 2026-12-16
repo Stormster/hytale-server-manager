@@ -1,8 +1,8 @@
+import { Plus, Trash2 } from "lucide-react";
 import { useMemo } from "react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Button } from "@/components/ui/button";
-import { Plus, Trash2 } from "lucide-react";
 
 interface BanEntry {
   uuid?: string;
@@ -19,13 +19,7 @@ interface BansEditorProps {
   isSaving: boolean;
 }
 
-export function BansEditor({
-  content,
-  onChange,
-  statusMsg,
-  onSave,
-  isSaving,
-}: BansEditorProps) {
+export function BansEditor({ content, onChange, statusMsg, onSave, isSaving }: BansEditorProps) {
   const { bans, error } = useMemo(() => {
     try {
       const parsed: unknown = JSON.parse(content);
@@ -45,7 +39,7 @@ export function BansEditor({
         parsed.some((item) => {
           const entry = item as Record<string, unknown>;
           return [entry.uuid, entry.name, entry.reason].some(
-            (value) => value !== undefined && typeof value !== "string"
+            (value) => value !== undefined && typeof value !== "string",
           );
         })
       ) {
@@ -55,7 +49,7 @@ export function BansEditor({
         };
       }
       const normalized = parsed.map(
-        (item) => ({ ...(item as Record<string, unknown>) }) as BanEntry
+        (item) => ({ ...(item as Record<string, unknown>) }) as BanEntry,
       );
       return { bans: normalized, error: null };
     } catch (e) {
@@ -93,7 +87,9 @@ export function BansEditor({
           </p>
         </div>
         <div className="flex justify-end border-t pt-3">
-          <Button size="sm" disabled>Save</Button>
+          <Button size="sm" disabled>
+            Save
+          </Button>
         </div>
       </div>
     );
@@ -110,9 +106,7 @@ export function BansEditor({
 
       <div className="max-h-64 overflow-y-auto space-y-3">
         {bans.length === 0 ? (
-          <p className="text-xs text-muted-foreground py-6 text-center">
-            No bans. Click Add.
-          </p>
+          <p className="text-xs text-muted-foreground py-6 text-center">No bans. Click Add.</p>
         ) : (
           bans.map((ban, i) => (
             <div key={i} className="rounded border p-3 space-y-2">
@@ -131,7 +125,9 @@ export function BansEditor({
               </div>
               <div className="grid gap-2 sm:grid-cols-3">
                 <div className="space-y-1">
-                  <Label htmlFor={`ban-uuid-${i}`} className="text-xs">UUID</Label>
+                  <Label htmlFor={`ban-uuid-${i}`} className="text-xs">
+                    UUID
+                  </Label>
                   <Input
                     id={`ban-uuid-${i}`}
                     value={ban.uuid ?? ""}
@@ -141,7 +137,9 @@ export function BansEditor({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor={`ban-name-${i}`} className="text-xs">Name</Label>
+                  <Label htmlFor={`ban-name-${i}`} className="text-xs">
+                    Name
+                  </Label>
                   <Input
                     id={`ban-name-${i}`}
                     value={ban.name ?? ""}
@@ -151,7 +149,9 @@ export function BansEditor({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor={`ban-reason-${i}`} className="text-xs">Reason</Label>
+                  <Label htmlFor={`ban-reason-${i}`} className="text-xs">
+                    Reason
+                  </Label>
                   <Input
                     id={`ban-reason-${i}`}
                     value={ban.reason ?? ""}

@@ -16,7 +16,8 @@ This module has ZERO project imports: services.settings imports it.
 
 import os
 import sys
-from typing import Mapping, Optional
+from collections.abc import Mapping
+from typing import Optional
 
 APP_DIR_NAME = "HytaleServerManager"
 DATA_DIR_ENV = "HSM_DATA_DIR"
@@ -112,7 +113,9 @@ def registry_dir(*, platform=None, environ=None, home=None) -> str:
 
 
 def downloader_dir(*, platform=None, environ=None, home=None) -> str:
-    return os.path.join(data_dir("downloader", platform=platform, environ=environ, home=home), "downloader")
+    return os.path.join(
+        data_dir("downloader", platform=platform, environ=environ, home=home), "downloader"
+    )
 
 
 def known_roots() -> list[str]:

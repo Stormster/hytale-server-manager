@@ -14,8 +14,8 @@
  * written when its content actually changes.
  */
 import { readFileSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -84,7 +84,9 @@ export function setCargoTomlVersion(text, version) {
 /** Cargo.lock: the version line of this crate's [[package]] entry. */
 export function setCargoLockVersion(text, version, crate = "hytale-server-manager") {
   const escaped = crate.replace(/[-.]/g, "\\$&");
-  const re = new RegExp(`(\\[\\[package\\]\\]\\r?\\nname = "${escaped}"\\r?\\nversion = ")([^"]*)(")`);
+  const re = new RegExp(
+    `(\\[\\[package\\]\\]\\r?\\nname = "${escaped}"\\r?\\nversion = ")([^"]*)(")`,
+  );
   if (!re.test(text)) throw new Error(`no [[package]] entry for ${crate}`);
   return text.replace(re, `$1${version}$3`);
 }
@@ -100,9 +102,11 @@ export function setPythonVersion(text, version) {
 export function readVersions(root = ROOT) {
   const read = (p) => readFileSync(join(root, p), "utf8");
   const lock = JSON.parse(read("package-lock.json"));
-  const cargoToml = read("src-tauri/Cargo.toml").match(/^\[package\][^[]*?^version\s*=\s*"([^"]*)"/m);
+  const cargoToml = read("src-tauri/Cargo.toml").match(
+    /^\[package\][^[]*?^version\s*=\s*"([^"]*)"/m,
+  );
   const cargoLock = read("src-tauri/Cargo.lock").match(
-    /\[\[package\]\]\r?\nname = "hytale-server-manager"\r?\nversion = "([^"]*)"/
+    /\[\[package\]\]\r?\nname = "hytale-server-manager"\r?\nversion = "([^"]*)"/,
   );
   const py = read("backend/config.py").match(/^MANAGER_VERSION\s*=\s*"([^"]*)"/m);
   return {
@@ -167,7 +171,9 @@ function main(argv) {
       console.error("Version mismatch:");
       for (const p of problems) console.error(`  - ${p}`);
       if (expected) {
-        console.error(`Tag and files disagree. Release with "npm run release -- patch" so they match.`);
+        console.error(
+          `Tag and files disagree. Release with "npm run release -- patch" so they match.`,
+        );
       } else {
         console.error(`Run "npm run version:sync" to copy package.json's version everywhere.`);
       }
@@ -180,7 +186,7 @@ function main(argv) {
   console.log(
     changed.length
       ? `Synced version ${version} to ${changed.join(", ")}`
-      : `Version ${version} already in sync`
+      : `Version ${version} already in sync`,
   );
 }
 

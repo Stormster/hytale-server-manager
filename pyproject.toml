@@ -1,0 +1,76 @@
+# Tool configuration for the Python sidecar in backend/. This is not a package:
+# dependencies live in backend/requirements*.in and the sidecar is built by
+# backend/build.spec, which ignores this file.
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["backend"]
+extend-exclude = ["backend/dist", "backend/build"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = [
+    # Line wrapping is the formatter's job; the remaining long lines are strings and comments.
+    "E501",
+    # FastAPI declares File(...), Body(...) and Depends(...) as parameter defaults.
+    "B008",
+    # `raise HTTPException(...)` inside `except` is deliberate; the original error is logged or
+    # not useful to API clients, and chaining it adds nothing.
+    "B904",
+    # `Optional[X]` -> `X | None` is pure churn here (100+ sites) and both spellings are valid.
+    "UP045",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Import-order hacks: these modules set up sys.path, env vars or logging before importing.
+"backend/api/addon_routes.py" = ["E402"]
+# main.py installs the stderr tee before importing the rest; updater.py imports mid-module.
+"backend/main.py" = ["E402"]
+"backend/services/updater.py" = ["E402"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["backend"]
+exclude = ["backend/dist/", "backend/build/", "backend/tests/"]
+mypy_path = "backend"
+explicit_package_bases = true
+ignore_missing_imports = true
+check_untyped_defs = false
+
+# Lenient on purpose: the codebase is mostly unannotated. Every error code is on for new code;
+# the modules below are silenced only for the codes they hit today (checked with
+# `--platform win32` and `--platform linux`). Remove a line once the module is cleaned up.
+# Most are `Optional` narrowing the runtime already guarantees, a variable reused for a
+# different type, or POSIX-only calls (os.killpg, select.poll) that mypy cannot see on Windows.
+[[tool.mypy.overrides]]
+module = "addon_signature"
+disable_error_code = ["attr-defined"]
+
+[[tool.mypy.overrides]]
+module = "api.info"
+disable_error_code = ["assignment"]
+
+[[tool.mypy.overrides]]
+module = "api.server"
+disable_error_code = ["arg-type"]
+
+[[tool.mypy.overrides]]
+module = "main"
+disable_error_code = ["attr-defined"]
+
+[[tool.mypy.overrides]]
+module = "services.nitrado_plugins"
+disable_error_code = ["assignment", "attr-defined"]
+
+[[tool.mypy.overrides]]
+module = "services.server"
+disable_error_code = ["assignment", "attr-defined", "union-attr"]
+
+[[tool.mypy.overrides]]
+module = "utils.java"
+disable_error_code = ["list-item", "return-value"]
+
+[[tool.mypy.overrides]]
+module = "utils.log_buffer"
+disable_error_code = ["union-attr"]

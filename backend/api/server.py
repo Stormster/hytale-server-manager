@@ -5,9 +5,10 @@ Server API routes – start / stop / status / live console SSE.
 import asyncio
 import json
 from collections import deque
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, Body
-from fastapi.responses import StreamingResponse, JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from services import server as server_svc
@@ -19,13 +20,14 @@ router = APIRouter()
 # Per-instance console state – bridges thread callbacks to async SSE subscribers
 # ---------------------------------------------------------------------------
 
+
 class _ConsoleManager:
     # Bounded: a server left running for days must not grow the backend
     # (and every new SSE subscriber's replay) without limit.
     MAX_LINES = 5000
 
     def __init__(self):
-        self.buffer: "deque[str]" = deque(maxlen=self.MAX_LINES)
+        self.buffer: deque[str] = deque(maxlen=self.MAX_LINES)
         self.subscribers: list[asyncio.Queue] = []
         self.server_active = False
         self.last_exit_code: int | None = None
@@ -78,6 +80,7 @@ def _get_console(instance_name: str) -> _ConsoleManager:
 # Endpoints
 # ---------------------------------------------------------------------------
 
+
 @router.get("/status")
 def status():
     running_instance = server_svc.get_running_instance()
@@ -94,20 +97,22 @@ def status():
         # A stopping server stays listed (its process is still up), so every
         # busy check (frontend and Rust) keeps treating it as running.
         stop_progress = server_svc.get_stop_progress(name)
-        running_instances.append({
-            "name": name,
-            "game_port": game_port,
-            "uptime_seconds": round(uptime, 1) if uptime is not None else None,
-            "ram_mb": ram_mb,
-            "cpu_percent": cpu_pct,
-            "stopping": stop_progress is not None,
-            "stop_elapsed_seconds": round(stop_progress[0], 1) if stop_progress else None,
-            # The graceful window of the stop in progress, else the one a stop
-            # would use now; the frontend sizes its waits from it.
-            "stop_timeout_seconds": (
-                stop_progress[1] if stop_progress else server_svc.get_stop_timeout(name)
-            ),
-        })
+        running_instances.append(
+            {
+                "name": name,
+                "game_port": game_port,
+                "uptime_seconds": round(uptime, 1) if uptime is not None else None,
+                "ram_mb": ram_mb,
+                "cpu_percent": cpu_pct,
+                "stopping": stop_progress is not None,
+                "stop_elapsed_seconds": round(stop_progress[0], 1) if stop_progress else None,
+                # The graceful window of the stop in progress, else the one a stop
+                # would use now; the frontend sizes its waits from it.
+                "stop_timeout_seconds": (
+                    stop_progress[1] if stop_progress else server_svc.get_stop_timeout(name)
+                ),
+            }
+        )
     uptime = server_svc.get_uptime_seconds(running_instance) if running_instance else None
     if running_instance and running_instance in usage_cache:
         ram_mb, cpu_pct = usage_cache[running_instance]
@@ -120,11 +125,12 @@ def status():
     per_instance_exit = server_svc.get_per_instance_exit_info()
 
     from services import updater as updater_svc
+
     update_in_progress = updater_svc.get_update_in_progress()
 
     last_exits = {
         name: {
-            "exit_time": datetime.fromtimestamp(ts, tz=timezone.utc).isoformat(),
+            "exit_time": datetime.fromtimestamp(ts, tz=UTC).isoformat(),
             "exit_code": code,
         }
         for name, (ts, code) in per_instance_exit.items()
@@ -137,8 +143,9 @@ def status():
         "running_instances": running_instances,
         "uptime_seconds": round(uptime, 1) if uptime is not None else None,
         "last_exit_time": (
-            datetime.fromtimestamp(last_exit_time, tz=timezone.utc).isoformat()
-            if last_exit_time is not None else None
+            datetime.fromtimestamp(last_exit_time, tz=UTC).isoformat()
+            if last_exit_time is not None
+            else None
         ),
         "last_exit_code": last_exit_code,
         "last_exits": last_exits,
@@ -153,14 +160,12 @@ def status():
 
 def _start_preflight(requested: str | None) -> tuple[str | None, JSONResponse | None]:
     """Blocking checks before a start (settings file, updater state)."""
-    from services.settings import get_active_instance
     from services import updater as updater_svc
+    from services.settings import get_active_instance
 
     inst = requested or get_active_instance()
     if not inst:
-        return None, JSONResponse(
-            {"ok": False, "error": "No instance selected"}, status_code=400
-        )
+        return None, JSONResponse({"ok": False, "error": "No instance selected"}, status_code=400)
     if updater_svc.get_update_in_progress():
         return None, JSONResponse(
             {"ok": False, "error": "Cannot start server while an update is in progress."},
@@ -205,9 +210,7 @@ async def start(body: dict = Body(default=None)):
         )
 
     if result is None:
-        return JSONResponse(
-            {"ok": False, "error": "Failed to start server"}, status_code=500
-        )
+        return JSONResponse({"ok": False, "error": "Failed to start server"}, status_code=500)
 
     return {"ok": True}
 
@@ -230,7 +233,10 @@ def stop(body: dict = Body(default=None)):
             return {"ok": True, "stopping": server_svc.request_stop_all(force=force)}
         if not server_svc.stop_all(force=force):
             return JSONResponse(
-                {"ok": False, "error": "A server process did not stop. Try again, or check the console."},
+                {
+                    "ok": False,
+                    "error": "A server process did not stop. Try again, or check the console.",
+                },
                 status_code=500,
             )
         return {"ok": True}
@@ -241,7 +247,10 @@ def stop(body: dict = Body(default=None)):
     stopped = server_svc.stop(instance_name=instance_name, force=force)
     if not stopped:
         return JSONResponse(
-            {"ok": False, "error": "The server process did not stop. Try again, or check the console."},
+            {
+                "ok": False,
+                "error": "The server process did not stop. Try again, or check the console.",
+            },
             status_code=500,
         )
     return {"ok": True}
@@ -270,6 +279,7 @@ def command(body: dict = Body(...)):
 async def console(instance: str | None = None):
     """SSE stream of live console output. ?instance=Name for specific instance."""
     from services.settings import get_active_instance
+
     inst = instance or get_active_instance()
     if not inst:
         return JSONResponse({"error": "No instance specified"}, status_code=400)
@@ -292,8 +302,8 @@ async def console(instance: str | None = None):
                     elif event_type == "done":
                         yield f"event: done\ndata: {json.dumps({'code': data})}\n\n"
                         break
-                except asyncio.TimeoutError:
-                    yield f"event: ping\ndata: {{}}\n\n"
+                except TimeoutError:
+                    yield "event: ping\ndata: {}\n\n"
         finally:
             if queue in console_mgr.subscribers:
                 console_mgr.subscribers.remove(queue)

@@ -12,7 +12,10 @@ import utils.java as java
 ON_WIN = sys.platform == "win32"
 
 
-def make_java(home, version: str, ):
+def make_java(
+    home,
+    version: str,
+):
     """Create <home>/bin/java that prints a `java -version` banner to stderr."""
     bin_dir = home / "bin"
     bin_dir.mkdir(parents=True)
@@ -22,7 +25,7 @@ def make_java(home, version: str, ):
         exe.write_bytes(b"MZ")
     else:
         exe = bin_dir / "java"
-        exe.write_text(f'#!/bin/sh\necho \'openjdk version "{version}" 2025-01-01\' >&2\n')
+        exe.write_text(f"#!/bin/sh\necho 'openjdk version \"{version}\" 2025-01-01' >&2\n")
         exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     return str(exe)
 
@@ -105,7 +108,9 @@ def test_candidate_configured_executable_path_and_dedupe(tmp_path, monkeypatch):
     monkeypatch.setattr(java.shutil, "which", lambda name, path=None: jh)
     got = java.candidate_paths(
         system_globs=(),
-        configured=jh, platform="linux", environ={"JAVA_HOME": str(tmp_path / "jh")},
+        configured=jh,
+        platform="linux",
+        environ={"JAVA_HOME": str(tmp_path / "jh")},
         home_dir=str(tmp_path / "empty"),
     )
     assert got == [jh]
@@ -121,7 +126,9 @@ def test_windows_uses_exe_and_program_files(tmp_path, monkeypatch):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("ProgramFiles", str(pf))
     monkeypatch.setattr(java.shutil, "which", lambda name, path=None: None)
-    got = java.candidate_paths(system_globs=(), platform="win32", environ={}, home_dir=str(tmp_path))
+    got = java.candidate_paths(
+        system_globs=(), platform="win32", environ={}, home_dir=str(tmp_path)
+    )
     assert got == [adopt, oracle, ms, zulu]
     assert all(p.endswith("java.exe") for p in got)
 
@@ -269,9 +276,13 @@ def test_symlinked_duplicates_are_probed_once(tmp_path, monkeypatch):
     (tmp_path / "jvm" / "default-java").symlink_to(tmp_path / "jvm" / "java-25-openjdk")
     (tmp_path / "usr-bin").mkdir()
     (tmp_path / "usr-bin" / "java").symlink_to(real)
-    monkeypatch.setattr(java.shutil, "which", lambda name, path=None: str(tmp_path / "usr-bin" / "java"))
+    monkeypatch.setattr(
+        java.shutil, "which", lambda name, path=None: str(tmp_path / "usr-bin" / "java")
+    )
     groups = java.candidate_groups(
-        platform="linux", environ={}, home_dir=str(tmp_path / "nohome"),
+        platform="linux",
+        environ={},
+        home_dir=str(tmp_path / "nohome"),
         system_globs=(str(tmp_path / "jvm" / "*"),),
     )
     assert sum(len(g) for g in groups) == 1
@@ -279,6 +290,7 @@ def test_symlinked_duplicates_are_probed_once(tmp_path, monkeypatch):
 
 def test_candidates_ignore_real_system_when_globs_empty(tmp_path, monkeypatch):
     monkeypatch.setattr(java.shutil, "which", lambda name, path=None: None)
-    assert java.candidate_paths(
-        platform="linux", environ={}, home_dir=str(tmp_path), system_globs=()
-    ) == []
+    assert (
+        java.candidate_paths(platform="linux", environ={}, home_dir=str(tmp_path), system_globs=())
+        == []
+    )

@@ -3,8 +3,8 @@
  * Start desktop dev with HSM_ENABLE_REMOTE=1 (Remote sidebar + API routes).
  */
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { config } from "dotenv";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));

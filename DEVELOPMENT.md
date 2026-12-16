@@ -4,27 +4,55 @@
 
 ## One-time setup
 
+Needs Node 22.22.2+ (the script tests import a `.ts` file, and jsdom 31 needs it), Python 3.12 and stable Rust.
+
 ```bash
 cd hytale-server-manager
 npm ci
-pip install -r backend/requirements.txt
+pip install --require-hashes --only-binary=:all: -r backend/requirements.txt -r backend/requirements-build.txt -r backend/requirements-dev.txt
 npm run build:backend    # builds the sidecar that `npm run dev` copies and runs
 copy .env.example .env    # Windows — optional local overrides (cp on Linux)
 ```
 
 ## Commands to remember
 
-| Goal | Command |
-|------|---------|
-| Run desktop app | `npm run dev` |
-| Dev with Remote UI (frozen feature) | `npm run dev:remote` |
-| Backend tests | `npm run test` |
-| Release script tests | `npm run test:scripts` |
-| **Ship a release** | `npm run release -- patch` (or `minor` / `major`), see [Releasing](#releasing) |
-| Build an unsigned installer on this machine | `npm run build:local` |
-| Local installer + VirusTotal | `npm run build:local:vt` |
+| Goal                                        | Command                                                                                                                            |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Run desktop app                             | `npm run dev`                                                                                                                      |
+| Dev with Remote UI (frozen feature)         | `npm run dev:remote`                                                                                                               |
+| All tests (backend, frontend, scripts)      | `npm test`                                                                                                                         |
+| Backend tests (pytest)                      | `npm run test:backend`                                                                                                             |
+| Frontend unit tests (Vitest)                | `npm run test:web`                                                                                                                 |
+| Release script tests                        | `npm run test:scripts`                                                                                                             |
+| Lint and format check (Biome)               | `npm run lint` (fix: `npm run lint:fix`)                                                                                           |
+| Type-check the frontend                     | `npm run typecheck`                                                                                                                |
+| Python lint, format, types                  | `python -m ruff check backend`, `python -m ruff format backend`, `python -m mypy`                                                  |
+| Rust format and lint                        | `cargo fmt --manifest-path src-tauri/Cargo.toml`, `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` |
+| **Ship a release**                          | `npm run release -- patch` (or `minor` / `major`), see [Releasing](#releasing)                                                     |
+| Build an unsigned installer on this machine | `npm run build:local`                                                                                                              |
+| Local installer + VirusTotal                | `npm run build:local:vt`                                                                                                           |
 
 Same tasks via CLI: `.\scripts\hsm.ps1 dev` or `npm run hsm -- dev` (`npm run hsm -- help` lists everything)
+
+## Updating Python dependencies
+
+The sidecar's packages are locked with hashes, and every install site (CI, release, `scripts/build-backend.*`) uses `pip install --require-hashes`. Never edit the `.txt` files by hand.
+
+- `backend/requirements.in`: runtime dependencies (floors only)
+- `backend/requirements-build.in`: PyInstaller. The release job that holds the signing key installs only this and the runtime lock.
+- `backend/requirements-dev.in`: pytest, ruff, mypy. Never installed in the release job.
+
+Both `.in` files are constrained to the pins in `requirements.txt`, so compile the runtime file first.
+
+To change a dependency, edit the `.in` file and regenerate the locks (needs [uv](https://docs.astral.sh/uv/); `pip install uv` in a venv works). The locks are cross-platform (Windows and Linux, x86_64 and aarch64) for Python 3.12:
+
+```bash
+uv pip compile --universal --generate-hashes --python-version 3.12 backend/requirements.in -o backend/requirements.txt
+uv pip compile --universal --generate-hashes --python-version 3.12 backend/requirements-build.in -o backend/requirements-build.txt
+uv pip compile --universal --generate-hashes --python-version 3.12 backend/requirements-dev.in -o backend/requirements-dev.txt
+```
+
+To upgrade everything, add `--upgrade`. Commit the `.in` and `.txt` files together.
 
 ## Releasing
 
@@ -49,8 +77,8 @@ Releases are built by GitHub Actions ([`.github/workflows/release.yml`](.github/
    (edit the notes if you like, see below), and click **Publish release**.
    Nobody sees anything until then: the app and `/releases/latest` ignore drafts.
    Never tick **Set as a pre-release**: `/releases/latest` skips pre-releases, so users would not get it.
-Never create a release by hand either: without the workflow's `latest.json` the in-app update check
-fails, and installed copies only show a link to the release page.
+   Never create a release by hand either: without the workflow's `latest.json` the in-app update check
+   fails, and installed copies only show a link to the release page.
 
 About editing the notes: the workflow copies the generated notes into `latest.json` when it
 creates the draft, and the app's **Updates** page shows that copy. Edits you make to the draft
@@ -117,10 +145,10 @@ servers live outside the install folder and are kept.
 
 The backend refuses to start without a token. To run it by hand:
 
-| Goal | Bash (from `backend/`) | PowerShell (from `backend\`) |
-|------|---------|---------|
-| With auth (send `X-Backend-Token`) | `HYTALE_BACKEND_TOKEN=<any string> python main.py` | `$env:HYTALE_BACKEND_TOKEN='<any string>'; py -3 main.py` |
-| Without auth, for `npm run dev:vite` in a browser | `HSM_DEV_NO_AUTH=1 python main.py` | `$env:HSM_DEV_NO_AUTH='1'; py -3 main.py` |
+| Goal                                              | Bash (from `backend/`)                             | PowerShell (from `backend\`)                              |
+| ------------------------------------------------- | -------------------------------------------------- | --------------------------------------------------------- |
+| With auth (send `X-Backend-Token`)                | `HYTALE_BACKEND_TOKEN=<any string> python main.py` | `$env:HYTALE_BACKEND_TOKEN='<any string>'; py -3 main.py` |
+| Without auth, for `npm run dev:vite` in a browser | `HSM_DEV_NO_AUTH=1 python main.py`                 | `$env:HSM_DEV_NO_AUTH='1'; py -3 main.py`                 |
 
 `HSM_DEV_NO_AUTH=1` works only from source; a built (frozen) backend ignores it.
 CORS allows the Tauri webview origins, plus `http://localhost:1420` when run from source.
@@ -128,12 +156,12 @@ Add more origins with `HSM_ALLOWED_ORIGINS` (comma-separated).
 
 ## You rarely run these directly
 
-| Command | When |
-|---------|------|
+| Command                 | When                                                                                   |
+| ----------------------- | -------------------------------------------------------------------------------------- |
 | `npm run build:backend` | Once before the first `dev`, and after backend code changes. `build:local` runs it too |
-| `npm run version:sync` | Copies `package.json`'s version everywhere; runs on bump and every build |
-| `npm run version:check` | Fails if any version field disagrees (CI runs it on every release tag) |
-| `npm run dev:vite` | Started automatically by Tauri during `dev` |
+| `npm run version:sync`  | Copies `package.json`'s version everywhere; runs on bump and every build               |
+| `npm run version:check` | Fails if any version field disagrees (CI runs it on every release tag)                 |
+| `npm run dev:vite`      | Started automatically by Tauri during `dev`                                            |
 
 ## Legacy script names
 
@@ -145,15 +173,15 @@ Old names still work: `tauri:dev`, `version:bump:patch`, etc.
 
 These need files that are not in this repo, so they fail for other contributors. Ignore them unless you maintain the addon.
 
-| Command | Needs |
-|---------|-------|
+| Command                                          | Needs                                                                                                           |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
 | `npm run dev:addon` / `npm run tauri:dev:addons` | `scripts/tauri-dev-addons.js` (gitignored) and the private sibling repo `../hytale-server-manager-experimental` |
-| `npm run hsm -- addon build` / `addon test` | The same sibling repo (override the path with `HSM_EXPERIMENTAL_ADDON_REPO`) |
+| `npm run hsm -- addon build` / `addon test`      | The same sibling repo (override the path with `HSM_EXPERIMENTAL_ADDON_REPO`)                                    |
 
 `scripts/hsm.mjs` also has `website` and `remote` commands that expect sibling checkouts (`../hytale-manager-website`, `../hytale-remote`).
 
 ## Related repos
 
-| Repo | `hsm` shortcuts |
-|------|-----------------|
+| Repo                    | `hsm` shortcuts    |
+| ----------------------- | ------------------ |
 | hytale-remote (private) | `hsm remote build` |

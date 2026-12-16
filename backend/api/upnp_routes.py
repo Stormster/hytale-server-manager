@@ -12,6 +12,7 @@ def _check_upnp_available() -> bool:
     """Discover UPnP IGD. Returns True if a gateway was found."""
     try:
         import miniupnpc
+
         upnp = miniupnpc.UPnP()
         upnp.discoverdelay = 2000
         return upnp.discover() > 0
@@ -83,7 +84,9 @@ def upnp_forward(req: UPnPForwardRequest):
     Attempt to add router port mappings via UPnP.
     Returns { "results": { "5520:UDP": true, "5620:TCP": false, ... }, "discovery_ok": bool }.
     """
-    ports = [(p.port, p.protocol.upper()) for p in req.ports if p.protocol.upper() in ("TCP", "UDP")]
+    ports = [
+        (p.port, p.protocol.upper()) for p in req.ports if p.protocol.upper() in ("TCP", "UDP")
+    ]
     if not ports:
         return {"results": {}, "discovery_ok": False}
 

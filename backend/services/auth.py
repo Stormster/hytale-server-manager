@@ -4,12 +4,13 @@ Authentication / credential management.
 
 import os
 import threading
-from typing import Callable, Optional
+from collections.abc import Callable
+from typing import Optional
 
+from config import CREDENTIALS_FILE
 from services import downloader as dl
 from services.settings import get_root_dir
 from utils.paths import resolve_root
-from config import CREDENTIALS_FILE
 
 
 def has_credentials() -> bool:

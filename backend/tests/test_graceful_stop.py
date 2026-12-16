@@ -253,7 +253,9 @@ def test_concurrent_stops_join_one_stop_and_kill_once(servers):
 
     assert results == [True, True, True]
     assert len(servers.kills) == 1
-    stopping_lines = [line for line in servers.lines["Hung"] if line.startswith("[Manager] Stopping")]
+    stopping_lines = [
+        line for line in servers.lines["Hung"] if line.startswith("[Manager] Stopping")
+    ]
     assert len(stopping_lines) == 1
 
 
@@ -301,7 +303,9 @@ def test_stop_timeout_setting_is_per_instance_and_clamped(servers):
     assert server_svc.get_stop_timeout("X") == server_svc.DEFAULT_STOP_TIMEOUT_SECONDS
     # Saving RAM settings (what the UI sends) keeps the stop timeout.
     settings.set_instance_server_settings("X", {"stop_timeout_seconds": 120})
-    settings.set_instance_server_settings("X", {"ram_min_gb": 2, "ram_max_gb": 4, "startup_args": []})
+    settings.set_instance_server_settings(
+        "X", {"ram_min_gb": 2, "ram_max_gb": 4, "startup_args": []}
+    )
     assert server_svc.get_stop_timeout("X") == 120
 
 
@@ -391,6 +395,7 @@ def test_request_stop_all_covers_a_restart_after_exit_code_8(servers, monkeypatc
 
 # ---- A relaunched manager must not start a server an old backend is still stopping ----
 
+
 def _spawn(*args):
     import subprocess
 
@@ -422,10 +427,14 @@ def test_old_backend_still_stopping_blocks_start_and_shows_in_status(servers, re
     path, spawn = registry
     old_backend = spawn()
     jvm = spawn("HytaleServer.jar")  # looks like a Hytale server to the PID check
-    path.write_text(json.dumps({
-        "manager_pid": old_backend.pid,
-        "servers": {"World": {"pid": jvm.pid, "port": 5520}},
-    }))
+    path.write_text(
+        json.dumps(
+            {
+                "manager_pid": old_backend.pid,
+                "servers": {"World": {"pid": jvm.pid, "port": 5520}},
+            }
+        )
+    )
 
     assert server_svc.get_servers_stopping_elsewhere() == {"World": jvm.pid}
     inst, error = server_api._start_preflight("World")
@@ -461,11 +470,17 @@ def test_dead_managers_and_unrelated_pids_are_not_stopping_elsewhere(servers, re
     dead = spawn()
     dead.kill()
     dead.wait(5)
-    path.write_text(json.dumps({
-        "manager_pid": dead.pid,
-        "servers": {"Gone": {"pid": unrelated.pid, "port": 5520}},
-        "other_managers": {str(unrelated.pid): {"servers": {"Reused": {"pid": unrelated.pid, "port": 1}}}},
-    }))
+    path.write_text(
+        json.dumps(
+            {
+                "manager_pid": dead.pid,
+                "servers": {"Gone": {"pid": unrelated.pid, "port": 5520}},
+                "other_managers": {
+                    str(unrelated.pid): {"servers": {"Reused": {"pid": unrelated.pid, "port": 1}}}
+                },
+            }
+        )
+    )
     assert server_svc.get_servers_stopping_elsewhere() == {}
     # Our write drops the dead manager's entries.
     server_svc._write_running_registry()
@@ -474,6 +489,7 @@ def test_dead_managers_and_unrelated_pids_are_not_stopping_elsewhere(servers, re
 
 
 # ---- Nothing writes into an instance an old backend is still stopping ----
+
 
 @pytest.fixture
 def elsewhere(servers, monkeypatch):
@@ -493,8 +509,12 @@ def test_single_update_refuses_and_touches_nothing(elsewhere, monkeypatch):
     touched = []
     monkeypatch.setattr(settings, "get_active_instance", lambda: "Busy")
     monkeypatch.setattr(server_svc, "stop", lambda *a, **k: touched.append("stop"))
-    monkeypatch.setattr(updater, "_ensure_cached_server", lambda *a, **k: touched.append("download"))
-    monkeypatch.setattr(updater, "_extract_server_zip_to_instance", lambda *a, **k: touched.append("extract"))
+    monkeypatch.setattr(
+        updater, "_ensure_cached_server", lambda *a, **k: touched.append("download")
+    )
+    monkeypatch.setattr(
+        updater, "_extract_server_zip_to_instance", lambda *a, **k: touched.append("extract")
+    )
     result = {}
     done = threading.Event()
 
@@ -514,13 +534,23 @@ def test_update_all_skips_that_instance_and_updates_the_rest(elsewhere, monkeypa
     import services.updater as updater
 
     extracted = []
-    monkeypatch.setattr(updater, "get_all_instances_update_status", lambda: {"instances": {
-        "Busy": {"update_available": True, "installed_patchline": "release"},
-        "Free": {"update_available": True, "installed_patchline": "release"},
-    }})
+    monkeypatch.setattr(
+        updater,
+        "get_all_instances_update_status",
+        lambda: {
+            "instances": {
+                "Busy": {"update_available": True, "installed_patchline": "release"},
+                "Free": {"update_available": True, "installed_patchline": "release"},
+            }
+        },
+    )
     monkeypatch.setattr(updater, "_ensure_cached_server", lambda *a, **k: "server.zip")
     monkeypatch.setattr(updater.dl, "print_version", lambda patchline: (0, "2026.01.01"))
-    monkeypatch.setattr(updater, "_extract_server_zip_to_instance", lambda zip_path, inst_dir: extracted.append(inst_dir))
+    monkeypatch.setattr(
+        updater,
+        "_extract_server_zip_to_instance",
+        lambda zip_path, inst_dir: extracted.append(inst_dir),
+    )
     monkeypatch.setattr(updater, "save_version_for_instance", lambda *a, **k: None)
     statuses, result = [], {}
     done = threading.Event()

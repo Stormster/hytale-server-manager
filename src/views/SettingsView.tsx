@@ -1,30 +1,29 @@
-import { useState, useCallback, useRef, useEffect } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
+import { useQueryClient } from "@tanstack/react-query";
+import { Download, Folder, FolderOpen, Pencil, Wrench } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { api, subscribeSSE } from "@/api/client";
+import { useAuthStatus, useInvalidateAuth } from "@/api/hooks/useAuth";
+import { useAppInfo, useManagerUpdate } from "@/api/hooks/useInfo";
+import { useInstances, useRenameInstance } from "@/api/hooks/useInstances";
+import { useServerStatus } from "@/api/hooks/useServer";
+import { useSettings, useUpdateSettings } from "@/api/hooks/useSettings";
+import type { AppInfo } from "@/api/types";
 import { AuthFlowDisplay } from "@/components/AuthFlowDisplay";
 import { InfoRow } from "@/components/InfoRow";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogFooter,
 } from "@/components/ui/dialog";
-import { FolderOpen, Pencil, Folder, Wrench, Download } from "lucide-react";
-import { useAuthStatus, useInvalidateAuth } from "@/api/hooks/useAuth";
-import { useAppInfo, useManagerUpdate } from "@/api/hooks/useInfo";
-import { useSettings, useUpdateSettings } from "@/api/hooks/useSettings";
-import { useInstances, useRenameInstance } from "@/api/hooks/useInstances";
-import { useServerStatus } from "@/api/hooks/useServer";
-import { useQueryClient } from "@tanstack/react-query";
-import { subscribeSSE, api } from "@/api/client";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
 import { buildSignInUrl, parseAuthOutput } from "@/lib/authOutput";
 import { openExternalUrl } from "@/lib/openUrl";
-import { toast } from "sonner";
-import type { AppInfo } from "@/api/types";
 
 export function SettingsView() {
   const { data: authStatus } = useAuthStatus();
@@ -93,15 +92,9 @@ export function SettingsView() {
           } else if (event === "done") {
             const code = d.code as number;
             if (code === 0) {
-              setAuthLines((prev) => [
-                ...prev,
-                "Auth refreshed successfully.",
-              ]);
+              setAuthLines((prev) => [...prev, "Auth refreshed successfully."]);
             } else {
-              setAuthLines((prev) => [
-                ...prev,
-                "Auth may have failed. Please try again.",
-              ]);
+              setAuthLines((prev) => [...prev, "Auth may have failed. Please try again."]);
             }
             setAuthRunning(false);
             invalidateAuth();
@@ -112,7 +105,7 @@ export function SettingsView() {
           setAuthRunning(false);
         },
       },
-      { method: "POST" }
+      { method: "POST" },
     );
   }, [invalidateAuth]);
 
@@ -179,7 +172,7 @@ export function SettingsView() {
           setRenameOpen(false);
           setRenameValue("");
         },
-      }
+      },
     );
   };
 
@@ -221,7 +214,7 @@ export function SettingsView() {
           toast.error("Connection error");
         },
       },
-      { method: "POST" }
+      { method: "POST" },
     );
   }, [fetchingDownloader, queryClient]);
 
@@ -229,327 +222,295 @@ export function SettingsView() {
     <div className="flex h-full flex-col">
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-4xl space-y-6 px-6 py-8">
-      <h2 className="text-xl font-bold">Settings</h2>
+          <h2 className="text-xl font-bold">Settings</h2>
 
-      {/* Current instance card */}
-      {activeInstance && activeInstance !== "None" && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <CardTitle className="text-lg">{activeInstance}</CardTitle>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Active server instance
-                </p>
+          {/* Current instance card */}
+          {activeInstance && activeInstance !== "None" && (
+            <Card>
+              <CardHeader>
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <CardTitle className="text-lg">{activeInstance}</CardTitle>
+                    <p className="mt-1 text-sm text-muted-foreground">Active server instance</p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleRenameClick}
+                    className="shrink-0"
+                  >
+                    <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                    Rename
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-5">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                    Location
+                  </Label>
+                  <div className="flex gap-2">
+                    <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-white/10 bg-muted/20 px-3 py-2.5">
+                      <Folder className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      <span className="truncate text-sm text-foreground">
+                        {instancePath || "—"}
+                      </span>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      onClick={handleOpenInstanceFolder}
+                      title="Open folder"
+                      className="shrink-0"
+                    >
+                      <FolderOpen className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+
+                {instance && (
+                  <div className="grid grid-cols-2 gap-4 rounded-lg border border-white/10 bg-muted/10 px-4 py-3">
+                    <div>
+                      <Label className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                        Version
+                      </Label>
+                      <p className="mt-0.5 text-sm font-medium">
+                        {instance.installed ? `v${instance.version}` : "Not installed"}
+                      </p>
+                    </div>
+                    <div>
+                      <Label className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                        Channel
+                      </Label>
+                      <p className="mt-0.5 text-sm font-medium capitalize">{instance.patchline}</p>
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Root directory card */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Servers Root Folder</CardTitle>
+              <p className="text-sm text-muted-foreground">
+                The directory where all server instances are stored.
+              </p>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="space-y-2">
+                <Label htmlFor="settings-root">Path</Label>
+                <div className="flex gap-2">
+                  <input
+                    id="settings-root"
+                    type="text"
+                    value={rootDir}
+                    onChange={(e) => setRootDir(e.target.value)}
+                    className="flex-1 rounded-md border bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                  />
+                  <Button variant="outline" size="icon" onClick={handleBrowseRoot}>
+                    <FolderOpen className="h-4 w-4" />
+                  </Button>
+                </div>
               </div>
               <Button
-                variant="outline"
                 size="sm"
-                onClick={handleRenameClick}
-                className="shrink-0"
+                onClick={handleSaveRoot}
+                disabled={rootDir.trim() === currentRoot || updateSettings.isPending}
               >
-                <Pencil className="mr-1.5 h-3.5 w-3.5" />
-                Rename
+                {updateSettings.isPending ? "Saving..." : "Save"}
               </Button>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                Location
-              </Label>
-              <div className="flex gap-2">
-                <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-white/10 bg-muted/20 px-3 py-2.5">
-                  <Folder className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  <span className="truncate text-sm text-foreground">
-                    {instancePath || "—"}
-                  </span>
-                </div>
+            </CardContent>
+          </Card>
+
+          {/* Nitrado plugins troubleshooting */}
+          {activeInstance && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Nitrado Plugins</CardTitle>
+                <p className="text-sm text-muted-foreground">
+                  Fix common issues with Nitrado WebServer and Query plugins.
+                </p>
+              </CardHeader>
+              <CardContent className="flex flex-wrap gap-2">
                 <Button
+                  size="sm"
                   variant="outline"
-                  size="icon"
-                  onClick={handleOpenInstanceFolder}
-                  title="Open folder"
-                  className="shrink-0"
+                  onClick={handleEnsureWebserverPort}
+                  disabled={running || fixingPort}
+                  className="gap-2"
+                  title="Assign a unique WebServer port. Use when switching instances to avoid port conflicts."
                 >
-                  <FolderOpen className="h-4 w-4" />
+                  <Wrench className="h-4 w-4" />
+                  {fixingPort ? "Updating..." : "Fix port conflict"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleEnsureQueryPermissions}
+                  disabled={fixingPerms}
+                  className="gap-2"
+                  title="Add nitrado.query.web.read.basic to ANONYMOUS. Restart the server for changes to apply."
+                >
+                  {fixingPerms ? "Updating..." : "Fix player count"}
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Auth card */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Authentication</CardTitle>
+              <p className="text-sm text-muted-foreground">
+                Delete stored credentials and re-authenticate with your Hytale account.
+              </p>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p
+                className={`text-sm font-medium ${
+                  authStatus?.has_credentials ? "text-emerald-500" : "text-red-500"
+                }`}
+              >
+                {authStatus?.has_credentials
+                  ? "Credentials found"
+                  : "No credentials \u2013 auth required"}
+              </p>
+              <Button onClick={handleRefreshAuth} disabled={authRunning}>
+                {authRunning ? "Authenticating..." : "Refresh Auth"}
+              </Button>
+              {authLines.length > 0 && <AuthFlowDisplay lines={authLines} className="space-y-3" />}
+            </CardContent>
+          </Card>
+
+          {/* About card */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">About</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              <InfoRow label="Manager version" value={`v${appInfo?.manager_version ?? "..."}`} />
+              <InfoRow
+                label="Latest version"
+                value={
+                  managerUpdate
+                    ? managerUpdate.check_failed
+                      ? `Could not check (${managerUpdate.error ?? "network error"})`
+                      : managerUpdate.update_available
+                        ? `v${managerUpdate.latest_version} (update available!)`
+                        : `v${managerUpdate.latest_version} (up to date)`
+                    : "checking..."
+                }
+              />
+              <InfoRow label="Java" value={appInfo ? appInfo.java_version : "..."} />
+              {appInfo && !appInfo.java_ok && (
+                <div className="pt-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handleRecheckJava}
+                    disabled={checkingJava}
+                  >
+                    {checkingJava ? "Checking..." : "Re-check Java"}
+                  </Button>
+                </div>
+              )}
+              <InfoRow
+                label="Downloader"
+                value={appInfo ? (appInfo.has_downloader ? "Found" : "Not found") : "..."}
+              />
+              {appInfo && !appInfo.has_downloader && (
+                <div className="pt-2">
+                  <Button
+                    size="sm"
+                    onClick={handleFetchDownloader}
+                    disabled={fetchingDownloader}
+                    className="gap-1.5"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    {fetchingDownloader ? "Downloading..." : "Download Hytale downloader"}
+                  </Button>
+                </div>
+              )}
+
+              <div className="pt-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const data = await api<Record<string, unknown>>("/api/debug/diagnostics");
+                      const blob = new Blob([JSON.stringify(data, null, 2)], {
+                        type: "application/json",
+                      });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = `hsm-diagnostics-${Date.now()}.json`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                      toast.success("Diagnostics exported");
+                    } catch (e) {
+                      toast.error((e as Error).message);
+                    }
+                  }}
+                >
+                  Export diagnostic logs
                 </Button>
               </div>
-            </div>
 
-            {instance && (
-              <div className="grid grid-cols-2 gap-4 rounded-lg border border-white/10 bg-muted/10 px-4 py-3">
-                <div>
-                  <Label className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                    Version
-                  </Label>
-                  <p className="mt-0.5 text-sm font-medium">
-                    {instance.installed
-                      ? `v${instance.version}`
-                      : "Not installed"}
-                  </p>
-                </div>
-                <div>
-                  <Label className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                    Channel
-                  </Label>
-                  <p className="mt-0.5 text-sm font-medium capitalize">
-                    {instance.patchline}
-                  </p>
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
+              <Separator className="my-3" />
 
-      {/* Root directory card */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Servers Root Folder</CardTitle>
-          <p className="text-sm text-muted-foreground">
-            The directory where all server instances are stored.
-          </p>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="space-y-2">
-            <Label htmlFor="settings-root">Path</Label>
-            <div className="flex gap-2">
-              <input
-                id="settings-root"
-                type="text"
-                value={rootDir}
-                onChange={(e) => setRootDir(e.target.value)}
-                className="flex-1 rounded-md border bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-              />
-              <Button variant="outline" size="icon" onClick={handleBrowseRoot}>
-                <FolderOpen className="h-4 w-4" />
-              </Button>
-            </div>
-          </div>
-          <Button
-            size="sm"
-            onClick={handleSaveRoot}
-            disabled={
-              rootDir.trim() === currentRoot || updateSettings.isPending
-            }
-          >
-            {updateSettings.isPending ? "Saving..." : "Save"}
-          </Button>
-        </CardContent>
-      </Card>
-
-      {/* Nitrado plugins troubleshooting */}
-      {activeInstance && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Nitrado Plugins</CardTitle>
-            <p className="text-sm text-muted-foreground">
-              Fix common issues with Nitrado WebServer and Query plugins.
-            </p>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={handleEnsureWebserverPort}
-              disabled={running || fixingPort}
-              className="gap-2"
-              title="Assign a unique WebServer port. Use when switching instances to avoid port conflicts."
-            >
-              <Wrench className="h-4 w-4" />
-              {fixingPort ? "Updating..." : "Fix port conflict"}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={handleEnsureQueryPermissions}
-              disabled={fixingPerms}
-              className="gap-2"
-              title="Add nitrado.query.web.read.basic to ANONYMOUS. Restart the server for changes to apply."
-            >
-              {fixingPerms ? "Updating..." : "Fix player count"}
-            </Button>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Auth card */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Authentication</CardTitle>
-          <p className="text-sm text-muted-foreground">
-            Delete stored credentials and re-authenticate with your Hytale
-            account.
-          </p>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <p
-            className={`text-sm font-medium ${
-              authStatus?.has_credentials
-                ? "text-emerald-500"
-                : "text-red-500"
-            }`}
-          >
-            {authStatus?.has_credentials
-              ? "Credentials found"
-              : "No credentials \u2013 auth required"}
-          </p>
-          <Button
-            onClick={handleRefreshAuth}
-            disabled={authRunning}
-          >
-            {authRunning ? "Authenticating..." : "Refresh Auth"}
-          </Button>
-          {authLines.length > 0 && (
-            <AuthFlowDisplay lines={authLines} className="space-y-3" />
-          )}
-        </CardContent>
-      </Card>
-
-      {/* About card */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">About</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          <InfoRow
-            label="Manager version"
-            value={`v${appInfo?.manager_version ?? "..."}`}
-          />
-          <InfoRow
-            label="Latest version"
-            value={
-              managerUpdate
-                ? managerUpdate.check_failed
-                  ? `Could not check (${managerUpdate.error ?? "network error"})`
-                  : managerUpdate.update_available
-                    ? `v${managerUpdate.latest_version} (update available!)`
-                    : `v${managerUpdate.latest_version} (up to date)`
-                : "checking..."
-            }
-          />
-          <InfoRow
-            label="Java"
-            value={
-              appInfo
-                ? appInfo.java_version
-                : "..."
-            }
-          />
-          {appInfo && !appInfo.java_ok && (
-            <div className="pt-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={handleRecheckJava}
-                disabled={checkingJava}
-              >
-                {checkingJava ? "Checking..." : "Re-check Java"}
-              </Button>
-            </div>
-          )}
-          <InfoRow
-            label="Downloader"
-            value={
-              appInfo
-                ? appInfo.has_downloader
-                  ? "Found"
-                  : "Not found"
-                : "..."
-            }
-          />
-          {appInfo && !appInfo.has_downloader && (
-            <div className="pt-2">
-              <Button
-                size="sm"
-                onClick={handleFetchDownloader}
-                disabled={fetchingDownloader}
-                className="gap-1.5"
-              >
-                <Download className="h-3.5 w-3.5" />
-                {fetchingDownloader ? "Downloading..." : "Download Hytale downloader"}
-              </Button>
-            </div>
-          )}
-
-          <div className="pt-2">
-            <Button
-              size="sm"
-              variant="outline"
-              type="button"
-              onClick={async () => {
-                try {
-                  const data = await api<Record<string, unknown>>("/api/debug/diagnostics");
-                  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement("a");
-                  a.href = url;
-                  a.download = `hsm-diagnostics-${Date.now()}.json`;
-                  a.click();
-                  URL.revokeObjectURL(url);
-                  toast.success("Diagnostics exported");
-                } catch (e) {
-                  toast.error((e as Error).message);
-                }
-              }}
-            >
-              Export diagnostic logs
-            </Button>
-          </div>
-
-          <Separator className="my-3" />
-
-          <p className="text-xs text-muted-foreground">
-            <a
-              href="https://github.com/Stormster/hytale-server-manager/issues"
-              target="_blank"
-              rel="noreferrer"
-              className="text-foreground hover:underline"
-            >
-              Report issues on GitHub
-            </a>
-          </p>
-        </CardContent>
-      </Card>
-
-      {/* Rename instance dialog */}
-      <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Rename Instance</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="instance-rename-input">Name</Label>
-              <input
-                id="instance-rename-input"
-                type="text"
-                value={renameValue}
-                onChange={(e) => setRenameValue(e.target.value)}
-                placeholder="My Survival Server"
-                className="w-full rounded-md border bg-transparent px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-              />
-            </div>
-            {renameInstance.isError && (
-              <p className="text-sm text-red-500">
-                {(renameInstance.error as Error).message}
+              <p className="text-xs text-muted-foreground">
+                <a
+                  href="https://github.com/Stormster/hytale-server-manager/issues"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-foreground hover:underline"
+                >
+                  Report issues on GitHub
+                </a>
               </p>
-            )}
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setRenameOpen(false)}>
-                Cancel
-              </Button>
-              <Button
-                onClick={handleRenameSubmit}
-                disabled={!renameValue.trim() || renameInstance.isPending}
-              >
-                {renameInstance.isPending ? "Renaming…" : "Rename"}
-              </Button>
-            </DialogFooter>
-          </div>
-        </DialogContent>
-      </Dialog>
+            </CardContent>
+          </Card>
+
+          {/* Rename instance dialog */}
+          <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Rename Instance</DialogTitle>
+              </DialogHeader>
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="instance-rename-input">Name</Label>
+                  <input
+                    id="instance-rename-input"
+                    type="text"
+                    value={renameValue}
+                    onChange={(e) => setRenameValue(e.target.value)}
+                    placeholder="My Survival Server"
+                    className="w-full rounded-md border bg-transparent px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </div>
+                {renameInstance.isError && (
+                  <p className="text-sm text-red-500">{(renameInstance.error as Error).message}</p>
+                )}
+                <DialogFooter>
+                  <Button variant="outline" onClick={() => setRenameOpen(false)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    onClick={handleRenameSubmit}
+                    disabled={!renameValue.trim() || renameInstance.isPending}
+                  >
+                    {renameInstance.isPending ? "Renaming…" : "Rename"}
+                  </Button>
+                </DialogFooter>
+              </div>
+            </DialogContent>
+          </Dialog>
         </div>
       </div>
     </div>

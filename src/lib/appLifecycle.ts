@@ -4,14 +4,14 @@ import { invoke } from "@tauri-apps/api/core";
 import { getAuthHeaders, getBaseUrl } from "@/api/client";
 import type { ServerStatus } from "@/api/types";
 import {
-  IDLE,
   activityFromStatus,
   canExitAfter,
   createStopDeadline,
-  stoppingServersFromStatus,
+  IDLE,
   type ServerActivity,
   type StopOutcome,
   type StoppingServer,
+  stoppingServersFromStatus,
 } from "@/lib/serverActivity";
 
 export { canExitAfter, countRunningFromStatus, type StopOutcome } from "@/lib/serverActivity";
@@ -100,7 +100,10 @@ async function fetchStatus(signal?: AbortSignal): Promise<ServerStatus> {
   const onAbort = () => ctrl.abort();
   signal?.addEventListener("abort", onAbort, { once: true });
   try {
-    const res = await fetch(`${base}/api/server/status`, { headers: authHeaders, signal: ctrl.signal });
+    const res = await fetch(`${base}/api/server/status`, {
+      headers: authHeaders,
+      signal: ctrl.signal,
+    });
     if (!res.ok) throw new Error(`status ${res.status}`);
     return (await res.json()) as ServerStatus;
   } finally {
@@ -195,7 +198,10 @@ export async function forceStopAllServers(): Promise<void> {
  * Wait until `instance` is no longer running (after a stop request).
  * Resolves true once it is gone, false on timeout or if the backend can't be asked.
  */
-export async function waitForServerStopped(instance: string, signal?: AbortSignal): Promise<boolean> {
+export async function waitForServerStopped(
+  instance: string,
+  signal?: AbortSignal,
+): Promise<boolean> {
   const startedAt = Date.now();
   const deadlineFor = createStopDeadline(startedAt);
   let failures = 0;
@@ -250,7 +256,7 @@ export async function finishLifecycleAction(action: LifecycleAction): Promise<vo
  */
 export async function performLifecycleAction(
   action: LifecycleAction,
-  options: StopWaitOptions = {}
+  options: StopWaitOptions = {},
 ): Promise<StopOutcome> {
   let outcome: StopOutcome;
   try {

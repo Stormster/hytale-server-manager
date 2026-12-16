@@ -5,8 +5,8 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { config } from "dotenv";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -111,7 +111,9 @@ switch (cmd) {
     npmScript(cmd);
     break;
   case "release:full":
-    console.error('"release:full" is now "build:local:vt" (local build + VirusTotal). Real releases: hsm release patch|minor|major');
+    console.error(
+      '"release:full" is now "build:local:vt" (local build + VirusTotal). Real releases: hsm release patch|minor|major',
+    );
     process.exit(1);
     break;
   case "bump:patch":
@@ -129,10 +131,14 @@ switch (cmd) {
     break;
   case "test":
     if (rest.includes("--setup-only")) {
-      process.exit(run(pythonCmd(appRoot), ["-m", "pytest", "backend/tests", "-q"], { cwd: appRoot }));
+      process.exit(
+        run(pythonCmd(appRoot), ["-m", "pytest", "backend/tests", "-q"], { cwd: appRoot }),
+      );
     } else {
       let code = 0;
-      if (run(pythonCmd(appRoot), ["-m", "pytest", "backend/tests", "-q"], { cwd: appRoot }) !== 0) {
+      if (
+        run(pythonCmd(appRoot), ["-m", "pytest", "backend/tests", "-q"], { cwd: appRoot }) !== 0
+      ) {
         code = 1;
       }
       if (existsSync(join(websiteRepo, "package.json"))) {
@@ -159,9 +165,15 @@ switch (cmd) {
       const frontendDir = join(experimentalRepo, "frontend");
       runOrExit("npm", ["ci"], { cwd: frontendDir });
       runOrExit("npm", ["run", "build"], { cwd: frontendDir });
-      process.exit(run(pythonCmd(experimentalRepo), ["-m", "build", "--wheel"], { cwd: experimentalRepo }));
+      process.exit(
+        run(pythonCmd(experimentalRepo), ["-m", "build", "--wheel"], { cwd: experimentalRepo }),
+      );
     } else if (rest[0] === "test") {
-      process.exit(run(pythonCmd(experimentalRepo), ["-m", "pytest", "tests", "-q"], { cwd: experimentalRepo }));
+      process.exit(
+        run(pythonCmd(experimentalRepo), ["-m", "pytest", "tests", "-q"], {
+          cwd: experimentalRepo,
+        }),
+      );
     } else {
       console.error("Usage: hsm addon build|test");
       process.exit(1);
@@ -184,7 +196,7 @@ switch (cmd) {
           run("powershell", ["-File", join(remoteRepo, "build.ps1"), "clean", "package"], {
             cwd: remoteRepo,
             shell: true,
-          })
+          }),
         );
       }
       process.exit(run(join(remoteRepo, "mvnw"), ["clean", "package"], { cwd: remoteRepo }));

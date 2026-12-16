@@ -36,16 +36,18 @@ export function useAddRemoteConnection() {
 export function useRemoteCommand() {
   return useMutation({
     mutationFn: (body: { connection_id: string; command: string }) =>
-      api<{ output?: string; timed_out?: boolean; error?: string }>(
-        "/api/remote/command",
-        { method: "POST", body: JSON.stringify(body) }
-      ),
+      api<{ output?: string; timed_out?: boolean; error?: string }>("/api/remote/command", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
   });
 }
 
 export function useTestRemoteInfo() {
   return useMutation({
     mutationFn: (connection_id: string) =>
-      api<Record<string, unknown>>(`/api/remote/info?connection_id=${encodeURIComponent(connection_id)}`),
+      api<Record<string, unknown>>(
+        `/api/remote/info?connection_id=${encodeURIComponent(connection_id)}`,
+      ),
   });
 }

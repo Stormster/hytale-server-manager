@@ -1,8 +1,8 @@
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../client";
-import { useSettings } from "./useSettings";
+import type { UpdaterFullStatus, UpdaterLocalStatus } from "../types";
 import { useInstances } from "./useInstances";
-import type { UpdaterLocalStatus, UpdaterFullStatus } from "../types";
+import { useSettings } from "./useSettings";
 
 export interface InstanceUpdateInfo {
   update_available: boolean;

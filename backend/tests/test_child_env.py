@@ -146,7 +146,13 @@ def test_every_subprocess_call_passes_child_env():
 def test_guard_finds_the_known_spawn_sites():
     """The guard must actually see the spawn sites (JVM, open-path, netsh, ...)."""
     count = 0
-    for rel in ("services/server.py", "utils/process.py", "api/info.py", "api/settings_routes.py", "utils/java.py"):
+    for rel in (
+        "services/server.py",
+        "utils/process.py",
+        "api/info.py",
+        "api/settings_routes.py",
+        "utils/java.py",
+    ):
         tree = ast.parse((BACKEND_DIR / rel).read_text(encoding="utf-8"))
         count += sum(
             1

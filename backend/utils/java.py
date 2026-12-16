@@ -16,7 +16,8 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Mapping, Optional, Sequence
+from collections.abc import Mapping, Sequence
+from typing import Optional
 
 from utils.process import child_env
 
@@ -62,7 +63,9 @@ def _exe_name(platform: str) -> str:
 LINUX_SYSTEM_GLOBS = ("/usr/lib/jvm/*", "/opt/*jdk*")
 
 
-def _home_candidates(home_dir: str, platform: str, system_globs: Optional[Sequence[str]] = None) -> list[str]:
+def _home_candidates(
+    home_dir: str, platform: str, system_globs: Optional[Sequence[str]] = None
+) -> list[str]:
     """Java home directories (containing bin/java) from well-known install folders."""
     patterns: list[str] = []
     if platform == "win32":
@@ -128,7 +131,9 @@ def candidate_groups(
     cfg = []
     if configured:
         # Either the executable itself or a Java home directory.
-        cfg.append(configured if os.path.isfile(configured) else os.path.join(configured, "bin", exe))
+        cfg.append(
+            configured if os.path.isfile(configured) else os.path.join(configured, "bin", exe)
+        )
     java_home = (environ.get("JAVA_HOME") or "").strip()
     jh = [os.path.join(java_home, "bin", exe)] if java_home else []
     on_path = [shutil.which("java", path=environ.get("PATH"))]

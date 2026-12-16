@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import requests
-from fastapi import APIRouter, File, HTTPException, Header, UploadFile
+from fastapi import APIRouter, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
@@ -22,10 +22,10 @@ from services import settings as app_settings
 
 router = APIRouter(prefix="/api/addon", tags=["addon"])
 
-from services.hytalemanager_client import SITE_BASE_URL, request_site_json
+from fastapi import Form
 
 from addon_signature import check_addon_signature
-from fastapi import Form
+from services.hytalemanager_client import request_site_json
 
 ADDON_FILENAME = "experimental_addon.whl"
 ADDON_PLUGIN_ID = "experimental_addon"
@@ -196,9 +196,7 @@ def install_experimental_addon_from_site(body: InstallFromSiteBody):
     """
     effective_key = _normalize_license_key(body.license_key)
     site_current = (
-        ""
-        if body.force_reinstall
-        else _resolved_current_version_for_site(body.current_version)
+        "" if body.force_reinstall else _resolved_current_version_for_site(body.current_version)
     )
     check = request_site_json(
         "/api/addon/update/check",
@@ -247,7 +245,9 @@ def install_experimental_addon_from_site(body: InstallFromSiteBody):
     dest = addons_dir / ADDON_FILENAME
     backup = addons_dir / f"{ADDON_FILENAME}.bak"
 
-    tmp_fd, tmp_path = tempfile.mkstemp(prefix="experimental_addon_", suffix=".whl", dir=str(addons_dir))
+    tmp_fd, tmp_path = tempfile.mkstemp(
+        prefix="experimental_addon_", suffix=".whl", dir=str(addons_dir)
+    )
     os.close(tmp_fd)
     tmp = Path(tmp_path)
 

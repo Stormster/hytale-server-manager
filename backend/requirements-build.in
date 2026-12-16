@@ -1,0 +1,6 @@
+# Tools needed to build the sidecar (PyInstaller). The release job that holds the app-update
+# signing key installs only requirements.txt and this file's lock. Edit here, then regenerate
+# requirements-build.txt (see DEVELOPMENT.md, "Updating Python dependencies").
+# Pins in requirements.txt win, so both files always agree on shared packages.
+-c requirements.txt
+pyinstaller>=6.0.0
