@@ -201,7 +201,7 @@ function InstancePopoverContent({
               placeholder="Search instances…"
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
-              className="w-full rounded-md border-0 bg-muted/50 py-2 pl-8 pr-3 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+              className="w-full rounded-md border-0 bg-muted/50 py-2 pl-8 pr-3 text-sm placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-ring"
             />
           </div>
         </div>

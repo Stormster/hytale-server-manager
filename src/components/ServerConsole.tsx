@@ -299,7 +299,7 @@ export function ServerConsole({
             lines.map((line, i) => (
               <div
                 key={i}
-                className="text-zinc-300 leading-relaxed whitespace-pre-wrap break-words"
+                className="text-zinc-300 leading-relaxed whitespace-pre-wrap wrap-break-word"
               >
                 {parseLine(line)}
               </div>
@@ -315,7 +315,7 @@ export function ServerConsole({
               type="button"
               onClick={() => setCommandsOpen(!commandsOpen)}
               className={cn(
-                "rounded-md border border-white/20 bg-zinc-900 px-3 py-2 font-mono text-sm flex items-center gap-1.5 hover:bg-zinc-800 focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50",
+                "rounded-md border border-white/20 bg-zinc-900 px-3 py-2 font-mono text-sm flex items-center gap-1.5 hover:bg-zinc-800 focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-50",
                 commandsOpen && "bg-zinc-800",
               )}
               disabled={sending}
@@ -454,7 +454,7 @@ export function ServerConsole({
               onChange={(e) => handleCommandChange(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder={!helperText ? "Type a command..." : undefined}
-              className="flex-1 min-w-0 rounded-md border border-white/20 bg-zinc-900 px-3 py-2 font-mono text-sm placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex-1 min-w-0 rounded-md border border-white/20 bg-zinc-900 px-3 py-2 font-mono text-sm placeholder:text-zinc-500 focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-50 disabled:cursor-not-allowed"
               disabled={sending || !running}
             />
             {helperText && (

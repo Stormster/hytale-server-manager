@@ -233,7 +233,7 @@ export function InstallServerDialog({ open, onOpenChange, onSuccess }: Props) {
                   )}
                 </div>
                 {statusLog.length > 0 ? (
-                  <pre className="text-xs text-muted-foreground font-mono bg-background/50 rounded p-2 max-h-24 overflow-y-auto whitespace-pre-wrap break-words">
+                  <pre className="text-xs text-muted-foreground font-mono bg-background/50 rounded p-2 max-h-24 overflow-y-auto whitespace-pre-wrap wrap-break-word">
                     {statusLog.join("\n")}
                   </pre>
                 ) : (

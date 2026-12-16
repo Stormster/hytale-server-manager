@@ -169,7 +169,7 @@ export function AddServerDialog({ open, onOpenChange }: Props) {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="My Survival Server"
-                className="w-full rounded-md border bg-transparent px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full rounded-md border bg-transparent px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
               />
             </div>
 
@@ -262,7 +262,7 @@ export function AddServerDialog({ open, onOpenChange }: Props) {
                   )}
                 </div>
                 {statusLog.length > 0 ? (
-                  <pre className="text-xs text-muted-foreground font-mono bg-background/50 rounded p-2 max-h-24 overflow-y-auto whitespace-pre-wrap break-words">
+                  <pre className="text-xs text-muted-foreground font-mono bg-background/50 rounded p-2 max-h-24 overflow-y-auto whitespace-pre-wrap wrap-break-word">
                     {statusLog.join("\n")}
                   </pre>
                 ) : (
