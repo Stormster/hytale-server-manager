@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- **Node.js** 22+
+- **Node.js** 22.12+
 - **Rust** (stable) — for Tauri
 - **Python** 3.12+ — for the FastAPI backend
 - On Linux: WebKit/GTK dev packages (see `.github/workflows/build.yml`)

@@ -8,6 +8,10 @@ on:
     types: [published]
   workflow_dispatch: {}
 
+concurrency:
+  group: badges
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
