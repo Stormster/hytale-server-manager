@@ -1,0 +1,346 @@
+"""Graceful stop: a server that is still saving after `stop` must not be
+killed before the graceful timeout, stop() must return as soon as it exits,
+and stop_all() must stop servers in parallel. Small Python children stand in
+for the JVM; they exit with code 7 on their own, so a different code means
+they were killed (taskkill gives 1 on Windows, SIGTERM -15 on POSIX)."""
+
+import sys
+import textwrap
+import threading
+import time
+
+import pytest
+
+import services.nitrado_plugins as nitrado
+import services.ports as ports
+import services.server as server_svc
+import services.settings as settings
+import utils.java as java_util
+
+CLEAN_EXIT = 7
+
+
+def saver(save_seconds: float, exit_code: int = CLEAN_EXIT) -> str:
+    """Exits `save_seconds` after it reads `stop` (a world save that takes that long)."""
+    return f"""
+        import sys, time
+        print("ready", flush=True)
+        for line in sys.stdin:
+            if line.strip() == "stop":
+                print("saving", flush=True)
+                time.sleep({save_seconds})
+                print("saved", flush=True)
+                sys.exit({exit_code})
+        """
+
+
+# Reads `stop` and carries on: a hung server.
+IGNORES_STOP = """
+    import sys, time
+    print("ready", flush=True)
+    for line in sys.stdin:
+        pass
+    while True:
+        time.sleep(1)
+    """
+
+
+@pytest.fixture
+def servers(monkeypatch, tmp_path):
+    settings_dir = tmp_path / "appdata" / "HytaleServerManager"
+    settings_dir.mkdir(parents=True)
+    monkeypatch.setattr(settings, "_SETTINGS_DIR", str(settings_dir))
+    monkeypatch.setattr(settings, "_SETTINGS_FILE", str(settings_dir / "settings.json"))
+    monkeypatch.setattr(settings, "_cache", None)
+    monkeypatch.setattr(settings, "_migrated", False)
+    root = tmp_path / "servers"
+    root.mkdir()
+    settings.set_root_dir(str(root))
+
+    scripts: dict[str, str] = {}
+    monkeypatch.setattr(ports, "assign_port_for_instance", lambda name: (5520, 5620))
+    monkeypatch.setattr(nitrado, "set_webserver_port_from_game", lambda *a, **k: None)
+    monkeypatch.setattr(java_util, "get_java_executable", lambda: sys.executable)
+    monkeypatch.setattr(
+        server_svc,
+        "_build_java_cmd",
+        lambda name, port, java_exe="java": [sys.executable, "-c", textwrap.dedent(scripts[name])],
+    )
+    monkeypatch.setattr(server_svc, "get_players", lambda: None)
+
+    kills: list[int] = []
+    real_kill = server_svc._kill_process_tree
+
+    def counting_kill(proc):
+        kills.append(proc.pid)
+        real_kill(proc)
+
+    monkeypatch.setattr(server_svc, "_kill_process_tree", counting_kill)
+
+    class Harness:
+        def __init__(self):
+            self.kills = kills
+            self.lines: dict[str, list[str]] = {}
+            self.exit_codes: dict[str, int] = {}
+            self.done: dict[str, threading.Event] = {}
+
+        def start(self, name: str, script: str) -> None:
+            (root / name / "Server").mkdir(parents=True, exist_ok=True)
+            scripts[name] = script
+            lines = self.lines.setdefault(name, [])
+            done = self.done.setdefault(name, threading.Event())
+
+            def on_done(rc):
+                self.exit_codes[name] = rc
+                done.set()
+
+            assert server_svc.start(name, on_output=lines.append, on_done=on_done) is not None
+            deadline = time.monotonic() + 15
+            while "ready" not in lines:
+                assert time.monotonic() < deadline, f"{name} never became ready: {lines}"
+                time.sleep(0.02)
+
+        def wait_done(self, name: str, timeout: float = 15) -> int:
+            assert self.done[name].wait(timeout), f"{name} worker did not finish"
+            return self.exit_codes[name]
+
+    yield Harness()
+
+    with server_svc._server_lock:
+        entries = list(server_svc._server_processes.values())
+    for entry in entries:
+        try:
+            entry.process.kill()
+        except OSError:
+            pass
+    for entry in entries:
+        try:
+            entry.process.wait(timeout=5)
+        except Exception:
+            pass
+    server_svc._stop_jobs.clear()
+    server_svc._stop_requested.clear()
+
+
+def test_slow_save_within_default_timeout_is_not_killed(servers):
+    # The old stop() killed after 8 s. A 20 s save under the default window
+    # must finish on its own, and stop() must return right after it exits.
+    servers.start("Big", saver(20))
+    t0 = time.monotonic()
+    assert server_svc.stop("Big") is True
+    elapsed = time.monotonic() - t0
+
+    assert servers.kills == []
+    assert servers.wait_done("Big") == CLEAN_EXIT
+    assert "saved" in servers.lines["Big"]
+    assert 19 <= elapsed < 25, elapsed
+    assert server_svc.DEFAULT_STOP_TIMEOUT_SECONDS > 20
+
+
+def test_stop_returns_as_soon_as_the_process_exits(servers):
+    servers.start("Quick", saver(0.5))
+    t0 = time.monotonic()
+    assert server_svc.stop("Quick", timeout=30) is True
+    assert time.monotonic() - t0 < 5
+    assert servers.kills == []
+    assert servers.wait_done("Quick") == CLEAN_EXIT
+
+
+def test_server_ignoring_stop_is_killed_after_the_timeout(servers):
+    servers.start("Hung", IGNORES_STOP)
+    t0 = time.monotonic()
+    assert server_svc.stop("Hung", timeout=1.5) is True
+    elapsed = time.monotonic() - t0
+
+    assert elapsed >= 1.5
+    assert len(servers.kills) == 1
+    assert servers.wait_done("Hung") != CLEAN_EXIT
+    assert any("did not stop within" in line for line in servers.lines["Hung"])
+    assert not server_svc.is_instance_running("Hung")
+
+
+def test_stop_all_stops_servers_in_parallel(servers):
+    for name in ("A", "B", "C"):
+        servers.start(name, saver(3))
+    t0 = time.monotonic()
+    assert server_svc.stop_all(timeout=30) is True
+    elapsed = time.monotonic() - t0
+
+    # Sequential would take ~9 s.
+    assert 2.5 <= elapsed < 6, elapsed
+    assert servers.kills == []
+    for name in ("A", "B", "C"):
+        assert servers.wait_done(name) == CLEAN_EXIT
+    assert server_svc.get_running_instances() == []
+
+
+def test_stop_all_hung_servers_take_one_timeout(servers):
+    for name in ("A", "B", "C"):
+        servers.start(name, IGNORES_STOP)
+    t0 = time.monotonic()
+    assert server_svc.stop_all(timeout=2) is True
+    elapsed = time.monotonic() - t0
+
+    # Sequential would take 3 x (2 s + kill).
+    assert 2 <= elapsed < 2 + server_svc.KILL_GRACE_SECONDS, elapsed
+    assert len(servers.kills) == 3
+
+
+def test_stopping_state_is_visible_in_status(servers):
+    from api import server as server_api
+
+    servers.start("Saving", saver(3))
+    before = server_api.status()
+    [entry] = before["running_instances"]
+    assert entry["stopping"] is False
+    assert entry["stop_elapsed_seconds"] is None
+    assert entry["stop_timeout_seconds"] == server_svc.DEFAULT_STOP_TIMEOUT_SECONDS
+
+    assert server_svc.request_stop("Saving", timeout=30) is True
+    deadline = time.monotonic() + 5
+    while server_svc.get_stop_progress("Saving") is None:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    time.sleep(0.5)
+
+    during = server_api.status()
+    # Still listed and running, so every busy check keeps holding.
+    assert during["running"] is True
+    [entry] = during["running_instances"]
+    assert entry["name"] == "Saving"
+    assert entry["stopping"] is True
+    assert entry["stop_timeout_seconds"] == 30
+    assert 0 < entry["stop_elapsed_seconds"] < 30
+
+    assert servers.wait_done("Saving") == CLEAN_EXIT
+    deadline = time.monotonic() + 5
+    while server_svc.get_stop_progress("Saving") is not None:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    after = server_api.status()
+    assert after["running_instances"] == []
+    assert servers.kills == []
+
+
+def test_request_stop_returns_immediately(servers):
+    servers.start("Slow", saver(2))
+    t0 = time.monotonic()
+    assert server_svc.request_stop("Slow", timeout=30) is True
+    assert time.monotonic() - t0 < 0.5
+    # A second request joins the stop in progress instead of starting another.
+    assert server_svc.request_stop("Slow", timeout=30) is True
+    assert servers.wait_done("Slow") == CLEAN_EXIT
+    assert servers.lines["Slow"].count("saving") == 1
+    assert servers.kills == []
+    assert server_svc.request_stop("Slow") is False  # no longer running
+
+
+def test_concurrent_stops_join_one_stop_and_kill_once(servers):
+    servers.start("Hung", IGNORES_STOP)
+    results = []
+
+    def stopper():
+        results.append(server_svc.stop("Hung", timeout=2))
+
+    threads = [threading.Thread(target=stopper) for _ in range(3)]
+    for t in threads:
+        t.start()
+        time.sleep(0.1)
+    for t in threads:
+        t.join(30)
+
+    assert results == [True, True, True]
+    assert len(servers.kills) == 1
+    stopping_lines = [line for line in servers.lines["Hung"] if line.startswith("[Manager] Stopping")]
+    assert len(stopping_lines) == 1
+
+
+def test_force_stop_kills_a_stop_in_progress_at_once(servers):
+    servers.start("Hung", IGNORES_STOP)
+    assert server_svc.request_stop("Hung", timeout=60) is True
+    deadline = time.monotonic() + 5
+    while server_svc.get_stop_progress("Hung") is None:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+
+    t0 = time.monotonic()
+    assert server_svc.stop("Hung", force=True) is True
+    assert time.monotonic() - t0 < 10
+    assert servers.wait_done("Hung") != CLEAN_EXIT
+    assert any("Force-stopping" in line for line in servers.lines["Hung"])
+    deadline = time.monotonic() + 5
+    while server_svc.get_stop_progress("Hung") is not None:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+
+
+def test_exit_code_8_during_stop_does_not_restart(servers):
+    # rc 8 asks the launcher to restart (update applied); after a user stop
+    # it must not bring the server back.
+    servers.start("Upd", saver(0.5, exit_code=8))
+    assert server_svc.stop("Upd", timeout=30) is True
+    assert servers.wait_done("Upd") == 8
+    time.sleep(0.5)
+    assert not server_svc.is_instance_running("Upd")
+    assert sum(1 for line in servers.lines["Upd"] if line.startswith("[Launcher] Starting")) == 1
+
+
+def test_stop_timeout_setting_is_per_instance_and_clamped(servers):
+    assert server_svc.get_stop_timeout("X") == server_svc.DEFAULT_STOP_TIMEOUT_SECONDS
+    settings.set_instance_server_settings("X", {"stop_timeout_seconds": 45})
+    assert server_svc.get_stop_timeout("X") == 45
+    settings.set_instance_server_settings("X", {"stop_timeout_seconds": 1})
+    assert server_svc.get_stop_timeout("X") == server_svc.MIN_STOP_TIMEOUT_SECONDS
+    settings.set_instance_server_settings("X", {"stop_timeout_seconds": 99999})
+    assert server_svc.get_stop_timeout("X") == server_svc.MAX_STOP_TIMEOUT_SECONDS
+    settings.set_instance_server_settings("X", {"stop_timeout_seconds": "nonsense"})
+    assert server_svc.get_stop_timeout("X") == server_svc.DEFAULT_STOP_TIMEOUT_SECONDS
+    settings.set_instance_server_settings("X", {"stop_timeout_seconds": None})
+    assert server_svc.get_stop_timeout("X") == server_svc.DEFAULT_STOP_TIMEOUT_SECONDS
+    # Saving RAM settings (what the UI sends) keeps the stop timeout.
+    settings.set_instance_server_settings("X", {"stop_timeout_seconds": 120})
+    settings.set_instance_server_settings("X", {"ram_min_gb": 2, "ram_max_gb": 4, "startup_args": []})
+    assert server_svc.get_stop_timeout("X") == 120
+
+
+def test_stop_route_without_wait_returns_at_once(servers):
+    from api import server as server_api
+
+    servers.start("Route", saver(2))
+    t0 = time.monotonic()
+    assert server_api.stop({"instance": "Route", "wait": False}) == {"ok": True}
+    assert time.monotonic() - t0 < 0.5
+    assert servers.wait_done("Route") == CLEAN_EXIT
+    assert servers.kills == []
+
+
+def test_game_server_update_waits_for_the_whole_graceful_stop(monkeypatch):
+    """updater.perform_update must not touch files until stop() has returned."""
+    import services.updater as updater
+
+    events = []
+    running = {"Inst": True}
+
+    def slow_stop(instance_name=None, **_kw):
+        events.append("stop-begin")
+        time.sleep(1.0)  # a world save
+        running[instance_name] = False
+        events.append("stop-end")
+        return True
+
+    def files(*_a, **_kw):
+        events.append("files")
+        raise RuntimeError("stop here")
+
+    monkeypatch.setattr(server_svc, "is_running", lambda: running["Inst"])
+    monkeypatch.setattr(server_svc, "is_instance_running", lambda name: running.get(name, False))
+    monkeypatch.setattr(server_svc, "stop", slow_stop)
+    monkeypatch.setattr(settings, "get_active_instance", lambda: "Inst")
+    monkeypatch.setattr(settings, "get_root_dir", lambda: "")
+    monkeypatch.setattr(updater, "_ensure_cached_server", files)
+
+    done = threading.Event()
+    th = updater.perform_update(on_done=lambda ok, msg, extra: done.set())
+    assert done.wait(10)
+    th.join(5)
+    assert events == ["stop-begin", "stop-end", "files"]

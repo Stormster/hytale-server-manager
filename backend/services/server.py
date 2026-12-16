@@ -19,7 +19,13 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from config import SERVER_DIR, SERVER_JAR
-from services.settings import get_active_instance, get_instance_server_settings_for
+from services.settings import (
+    STOP_TIMEOUT_MAX_SECONDS,
+    STOP_TIMEOUT_MIN_SECONDS,
+    clamp_stop_timeout,
+    get_active_instance,
+    get_instance_server_settings_for,
+)
 from utils.paths import resolve_instance, resolve_instance_by_name
 from utils.process import child_env
 
@@ -46,6 +52,33 @@ _stop_requested: set[str] = set()
 _last_exit_time: Optional[float] = None
 _last_exit_code: Optional[int] = None
 _per_instance_exit: dict[str, tuple[float, int]] = {}  # instance -> (time, code)
+
+# ---------------------------------------------------------------------------
+# Graceful stop. A Hytale server saves the world while it shuts down, so a
+# force-kill before it exits can cut a save off. stop() waits this long after
+# sending `stop` before it kills the process tree. Per instance it can be set
+# as instance_server_settings[<name>]["stop_timeout_seconds"].
+# ---------------------------------------------------------------------------
+DEFAULT_STOP_TIMEOUT_SECONDS = 90.0
+# Allowed range of the per-instance setting (clamped in services/settings.py).
+MIN_STOP_TIMEOUT_SECONDS = STOP_TIMEOUT_MIN_SECONDS
+MAX_STOP_TIMEOUT_SECONDS = STOP_TIMEOUT_MAX_SECONDS
+# Upper bound of the kill phase after the graceful window (taskkill 5 s +
+# wait 2 s on Windows; SIGTERM wait 4 s + SIGKILL + wait 2 s on POSIX).
+# The frontend adds the same allowance (src/lib/serverActivity.ts).
+KILL_GRACE_SECONDS = 15.0
+
+
+@dataclass
+class _StopJob:
+    """One stop in progress for an instance. Later stop() calls join it."""
+
+    started: float
+    timeout: float
+    done: threading.Event = field(default_factory=threading.Event)
+
+
+_stop_jobs: dict[str, _StopJob] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -654,35 +687,37 @@ def send_command(text: str, instance_name: Optional[str] = None) -> bool:
         return False
 
 
-def stop_all() -> None:
-    """Stop all running server instances."""
-    for name in list(get_running_instances()):
-        stop(instance_name=name)
+def get_stop_timeout(instance_name: Optional[str]) -> float:
+    """Seconds stop() waits for this instance to save and exit before killing it."""
+    configured = None
+    if instance_name:
+        try:
+            configured = get_instance_server_settings_for(instance_name).get("stop_timeout_seconds")
+        except Exception:
+            configured = None
+    seconds = clamp_stop_timeout(configured)
+    return seconds if seconds is not None else DEFAULT_STOP_TIMEOUT_SECONDS
 
 
-def stop(instance_name: Optional[str] = None) -> bool:
-    """Stop server. If instance_name None, stop active instance's server.
-    Returns True when the process is confirmed gone."""
-    inst = instance_name or get_active_instance()
+def get_stop_progress(instance_name: str) -> Optional[tuple[float, float]]:
+    """(elapsed_seconds, timeout_seconds) while a stop is in progress, else None."""
     with _server_lock:
-        entry = _server_processes.get(inst) if inst else None
-        if not entry or entry.process.poll() is not None:
-            return True
-        proc = entry.process
-        # Mark before signalling so the rc==8 auto-restart can't resurrect it.
-        _stop_requested.add(inst)
+        job = _stop_jobs.get(instance_name)
+        if job is None:
+            return None
+        return (max(0.0, time.monotonic() - job.started), job.timeout)
 
-    send_command("stop\n", inst)
+
+def _manager_line(entry: _ProcessEntry, text: str) -> None:
+    """Show a manager message in the server's console (best-effort)."""
     try:
-        # Kept under the frontend's 15 s request timeout (graceful 8 s + hard
-        # kill below) so a slow world save doesn't read as a connection error.
-        proc.wait(timeout=8)
-        with _server_lock:
-            _server_processes.pop(inst, None)
-        return True
-    except subprocess.TimeoutExpired:
+        entry.console_callback(text)
+    except Exception:
         pass
 
+
+def _kill_process_tree(proc: subprocess.Popen) -> None:
+    """Force-kill the server and its children. Can lose unsaved world data."""
     try:
         pid = proc.pid
         if sys.platform == "win32" and pid:
@@ -717,6 +752,139 @@ def stop(instance_name: Optional[str] = None) -> bool:
         proc.wait(timeout=2)
     except subprocess.TimeoutExpired:
         pass
+
+
+def stop(
+    instance_name: Optional[str] = None,
+    timeout: Optional[float] = None,
+    force: bool = False,
+) -> bool:
+    """Stop a server and wait until its process is gone.
+
+    Sends `stop` on stdin, then waits up to the graceful timeout (``timeout``,
+    else get_stop_timeout) for the server to save the world and exit, and
+    returns as soon as it does. Only a server still running after that is
+    killed. ``force=True`` kills right away: only for an explicit user "Force
+    stop now".
+
+    A call while a stop for the instance is already running joins it: no
+    second `stop`, no restarted clock, and no kill of its own unless forced.
+
+    Returns True when the process is confirmed gone.
+    """
+    inst = instance_name or get_active_instance()
+    # Settings I/O stays outside _server_lock.
+    graceful = float(timeout) if timeout is not None else get_stop_timeout(inst)
     with _server_lock:
-        _server_processes.pop(inst, None)
+        entry = _server_processes.get(inst) if inst else None
+        if not entry or entry.process.poll() is not None:
+            return True
+        proc = entry.process
+        # Mark before signalling so the rc==8 auto-restart can't resurrect it.
+        _stop_requested.add(inst)
+        job = _stop_jobs.get(inst)
+        owner = job is None
+        if owner:
+            job = _StopJob(started=time.monotonic(), timeout=graceful)
+            _stop_jobs[inst] = job
+
+    if not owner:
+        if force:
+            _manager_line(entry, "[Manager] Force-stopping the server now (requested by user).")
+            _kill_process_tree(proc)
+        # The owner's wait is bounded by its timeout plus the kill phase.
+        remaining = job.timeout - (time.monotonic() - job.started)
+        job.done.wait(timeout=max(0.0, remaining) + KILL_GRACE_SECONDS)
+        return proc.poll() is not None
+
+    try:
+        if force:
+            _manager_line(entry, "[Manager] Force-stopping the server now (requested by user).")
+            _kill_process_tree(proc)
+        else:
+            _manager_line(
+                entry,
+                f"[Manager] Stopping: waiting up to {int(job.timeout)} s for the server to save and exit...",
+            )
+            send_command("stop\n", inst)
+            try:
+                proc.wait(timeout=job.timeout)
+            except subprocess.TimeoutExpired:
+                pass
+            if proc.poll() is None:
+                _manager_line(
+                    entry,
+                    f"[Manager] The server did not stop within {int(job.timeout)} s; "
+                    "forcing it to stop. Unsaved progress may be lost.",
+                )
+                _kill_process_tree(proc)
+    finally:
+        with _server_lock:
+            if _stop_jobs.get(inst) is job:
+                del _stop_jobs[inst]
+            if _server_processes.get(inst) is entry and proc.poll() is not None:
+                _server_processes.pop(inst, None)
+        job.done.set()
     return proc.poll() is not None
+
+
+def request_stop(
+    instance_name: Optional[str] = None,
+    timeout: Optional[float] = None,
+    force: bool = False,
+) -> bool:
+    """Start stop() in the background and return at once (the UI polls
+    status for progress). False when the instance isn't running."""
+    inst = instance_name or get_active_instance()
+    with _server_lock:
+        entry = _server_processes.get(inst) if inst else None
+        if not entry or entry.process.poll() is not None:
+            return False
+        if inst in _stop_jobs and not force:
+            return True  # already stopping; that stop carries on
+        # Mark now, not when the thread runs, so an rc==8 exit in between
+        # can't restart the server.
+        _stop_requested.add(inst)
+    threading.Thread(
+        target=stop,
+        kwargs={"instance_name": inst, "timeout": timeout, "force": force},
+        name=f"stop-{inst}",
+        daemon=True,
+    ).start()
+    return True
+
+
+def request_stop_all(timeout: Optional[float] = None, force: bool = False) -> list[str]:
+    """request_stop() for every running server. Returns the names asked to stop."""
+    return [
+        name
+        for name in list(get_running_instances())
+        if request_stop(instance_name=name, timeout=timeout, force=force)
+    ]
+
+
+def stop_all(timeout: Optional[float] = None, force: bool = False) -> bool:
+    """Stop all running servers in parallel and wait for every one of them,
+    so N servers take about one graceful timeout, not N.
+    Returns True when every process is confirmed gone."""
+    names = list(get_running_instances())
+    if not names:
+        return True
+    results: dict[str, bool] = {}
+
+    def _one(name: str) -> None:
+        try:
+            results[name] = stop(instance_name=name, timeout=timeout, force=force)
+        except Exception as exc:
+            results[name] = False
+            print(f"[server] Stopping '{name}' failed: {exc}", file=sys.stderr, flush=True)
+
+    threads = [
+        threading.Thread(target=_one, args=(name,), name=f"stop-{name}", daemon=True)
+        for name in names
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return all(results.get(name, False) for name in names)
