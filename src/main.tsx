@@ -5,8 +5,12 @@ import { ThemeProvider } from "next-themes";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { AppLifecycleProvider } from "@/components/AppLifecycleProvider";
+import { installExternalLinkHandler } from "@/lib/openUrl";
 import App from "./App";
 import "./index.css";
+
+// Before the first render: external links must not reach the shell plugin's click script.
+installExternalLinkHandler();
 
 const queryClient = new QueryClient({
   defaultOptions: {
