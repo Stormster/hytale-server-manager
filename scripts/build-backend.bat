@@ -21,7 +21,7 @@ cd ..
 
 if not %PYINSTALLER_EXIT%==0 (
     echo ERROR: PyInstaller exited with code %PYINSTALLER_EXIT%.
-    echo Install deps for the same Python if needed: %PYTHON_CMD% -m pip install --require-hashes -r backend\requirements.txt -r backend\requirements-dev.txt
+    echo Install deps for the same Python if needed: %PYTHON_CMD% -m pip install --require-hashes -r backend\requirements.txt -r backend\requirements-build.txt
     exit /b 1
 )
 

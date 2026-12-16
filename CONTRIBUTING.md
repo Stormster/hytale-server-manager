@@ -11,7 +11,7 @@
 
 ```bash
 npm ci
-pip install --require-hashes -r backend/requirements.txt -r backend/requirements-dev.txt
+pip install --require-hashes -r backend/requirements.txt -r backend/requirements-build.txt -r backend/requirements-dev.txt
 npm run build:backend
 ```
 

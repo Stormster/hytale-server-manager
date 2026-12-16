@@ -9,7 +9,7 @@ Needs Node 22.18+ (the script tests import a `.ts` file), Python 3.12 and stable
 ```bash
 cd hytale-server-manager
 npm ci
-pip install --require-hashes -r backend/requirements.txt -r backend/requirements-dev.txt
+pip install --require-hashes -r backend/requirements.txt -r backend/requirements-build.txt -r backend/requirements-dev.txt
 npm run build:backend    # builds the sidecar that `npm run dev` copies and runs
 copy .env.example .env    # Windows — optional local overrides (cp on Linux)
 ```
@@ -39,12 +39,16 @@ Same tasks via CLI: `.\scripts\hsm.ps1 dev` or `npm run hsm -- dev` (`npm run hs
 The sidecar's packages are locked with hashes, and every install site (CI, release, `scripts/build-backend.*`) uses `pip install --require-hashes`. Never edit the `.txt` files by hand.
 
 - `backend/requirements.in`: runtime dependencies (floors only)
-- `backend/requirements-dev.in`: PyInstaller, pytest, ruff, mypy; constrained to the runtime pins
+- `backend/requirements-build.in`: PyInstaller. The release job that holds the signing key installs only this and the runtime lock.
+- `backend/requirements-dev.in`: pytest, ruff, mypy. Never installed in the release job.
 
-To change a dependency, edit the `.in` file and regenerate both locks (needs [uv](https://docs.astral.sh/uv/); `pip install uv` in a venv works). The locks are cross-platform (Windows and Linux, x86_64 and aarch64) for Python 3.12:
+Both `.in` files are constrained to the pins in `requirements.txt`, so compile the runtime file first.
+
+To change a dependency, edit the `.in` file and regenerate the locks (needs [uv](https://docs.astral.sh/uv/); `pip install uv` in a venv works). The locks are cross-platform (Windows and Linux, x86_64 and aarch64) for Python 3.12:
 
 ```bash
 uv pip compile --universal --generate-hashes --python-version 3.12 backend/requirements.in -o backend/requirements.txt
+uv pip compile --universal --generate-hashes --python-version 3.12 backend/requirements-build.in -o backend/requirements-build.txt
 uv pip compile --universal --generate-hashes --python-version 3.12 backend/requirements-dev.in -o backend/requirements-dev.txt
 ```
 

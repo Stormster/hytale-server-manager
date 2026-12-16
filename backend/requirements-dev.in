@@ -1,9 +1,8 @@
-# Build and development tools (PyInstaller builds the sidecar; the rest is for
-# tests and linting). Edit here, then regenerate requirements-dev.txt
-# (see DEVELOPMENT.md, "Updating Python dependencies").
-# Pins in requirements.txt win, so both files always agree on shared packages.
+# Test and lint tools (pytest, ruff, mypy). Never installed in the release job.
+# Edit here, then regenerate requirements-dev.txt (see DEVELOPMENT.md,
+# "Updating Python dependencies"). Pins in the other locks win, so all files agree.
 -c requirements.txt
-pyinstaller>=6.0.0
+-c requirements-build.txt
 pytest>=8.0.0
 httpx>=0.27.0
 ruff>=0.8.0
