@@ -56,7 +56,7 @@ export function RemoteView() {
             title="Remote server"
             subtitle="Dev-only: manage hosted servers via the Hytale Remote plugin. Set HSM_ENABLE_REMOTE=1 to use."
             actions={
-              <Button variant="ghost" size="sm" onClick={() => refetch()}>
+              <Button variant="outline" size="sm" onClick={() => refetch()}>
                 Refresh list
               </Button>
             }

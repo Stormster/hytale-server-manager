@@ -111,7 +111,7 @@ export function BansEditor({ content, onChange, statusMsg, onSave, isSaving }: B
         Banned players
       </SectionHeader>
 
-      <div className="space-y-3">
+      <div className="max-h-96 space-y-3 overflow-y-auto">
         {bans.length === 0 ? (
           <div className="rounded-md border border-border">
             <EmptyState icon={Ban} title="No bans">

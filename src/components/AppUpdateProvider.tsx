@@ -220,9 +220,9 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
               <DialogTitle className="text-xl">
                 {runError ? "Update failed" : `Updating to v${update?.version ?? ""}`}
               </DialogTitle>
-              <DialogDescription>
+              <DialogDescription className={runError ? "text-status-crashed" : undefined}>
                 {runError
-                  ? "The update could not be completed."
+                  ? runError.message
                   : "Keep this window open. The app restarts when it finishes."}
               </DialogDescription>
             </div>
@@ -230,7 +230,6 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
           <div className="space-y-3 px-5 pb-5 text-sm">
             {runError ? (
               <>
-                <p className="text-status-crashed">{runError.message}</p>
                 {runError.restartRequired ? (
                   <p className="text-muted-foreground">
                     The manager stopped its background service to install the update and needs to
