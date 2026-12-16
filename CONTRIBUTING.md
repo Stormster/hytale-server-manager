@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- **Node.js** 20+
+- **Node.js** 22+
 - **Rust** (stable) — for Tauri
 - **Python** 3.12+ — for the FastAPI backend
 - On Linux: WebKit/GTK dev packages (see `.github/workflows/build.yml`)
@@ -12,6 +12,7 @@
 ```bash
 npm ci
 pip install -r backend/requirements.txt
+npm run build:backend
 ```
 
 ## Development
@@ -41,7 +42,7 @@ See `.env.example` and [DEVELOPMENT.md](DEVELOPMENT.md). Key vars:
 | Command | Description |
 |---------|-------------|
 | `npm run dev` | Desktop app (Tauri + backend) |
-| `npm run release` | Windows installer build |
+| `npm run release` | Installer build (Windows installer or Linux package) |
 | `npm run test` | Backend pytest |
 | `npm run check:secrets` | Scan for accidental secrets |
 
