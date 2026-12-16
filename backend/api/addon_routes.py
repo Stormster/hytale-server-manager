@@ -5,7 +5,6 @@ Addon is loaded on next app restart.
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import os
 import tempfile
@@ -13,8 +12,6 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import requests
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from fastapi import APIRouter, File, HTTPException, Header, UploadFile
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
@@ -26,6 +23,9 @@ from services import settings as app_settings
 router = APIRouter(prefix="/api/addon", tags=["addon"])
 
 from services.hytalemanager_client import SITE_BASE_URL, request_site_json
+
+from addon_signature import check_addon_signature
+from fastapi import Form
 
 ADDON_FILENAME = "experimental_addon.whl"
 ADDON_PLUGIN_ID = "experimental_addon"
@@ -82,43 +82,6 @@ def _download_with_sha256(download_url: str, target: Path) -> str:
     except Exception as e:
         raise HTTPException(502, f"Failed while downloading addon: {e}") from e
     return h.hexdigest()
-
-
-def _verify_signature_if_present(
-    *,
-    sha256_hex: str,
-    signature_b64: str | None,
-    public_key_b64: str | None,
-) -> bool:
-    sig = (signature_b64 or "").strip()
-    key = (public_key_b64 or "").strip()
-    if not sig and not key:
-        return False
-    if not sig or not key:
-        raise HTTPException(502, "Update metadata missing signature or public key")
-    try:
-        sig_bytes = base64.b64decode(sig, validate=True)
-        key_bytes = base64.b64decode(key, validate=True)
-        pub = Ed25519PublicKey.from_public_bytes(key_bytes)
-    except Exception as e:
-        raise HTTPException(502, f"Invalid signature metadata from update service: {e}") from e
-
-    payloads: list[bytes] = []
-    try:
-        payloads.append(bytes.fromhex(sha256_hex))
-    except ValueError:
-        pass
-    payloads.append(sha256_hex.encode("ascii"))
-
-    for payload in payloads:
-        try:
-            pub.verify(sig_bytes, payload)
-            return True
-        except InvalidSignature:
-            continue
-        except Exception:
-            continue
-    raise HTTPException(400, "Addon signature verification failed")
 
 
 def _resolve_license_key(
@@ -292,10 +255,10 @@ def install_experimental_addon_from_site(body: InstallFromSiteBody):
         actual_sha = _download_with_sha256(download_url, tmp)
         if actual_sha.lower() != expected_sha:
             raise HTTPException(400, "Downloaded addon failed SHA-256 verification")
-        signature_verified = _verify_signature_if_present(
+        sig_check = check_addon_signature(
             sha256_hex=actual_sha.lower(),
             signature_b64=signature if isinstance(signature, str) else None,
-            public_key_b64=public_key if isinstance(public_key, str) else None,
+            server_public_key_b64=public_key if isinstance(public_key, str) else None,
         )
 
         if dest.exists():
@@ -322,7 +285,9 @@ def install_experimental_addon_from_site(body: InstallFromSiteBody):
             "path": str(dest),
             "latest_version": check.get("latest_version"),
             "sha256": actual_sha,
-            "signature_verified": signature_verified,
+            "signature_verified": sig_check.verified,
+            "signature_key": sig_check.key_source,
+            "signature_warning": sig_check.warning,
             "public_key_id": public_key_id,
         }
     finally:
@@ -334,10 +299,14 @@ def install_experimental_addon_from_site(body: InstallFromSiteBody):
 
 
 @router.post("/install")
-async def install_experimental_addon(file: UploadFile = File(...)):
+async def install_experimental_addon(
+    file: UploadFile = File(...),
+    signature: str | None = Form(default=None),
+):
     """
     Accept a .whl file and copy it to the addons directory as experimental_addon.whl.
-    The addon is loaded on next app restart.
+    The addon is loaded on next app restart. `signature` (optional, base64 Ed25519
+    over the file's SHA-256) is checked against the pinned key; see addon_signature.
     """
     if not file.filename or not file.filename.lower().endswith(".whl"):
         raise HTTPException(400, "Only .whl files are accepted")
@@ -348,6 +317,10 @@ async def install_experimental_addon(file: UploadFile = File(...)):
         contents = await file.read()
     except Exception as e:
         raise HTTPException(400, f"Failed to read file: {e}") from e
+    sig_check = check_addon_signature(
+        sha256_hex=hashlib.sha256(contents).hexdigest(), signature_b64=signature, manual=True
+    )
+
     try:
         # Off the event loop: the wheel can be large and the disk slow.
         await run_in_threadpool(dest.write_bytes, contents)
@@ -358,6 +331,9 @@ async def install_experimental_addon(file: UploadFile = File(...)):
         "ok": True,
         "message": "Addon installed. Restart the app to activate.",
         "path": str(dest),
+        "signature_verified": sig_check.verified,
+        "signature_key": sig_check.key_source,
+        "signature_warning": sig_check.warning,
     }
 
 

@@ -261,7 +261,9 @@ def get_experimental_addon_license_key() -> str:
     """Return the Experimental addon license key (from Patreon), or empty string.
     When HSM_DEV_ADDON is set (tauri:dev:addons), returns HSM_DEV_LICENSE_KEY so the app acts as if licensed.
     Set HSM_DEV_LICENSE_KEY in your environment (e.g. .env) — never commit the key."""
-    if os.environ.get("HSM_DEV_ADDON"):
+    from plugin_loader import dev_addon_env_value  # lazy: plugin_loader imports this module
+
+    if dev_addon_env_value():  # None in a built app
         return (os.environ.get("HSM_DEV_LICENSE_KEY") or "").strip()
     s = load()
     return s.get("experimental_addon_license_key", "")

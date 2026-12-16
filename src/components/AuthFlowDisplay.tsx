@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { LogConsole } from "@/components/LogConsole";
 import { buildSignInUrl, formatAuthCode, parseAuthOutput } from "@/lib/authOutput";
+import { openExternalUrl } from "@/lib/openUrl";
 import { ExternalLink, Copy, ChevronDown, ChevronUp } from "lucide-react";
 
 interface AuthFlowDisplayProps {
@@ -17,17 +18,7 @@ export function AuthFlowDisplay({ lines, className }: AuthFlowDisplayProps) {
 
   const handleOpenUrl = async () => {
     if (!parsed.authUrl) return;
-    try {
-      const { openUrl } = await import("@tauri-apps/plugin-opener");
-      await openUrl(buildSignInUrl(parsed.authUrl));
-    } catch {
-      try {
-        const { open } = await import("@tauri-apps/plugin-shell");
-        await open(buildSignInUrl(parsed.authUrl));
-      } catch {
-        window.open(buildSignInUrl(parsed.authUrl), "_blank", "noopener");
-      }
-    }
+    await openExternalUrl(buildSignInUrl(parsed.authUrl));
   };
 
   const handleCopyUrl = async () => {
@@ -86,19 +77,7 @@ export function AuthFlowDisplay({ lines, className }: AuthFlowDisplayProps) {
                 {parsed.baseUrl ? (
                   <button
                     type="button"
-                    onClick={async () => {
-                      try {
-                        const { openUrl } = await import(
-                          "@tauri-apps/plugin-opener"
-                        );
-                        await openUrl(buildSignInUrl(parsed.baseUrl!));
-                      } catch {
-                        const { open } = await import(
-                          "@tauri-apps/plugin-shell"
-                        );
-                        await open(buildSignInUrl(parsed.baseUrl!));
-                      }
-                    }}
+                    onClick={() => openExternalUrl(buildSignInUrl(parsed.baseUrl!))}
                     className="text-blue-400 hover:text-blue-300 hover:underline cursor-pointer font-medium"
                   >
                     oauth.accounts.hytale.com

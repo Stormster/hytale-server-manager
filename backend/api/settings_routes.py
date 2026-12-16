@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from typing import Optional, Any
 
 from services import settings
+from utils.process import child_env
 from utils.secret_redaction import sanitize_settings_for_api
 
 router = APIRouter()
@@ -32,6 +33,7 @@ def _get_firewall_rules_for_ports(port_protocols: list[tuple[int, str]]) -> dict
             text=True,
             timeout=30,
             creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+            env=child_env(),
         )
         if proc.returncode != 0:
             return result
@@ -183,6 +185,7 @@ def add_firewall_rules(body: AddFirewallRulesRequest):
                 text=True,
                 timeout=10,
                 creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+                env=child_env(),
             )
             if proc.returncode == 0:
                 added += 1
@@ -197,7 +200,9 @@ def get_settings():
 
     data = settings.get_all()
     # When running with tauri:dev:addons, expose dev license key from env so UI shows as validated (key never in repo)
-    if os.environ.get("HSM_DEV_ADDON"):
+    from plugin_loader import dev_addon_env_value
+
+    if dev_addon_env_value():  # None in a built app
         data["experimental_addon_license_key"] = (os.environ.get("HSM_DEV_LICENSE_KEY") or "").strip()
     data["default_root_dir"] = get_default_root_dir()
     data["onboarding_completed"] = settings.has_completed_onboarding()

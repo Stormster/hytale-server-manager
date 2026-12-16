@@ -3,13 +3,52 @@ Subprocess helpers that run commands in background threads and stream
 output back through callbacks.
 """
 
+import os
 import subprocess
 import sys
 import threading
-from typing import Callable, Optional
+from typing import Callable, Mapping, Optional
 
 # Hide console window on Windows when spawning child processes (e.g. Hytale downloader)
 _CREATION_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+
+# Backend-only variables never passed to child processes. The game server runs
+# third-party mods, and with the backend token they could drive the whole API.
+# HSM_* covers HSM_PARENT_PID (the backend's watchdog), HSM_DEV_LICENSE_KEY and
+# the backend's own config flags; no child process reads any of them.
+_STRIPPED_ENV_NAMES = frozenset({"HYTALE_BACKEND_TOKEN"})
+_STRIPPED_ENV_PREFIXES = ("HSM_",)
+
+
+def child_env(
+    base: Optional[Mapping[str, str]] = None,
+    *,
+    frozen: Optional[bool] = None,
+    platform: Optional[str] = None,
+) -> dict[str, str]:
+    """Environment for a child process: the backend's environment without its
+    secrets, and (frozen Linux build) without PyInstaller's library path.
+
+    Every subprocess the backend starts must pass ``env=child_env()``.
+    """
+    env = dict(os.environ if base is None else base)
+    for key in list(env):
+        upper = key.upper()  # Windows env names are case-insensitive
+        if upper in _STRIPPED_ENV_NAMES or upper.startswith(_STRIPPED_ENV_PREFIXES):
+            del env[key]
+
+    frozen = getattr(sys, "frozen", False) if frozen is None else frozen
+    platform = sys.platform if platform is None else platform
+    if frozen and platform.startswith("linux"):
+        # The PyInstaller bootloader points LD_LIBRARY_PATH at its extraction dir;
+        # java, xdg-open and the downloader must not load our bundled libraries.
+        # PyInstaller's documented recipe: restore the saved original, or unset it.
+        original = env.get("LD_LIBRARY_PATH_ORIG")
+        if original is not None:
+            env["LD_LIBRARY_PATH"] = original
+        else:
+            env.pop("LD_LIBRARY_PATH", None)
+    return env
 
 
 def run_in_thread(
@@ -34,6 +73,7 @@ def run_in_thread(
                 text=True,
                 shell=shell,
                 creationflags=flags,
+                env=child_env(),
             )
             if on_start:
                 on_start(proc)
@@ -74,6 +114,7 @@ def run_capture(
             timeout=timeout,
             shell=shell,
             creationflags=_CREATION_FLAGS,
+            env=child_env(),
         )
         return result.returncode, result.stdout.strip()
     except subprocess.TimeoutExpired:

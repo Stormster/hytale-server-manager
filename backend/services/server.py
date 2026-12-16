@@ -21,6 +21,7 @@ from typing import Callable, Optional
 from config import SERVER_DIR, SERVER_JAR
 from services.settings import get_active_instance, get_instance_server_settings_for
 from utils.paths import resolve_instance, resolve_instance_by_name
+from utils.process import child_env
 
 
 @dataclass
@@ -556,6 +557,8 @@ def start(
                         encoding="utf-8",
                         errors="replace",
                         creationflags=creation_flags,
+                        # No backend token / HSM_* vars: the JVM runs third-party mods.
+                        env=child_env(),
                         # Own process group on POSIX: Ctrl-C in a dev terminal
                         # must not hit the JVM, and stop() can signal the tree.
                         start_new_session=(sys.platform != "win32"),
@@ -674,6 +677,7 @@ def stop(instance_name: Optional[str] = None) -> bool:
                 ["taskkill", "/PID", str(pid), "/T", "/F"],
                 capture_output=True,
                 timeout=5,
+                env=child_env(),
             )
         else:
             import signal as _signal

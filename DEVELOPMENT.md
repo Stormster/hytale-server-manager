@@ -32,6 +32,21 @@ Same tasks via CLI: `.\scripts\hsm.ps1 dev` or `npm run hsm -- dev` (`npm run hs
 3. Artifacts: `src-tauri/target/release/bundle/`
 4. Create a GitHub release on [Stormster/hytale-server-manager](https://github.com/Stormster/hytale-server-manager/releases)
 
+## Running the backend on its own
+
+`npm run dev` needs nothing extra: Tauri generates a token and passes it to the backend.
+
+The backend refuses to start without a token. To run it by hand:
+
+| Goal | Bash (from `backend/`) | PowerShell (from `backend\`) |
+|------|---------|---------|
+| With auth (send `X-Backend-Token`) | `HYTALE_BACKEND_TOKEN=<any string> python main.py` | `$env:HYTALE_BACKEND_TOKEN='<any string>'; py -3 main.py` |
+| Without auth, for `npm run dev:vite` in a browser | `HSM_DEV_NO_AUTH=1 python main.py` | `$env:HSM_DEV_NO_AUTH='1'; py -3 main.py` |
+
+`HSM_DEV_NO_AUTH=1` works only from source; a built (frozen) backend ignores it.
+CORS allows the Tauri webview origins, plus `http://localhost:1420` when run from source.
+Add more origins with `HSM_ALLOWED_ORIGINS` (comma-separated).
+
 ## You rarely run these directly
 
 | Command | When |

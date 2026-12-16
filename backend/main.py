@@ -25,7 +25,7 @@ def parse_args():
         "--auth-token",
         type=str,
         default=None,
-        help="Required token for API requests (set by Tauri; omit for dev)",
+        help="Token required on API requests (Tauri sets HYTALE_BACKEND_TOKEN instead)",
     )
     parser.add_argument(
         "--root-dir",
@@ -258,18 +258,15 @@ def create_app():
 
     app = FastAPI(title="Hytale Server Manager Backend", lifespan=lifespan)
 
-    # Restrict CORS to trusted local app origins (token auth is still primary).
-    # Dev uses localhost:*; installed Tauri uses tauri.localhost / tauri://localhost.
+    # CORS: Tauri webview origins, the Vite dev origin when run from source, plus
+    # HSM_ALLOWED_ORIGINS (see cors_origins.py). Token auth is still primary.
+    # No credentials: the frontend sends the token in a header, never cookies.
+    from cors_origins import allowed_origins
+
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            "null",
-            "tauri://localhost",
-            "https://tauri.localhost",
-            "http://tauri.localhost",
-        ],
-        allow_origin_regex=r"^https?://(127\.0\.0\.1|localhost|tauri\.localhost)(:\d+)?$",
-        allow_credentials=True,
+        allow_origins=allowed_origins(),
+        allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
     )
@@ -329,21 +326,15 @@ def main():
     # stops game servers cleanly instead of killing us mid-write.
     _install_terminate_handler()
 
-    # Auth token: required when set by Tauri (env or CLI); omit for standalone dev
-    token = (args.auth_token or os.environ.get("HYTALE_BACKEND_TOKEN") or "").strip() or None
-    from auth_middleware import set_expected_token
+    # Auth token: set by Tauri (env) or --auth-token. Without one we refuse to start,
+    # unless HSM_DEV_NO_AUTH=1 is set on a source (non-frozen) run.
+    from auth_middleware import resolve_startup_token, set_expected_token
+    token = resolve_startup_token(args.auth_token)
     set_expected_token(token)
     if token:
         # Also export it so a --reload worker subprocess (which re-imports
         # main:app without running main()) still enforces auth.
         os.environ["HYTALE_BACKEND_TOKEN"] = token
-    else:
-        print(
-            "[Backend] WARNING: no auth token configured – the API on 127.0.0.1 "
-            "accepts requests from ANY local process. Only use this for development.",
-            file=sys.stderr,
-            flush=True,
-        )
 
     # Optionally pre-seed root_dir for dev convenience (pass to reload subprocess via env)
     if args.root_dir:
@@ -368,9 +359,17 @@ def main():
                         port=port,
                         log_level="warning",
                         reload=True,
+                        access_log=False,
                     )
                 else:
-                    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+                    uvicorn.run(
+                        app,
+                        host="127.0.0.1",
+                        port=port,
+                        log_level="warning",
+                        # No access log: SSE URLs carry ?token= (see auth_middleware).
+                        access_log=False,
+                    )
             except Exception as e:
                 import traceback
                 print(

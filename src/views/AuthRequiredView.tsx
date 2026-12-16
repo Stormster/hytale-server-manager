@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { AuthFlowDisplay } from "@/components/AuthFlowDisplay";
 import { buildSignInUrl, parseAuthOutput } from "@/lib/authOutput";
+import { openExternalUrl } from "@/lib/openUrl";
 import { useInvalidateAuth } from "@/api/hooks/useAuth";
 import { subscribeSSE } from "@/api/client";
 import { LogIn } from "lucide-react";
@@ -36,14 +37,7 @@ export function AuthRequiredView() {
               const { authUrl } = parseAuthOutput(linesRef.current);
               if (authUrl) {
                 autoOpenedRef.current = true;
-                import("@tauri-apps/plugin-opener")
-                  .then(({ openUrl }) => openUrl(buildSignInUrl(authUrl)))
-                  .catch(() =>
-                    import("@tauri-apps/plugin-shell").then(({ open }) =>
-                      open(buildSignInUrl(authUrl))
-                    )
-                  )
-                  .catch(() => {});
+                void openExternalUrl(buildSignInUrl(authUrl));
               }
             }
           } else if (event === "done") {

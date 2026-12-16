@@ -27,6 +27,7 @@ import { useUpdateFlow, useUpdateRefresh } from "@/api/hooks/useUpdateFlow";
 import type { ViewName } from "@/components/AppSidebar";
 import { Download, Loader2, RefreshCw, Package, Sparkles, AppWindow } from "lucide-react";
 import { buildSignInUrl, parseAuthOutput } from "@/lib/authOutput";
+import { openExternalUrl } from "@/lib/openUrl";
 import {
   ACTION_HIGHLIGHT_CLASS,
   ACTION_HIGHLIGHT_MS,
@@ -170,14 +171,7 @@ export function UpdateView({ onNavigate }: UpdateViewProps = {}) {
               const { authUrl } = parseAuthOutput(authLinesRef.current);
               if (authUrl) {
                 autoOpenedAuthRef.current = true;
-                import("@tauri-apps/plugin-opener")
-                  .then(({ openUrl }) => openUrl(buildSignInUrl(authUrl)))
-                  .catch(() =>
-                    import("@tauri-apps/plugin-shell").then(({ open }) =>
-                      open(buildSignInUrl(authUrl))
-                    )
-                  )
-                  .catch(() => {});
+                void openExternalUrl(buildSignInUrl(authUrl));
               }
             }
           } else if (event === "done") {

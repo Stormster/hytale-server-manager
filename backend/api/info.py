@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 from config import MANAGER_VERSION, GITHUB_REPO, REPORT_URL, is_remote_enabled
 from utils.java import check_java
+from utils.process import child_env
 from services import downloader as dl
 from services import github as gh
 
@@ -291,9 +292,9 @@ def open_path(body: OpenPathRequest):
     cmd = _reveal_command(path, os.path.isdir(path), sys.platform)
     try:
         if sys.platform == "win32":
-            subprocess.Popen(cmd, shell=False)
+            subprocess.Popen(cmd, shell=False, env=child_env())
         else:
-            subprocess.run(cmd, check=True)
+            subprocess.run(cmd, check=True, env=child_env())
         return {"ok": True}
     except Exception as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
