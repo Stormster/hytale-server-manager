@@ -36,7 +36,12 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "nsis",
+      "appimage",
+      "deb"
+    ],
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -54,7 +59,26 @@
         ],
         "customLanguageFiles": {
           "English": "windows/English.nsh"
-        }
+        },
+        "installerHooks": "windows/hooks.nsh"
+      }
+    },
+    "linux": {
+      "deb": {
+        "depends": [
+          "xdg-utils"
+        ]
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDkwRjA1QTJEMDg0MjBGQjMKUldTekQwSUlMVnJ3a055UmN4enV3VkpkQUhRVVBnTEVzaTRoQWlFRElCUGhJYVpIY0RySlc4dUYK",
+      "endpoints": [
+        "https://github.com/Stormster/hytale-server-manager/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
       }
     }
   }
