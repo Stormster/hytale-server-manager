@@ -9,6 +9,7 @@ import {
   createStopDeadline,
   DEFAULT_STOP_TIMEOUT_SECONDS,
   describeActivity,
+  hasPendingRestart,
   IDLE,
   isBusy,
   KILL_GRACE_SECONDS,
@@ -230,4 +231,25 @@ test("close/restart exits only once servers are confirmed stopped", () => {
   // Backend never answered: nothing known to be running (previous behaviour).
   assert.equal(canExitAfter({ kind: "unreachable", sawServers: false }), true);
   assert.equal(canExitAfter({ kind: "aborted" }), false);
+});
+
+test("a crashed server waiting for its automatic restart counts as starting", () => {
+  const pending = status({ auto_restart: { A: { restart_pending: true } } });
+  const a = activityFromStatus(pending);
+  assert.equal(hasPendingRestart(pending), true);
+  assert.deepEqual(a, { running: 0, stopping: 0, starting: true, updating: null });
+  assert.equal(isBusy(a), true);
+  assert.equal(countRunningFromStatus(pending), 1);
+  assert.ok(remainingStopBudgetMs(pending) > 0);
+  // Crashed but given up or cancelled: nothing will start, so idle.
+  const settled = status({ auto_restart: { A: { restart_pending: false } } });
+  assert.equal(isBusy(activityFromStatus(settled)), false);
+  assert.equal(remainingStopBudgetMs(settled), 0);
+  // A listed server still decides the count.
+  const both = status({
+    running: true,
+    running_instances: [{ name: "B" }],
+    auto_restart: { A: { restart_pending: true } },
+  });
+  assert.equal(activityFromStatus(both).running, 1);
 });

@@ -68,6 +68,13 @@ export interface ServerStatus {
   update_in_progress: string | null;
   /** Instances an old manager backend is still stopping (after a relaunch); they can't start yet. */
   stopping_elsewhere?: string[];
+  /** Crash auto-restart state, only for instances with something to show (see backend/services/autorestart.py). */
+  auto_restart?: Record<string, AutoRestartState>;
+}
+
+/** Fields of /api/server/status `auto_restart[name]` the frontend reads so far. */
+export interface AutoRestartState {
+  restart_pending: boolean;
 }
 
 // ---- Mods ----

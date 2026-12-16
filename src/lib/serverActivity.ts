@@ -12,6 +12,10 @@
  *   those are in the list yet.
  * - `update_in_progress` names the instance a game server update is running
  *   for. It can be "" (no active instance), so only null means "no update".
+ * - `auto_restart[name].restart_pending` is true while a crashed server waits
+ *   to be restarted. It isn't running, but it is about to start, so it counts
+ *   as starting: a quit or app update must stop it (Stop All cancels it)
+ *   rather than leave it to come back after the check.
  */
 import type { RunningInstanceInfo, ServerStatus } from "@/api/types";
 
@@ -52,6 +56,13 @@ function stopTimeoutOf(entry: { stop_timeout_seconds?: number | null }): number 
   return typeof t === "number" && t > 0 ? t : DEFAULT_STOP_TIMEOUT_SECONDS;
 }
 
+/** A crashed server is waiting for its automatic restart. */
+export function hasPendingRestart(status: ServerStatus | null | undefined): boolean {
+  const map = status?.auto_restart;
+  if (!map || typeof map !== "object") return false;
+  return Object.values(map).some((s) => s?.restart_pending === true);
+}
+
 export function activityFromStatus(status: ServerStatus | null | undefined): ServerActivity {
   if (!status) return IDLE;
   const list = status.running_instances;
@@ -61,7 +72,7 @@ export function activityFromStatus(status: ServerStatus | null | undefined): Ser
   return {
     running: listed,
     stopping,
-    starting: listed === 0 && status.running === true,
+    starting: listed === 0 && (status.running === true || hasPendingRestart(status)),
     updating: typeof updating === "string" ? updating : null,
   };
 }
@@ -134,7 +145,7 @@ export function stoppingServersFromStatus(
  */
 export function remainingStopBudgetMs(status: ServerStatus | null | undefined): number {
   const list = Array.isArray(status?.running_instances) ? status.running_instances : [];
-  if (list.length === 0 && status?.running !== true) return 0;
+  if (list.length === 0 && status?.running !== true && !hasPendingRestart(status)) return 0;
   // A server that is still starting isn't listed yet: allow it a default window.
   let longest = list.length === 0 ? DEFAULT_STOP_TIMEOUT_SECONDS : 0;
   for (const r of list) longest = Math.max(longest, remainingGraceSeconds(r));
