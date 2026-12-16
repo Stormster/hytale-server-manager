@@ -39,15 +39,40 @@ mypy_path = "backend"
 explicit_package_bases = true
 ignore_missing_imports = true
 check_untyped_defs = false
-# Lenient on purpose: the codebase is mostly unannotated, so these families are either platform
-# differences (os.killpg and select.poll do not exist on Windows), `Optional` narrowing that
-# the runtime already guarantees, or dict-of-mixed-values annotations. Remove codes one at a
-# time as they are cleaned up.
-disable_error_code = [
-    "attr-defined",
-    "union-attr",
-    "assignment",
-    "arg-type",
-    "list-item",
-    "return-value",
-]
+
+# Lenient on purpose: the codebase is mostly unannotated. Every error code is on for new code;
+# the modules below are silenced only for the codes they hit today (checked with
+# `--platform win32` and `--platform linux`). Remove a line once the module is cleaned up.
+# Most are `Optional` narrowing the runtime already guarantees, a variable reused for a
+# different type, or POSIX-only calls (os.killpg, select.poll) that mypy cannot see on Windows.
+[[tool.mypy.overrides]]
+module = "addon_signature"
+disable_error_code = ["attr-defined"]
+
+[[tool.mypy.overrides]]
+module = "api.info"
+disable_error_code = ["assignment"]
+
+[[tool.mypy.overrides]]
+module = "api.server"
+disable_error_code = ["arg-type"]
+
+[[tool.mypy.overrides]]
+module = "main"
+disable_error_code = ["attr-defined"]
+
+[[tool.mypy.overrides]]
+module = "services.nitrado_plugins"
+disable_error_code = ["assignment", "attr-defined"]
+
+[[tool.mypy.overrides]]
+module = "services.server"
+disable_error_code = ["assignment", "attr-defined", "union-attr"]
+
+[[tool.mypy.overrides]]
+module = "utils.java"
+disable_error_code = ["list-item", "return-value"]
+
+[[tool.mypy.overrides]]
+module = "utils.log_buffer"
+disable_error_code = ["union-attr"]
