@@ -4,6 +4,8 @@
 
 ## One-time setup
 
+Needs Node 22.18+ (the script tests import a `.ts` file), Python 3.12 and stable Rust.
+
 ```bash
 cd hytale-server-manager
 npm ci
@@ -22,6 +24,10 @@ copy .env.example .env    # Windows — optional local overrides (cp on Linux)
 | Backend tests (pytest) | `npm run test:backend` |
 | Frontend unit tests (Vitest) | `npm run test:web` |
 | Release script tests | `npm run test:scripts` |
+| Lint and format check (Biome) | `npm run lint` (fix: `npm run lint:fix`) |
+| Type-check the frontend | `npm run typecheck` |
+| Python lint, format, types | `python -m ruff check backend`, `python -m ruff format backend`, `python -m mypy` |
+| Rust format and lint | `cargo fmt --manifest-path src-tauri/Cargo.toml`, `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` |
 | **Ship a release** | `npm run release -- patch` (or `minor` / `major`), see [Releasing](#releasing) |
 | Build an unsigned installer on this machine | `npm run build:local` |
 | Local installer + VirusTotal | `npm run build:local:vt` |

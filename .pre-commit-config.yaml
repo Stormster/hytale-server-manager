@@ -4,3 +4,20 @@ repos:
     hooks:
       - id: gitleaks
         args: ["--verbose", "--config=.gitleaks.toml"]
+  # Keep rev in step with the ruff pin in backend/requirements-dev.txt.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7
+    hooks:
+      - id: ruff-check
+        args: ["--fix"]
+      - id: ruff-format
+  # Biome runs from node_modules so the hook always matches the version in package-lock.json
+  # (run `npm ci` once).
+  - repo: local
+    hooks:
+      - id: biome
+        name: biome check
+        entry: npx biome check --write --no-errors-on-unmatched --files-ignore-unknown=true
+        language: system
+        types_or: [javascript, jsx, ts, tsx, json, css]
+        pass_filenames: true

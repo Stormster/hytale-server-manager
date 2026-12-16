@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- **Node.js** 22.12+
+- **Node.js** 22.18+ (the script tests import a `.ts` file)
 - **Rust** (stable) — for Tauri
 - **Python** 3.12+ — for the FastAPI backend
 - On Linux: WebKit/GTK dev packages (see `.github/workflows/build.yml`)
@@ -47,6 +47,8 @@ See `.env.example` and [DEVELOPMENT.md](DEVELOPMENT.md). Key vars:
 | `npm run test:backend` | Backend pytest |
 | `npm run test:web` | Frontend unit tests (Vitest, jsdom) |
 | `npm run test:scripts` | Tests for the release/version scripts |
+| `npm run lint` | Biome lint and format check (what CI runs); `npm run lint:fix` / `npm run format` fix it |
+| `npm run typecheck` | `tsc -b` |
 | `npm run check:secrets` | Scan for accidental secrets |
 
 ## Project layout
@@ -59,6 +61,10 @@ See `.env.example` and [DEVELOPMENT.md](DEVELOPMENT.md). Key vars:
 ## Pull requests
 
 - Run `npm run check:secrets` before pushing.
+- CI has a fast `lint` job. Run the same checks locally: `npm run lint`, `npm run typecheck`, `npm test`,
+  `python -m ruff check backend`, `python -m ruff format --check backend`, `python -m mypy`
+  and `cargo fmt --manifest-path src-tauri/Cargo.toml --check`.
+- Optional: `pip install pre-commit && pre-commit install` runs gitleaks, ruff and Biome on commit.
 - CI builds Windows and Linux on push/PR to `main`/`master`.
 - Releases are cut by the maintainer with `npm run release` (see [DEVELOPMENT.md](DEVELOPMENT.md#releasing)); don't bump versions in PRs.
 
