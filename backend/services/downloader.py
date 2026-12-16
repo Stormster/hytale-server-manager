@@ -68,11 +68,9 @@ def _program_dir() -> str:
 
 def _downloader_app_data_dir() -> str:
     """Writable app-data dir for the downloader (used on Linux when program dir is read-only)."""
-    if sys.platform == "linux":
-        base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
-    else:
-        base = os.environ.get("APPDATA") or os.path.expanduser("~")
-    return os.path.join(base, "HytaleServerManager", "downloader")
+    from utils import appdirs
+
+    return appdirs.downloader_dir()
 
 
 def downloader_path() -> str:

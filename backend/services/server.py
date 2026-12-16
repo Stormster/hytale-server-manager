@@ -55,9 +55,9 @@ _per_instance_exit: dict[str, tuple[float, int]] = {}  # instance -> (time, code
 # ---------------------------------------------------------------------------
 
 def _registry_path() -> str:
-    from services.settings import _SETTINGS_DIR  # same app-data dir as settings.json
+    from utils import appdirs
 
-    return os.path.join(_SETTINGS_DIR, "running_servers.json")
+    return os.path.join(appdirs.registry_dir(), "running_servers.json")
 
 
 def _write_running_registry() -> None:

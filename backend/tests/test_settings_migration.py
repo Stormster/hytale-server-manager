@@ -13,6 +13,7 @@ def settings_module(monkeypatch, tmp_path):
     settings_dir.mkdir(parents=True, exist_ok=True)
     settings_file = settings_dir / "settings.json"
     monkeypatch.setenv("APPDATA", str(tmp_path))
+    monkeypatch.setenv("HSM_DATA_DIR", str(settings_dir))
     monkeypatch.delenv("HSM_ENABLE_REMOTE", raising=False)
 
     import services.settings as mod

@@ -228,12 +228,14 @@ def _open_path_roots() -> list[str]:
     from plugin_loader import get_addons_dir
     from services import settings as app_settings
 
-    roots = [app_settings.get_root_dir(), app_settings._SETTINGS_DIR]
+    from utils import appdirs
+
+    roots = [app_settings.get_root_dir(), app_settings._SETTINGS_DIR, *appdirs.known_roots()]
     try:
         roots.append(str(get_addons_dir()))
     except Exception:
         pass
-    return [r for r in roots if r]
+    return [r for r in dict.fromkeys(roots) if r]
 
 
 def _resolve(path: str) -> str:

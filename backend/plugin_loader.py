@@ -52,13 +52,16 @@ async def run_experimental_startup_hooks() -> None:
 
 def get_addons_dir() -> Path:
     """
-    Addons directory. Uses %APPDATA%/HytaleServerManager/addons/ so the addon
-    persists across app updates (user data, not install dir).
+    Addons directory: <app data>/addons/ (see utils/appdirs.py: %APPDATA%\\HytaleServerManager
+    on Windows, $XDG_DATA_HOME/HytaleServerManager on Linux, an existing legacy
+    ~/HytaleServerManager/addons is still used) so the addon persists across
+    app updates (user data, not install dir).
     In dev mode: backend/addons/ for easier testing.
     """
     if getattr(sys, "frozen", False):
-        app_data = Path(os.environ.get("APPDATA", os.path.expanduser("~"))) / "HytaleServerManager"
-        return app_data / "addons"
+        from utils import appdirs
+
+        return Path(appdirs.addons_dir())
     return Path(__file__).resolve().parent / "addons"
 
 
