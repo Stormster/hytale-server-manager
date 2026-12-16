@@ -17,14 +17,23 @@ from utils.secret_redaction import sanitize_settings_for_api
 router = APIRouter()
 
 
-def _get_firewall_rules_for_ports(port_protocols: list[tuple[int, str]]) -> dict[str, bool]:
-    """Check which (port, protocol) pairs have an inbound Allow rule. Returns { "port:protocol": bool }. Windows only."""
-    result: dict[str, bool] = {}
+def _get_firewall_rules_for_ports(port_protocols: list[tuple[int, str]]) -> dict[str, Optional[bool]]:
+    """Check which (port, protocol) pairs have an inbound Allow rule.
+
+    Returns { "port:protocol": bool } on Windows. Elsewhere the firewall can't be read
+    without root, so values are always None
+    (unknown). Never False off Windows: "Blocked" needs evidence.
+    """
+    if sys.platform != "win32":
+        if sys.platform.startswith("linux"):
+            from services.firewall import linux_firewall_status
+
+            return linux_firewall_status(port_protocols)["ports"]
+        return {f"{port}:{protocol}": None for port, protocol in port_protocols}
+
+    result: dict[str, Optional[bool]] = {}
     for port, protocol in port_protocols:
         result[f"{port}:{protocol}"] = False
-
-    if sys.platform != "win32":
-        return result
 
     try:
         proc = subprocess.run(
@@ -127,13 +136,7 @@ def port_check(port: int, exclude_instance: Optional[str] = None):
     return {"in_use": False}
 
 
-@router.get("/firewall-status")
-def firewall_status(ports: str):
-    """
-    Check which ports have Windows Firewall inbound Allow rules.
-    ports: comma-separated "port:protocol" e.g. "5520:UDP,5620:TCP"
-    Returns { "5520:UDP": true, "5620:TCP": false, ... }
-    """
+def _parse_port_protocols(ports: str) -> list[tuple[int, str]]:
     port_protocols: list[tuple[int, str]] = []
     for part in ports.split(","):
         part = part.strip()
@@ -143,9 +146,43 @@ def firewall_status(ports: str):
                 port_protocols.append((int(p.strip()), proto.strip().upper()))
             except ValueError:
                 pass
+    return port_protocols
+
+
+@router.get("/firewall-status")
+def firewall_status(ports: str):
+    """
+    Check which ports have Windows Firewall inbound Allow rules (Windows), or
+    Linux detection only (ports are always null = unknown, never false).
+    ports: comma-separated "port:protocol" e.g. "5520:UDP,5620:TCP"
+    Returns { "5520:UDP": true, "5620:TCP": false, ... }
+    """
+    port_protocols = _parse_port_protocols(ports)
     if not port_protocols:
         return {}
     return _get_firewall_rules_for_ports(port_protocols)
+
+
+@router.get("/firewall-info")
+def firewall_info(ports: str = ""):
+    """
+    Which firewall manages this machine, without root. Linux only; Windows has
+    /firewall-status. Returns { platform, firewall: "ufw"|"firewalld"|"none"|"windows",
+    active: bool|null, ports: { "5520:UDP": true|null } }. null means unknown, not blocked.
+    """
+    port_protocols = _parse_port_protocols(ports)
+    if sys.platform == "win32":
+        return {"platform": "win32", "firewall": "windows", "active": None, "ports": {}}
+    if sys.platform.startswith("linux"):
+        from services.firewall import linux_firewall_status
+
+        return linux_firewall_status(port_protocols)
+    return {
+        "platform": sys.platform,
+        "firewall": "none",
+        "active": None,
+        "ports": {f"{p}:{proto}": None for p, proto in port_protocols},
+    }
 
 
 class FirewallRule(BaseModel):

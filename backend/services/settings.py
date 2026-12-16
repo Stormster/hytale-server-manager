@@ -1,8 +1,10 @@
 """
-Persistent application settings stored in %APPDATA%/HytaleServerManager/settings.json.
+Persistent application settings stored in settings.json: %APPDATA%\\HytaleServerManager on
+Windows, $XDG_CONFIG_HOME/HytaleServerManager on Linux (see utils/appdirs.py),
+or $HSM_DATA_DIR when set.
 
-This module intentionally has ZERO project imports to avoid circular dependencies
-(paths.py imports from here).
+This module imports only utils.appdirs (itself import-free) to avoid circular
+dependencies (paths.py imports from here).
 """
 
 import json
@@ -12,10 +14,9 @@ import tempfile
 import threading
 from typing import Optional
 
-_SETTINGS_DIR = os.path.join(
-    os.environ.get("APPDATA", os.path.expanduser("~")),
-    "HytaleServerManager",
-)
+from utils import appdirs
+
+_SETTINGS_DIR = appdirs.config_dir("settings.json")
 _SETTINGS_FILE = os.path.join(_SETTINGS_DIR, "settings.json")
 
 _SETTINGS_SCHEMA_VERSION = 1

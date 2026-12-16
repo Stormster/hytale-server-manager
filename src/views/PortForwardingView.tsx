@@ -79,11 +79,30 @@ function isPrivateOrCgnat(ip: string): "private" | "cgnat" | false {
 }
 
 type FirewallStatusLabel = "Allowed" | "Blocked" | "Partially allowed" | "Unknown";
+
+// Linux: firewall rules can't be read without root, so a port is either
+// known to be open (true) or unknown (null). Never "blocked".
+type FirewallInfo = {
+  firewall: "ufw" | "firewalld" | "none" | "windows";
+  active: boolean | null;
+  ports: Record<string, boolean | null>;
+};
+
+function describeFirewall(info: FirewallInfo | null): string {
+  if (!info) return "Checking…";
+  if (info.firewall === "firewalld") return info.active ? "firewalld active" : "firewalld not running";
+  if (info.firewall === "ufw")
+    return info.active ? "ufw active" : info.active === false ? "ufw inactive" : "ufw installed (state unknown)";
+  return "No managed firewall found";
+}
 export function PortForwardingView() {
   const { data: instances, isLoading } = useInstances();
   const { data: appInfo } = useAppInfo();
   const isWindows = appInfo?.platform === "win32";
+  // macOS is neither: its firewall is per-app and the Linux commands don't apply.
+  const isLinux = appInfo?.platform?.startsWith("linux") ?? false;
   const [firewallStatus, setFirewallStatus] = useState<Record<string, boolean>>({});
+  const [linuxFirewall, setLinuxFirewall] = useState<FirewallInfo | null>(null);
   const [firewallChecking, setFirewallChecking] = useState(false);
   const [upnpRunning, setUpnpRunning] = useState(false);
   const [upnpResult, setUpnpResult] = useState<{ results: Record<string, boolean>; discovery_ok: boolean } | null>(null);
@@ -116,8 +135,16 @@ export function PortForwardingView() {
       .join(",");
     setFirewallChecking(true);
     try {
-      const status = await api<Record<string, boolean>>(`/api/firewall-status?ports=${encodeURIComponent(portsParam)}`);
-      setFirewallStatus(status);
+      if (isWindows) {
+        const status = await api<Record<string, boolean>>(`/api/firewall-status?ports=${encodeURIComponent(portsParam)}`);
+        setFirewallStatus(status);
+      } else if (isLinux) {
+        const info = await api<FirewallInfo>(`/api/firewall-info?ports=${encodeURIComponent(portsParam)}`);
+        setLinuxFirewall(info);
+        setFirewallStatus(
+          Object.fromEntries(Object.entries(info.ports).map(([k, v]) => [k, v === true]))
+        );
+      }
     } catch {
       setFirewallStatus({});
     } finally {
@@ -133,8 +160,8 @@ export function PortForwardingView() {
       )
       .join("|") ?? "";
   useEffect(() => {
-    if (instancesWithPorts.length > 0) checkFirewall();
-  }, [portsKey]);
+    if (appInfo && instancesWithPorts.length > 0) checkFirewall();
+  }, [portsKey, appInfo?.platform]);
 
   useEffect(() => {
     if (instancesWithPorts.length > 0) {
@@ -403,6 +430,22 @@ export function PortForwardingView() {
                     </div>
                   )}
                 </div>
+                {isLinux && (
+                  <div className="flex flex-col items-end gap-2">
+                    <Badge variant={linuxFirewall?.active ? "success" : "secondary"}>
+                      {describeFirewall(linuxFirewall)}
+                    </Badge>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={checkFirewall}
+                      disabled={firewallChecking || instancesWithPorts.length === 0}
+                    >
+                      <RefreshCw className={cn("h-3.5 w-3.5 mr-1.5", firewallChecking && "animate-spin")} />
+                      Detect
+                    </Button>
+                  </div>
+                )}
                 {isWindows && (
                   <div className="flex flex-col items-end gap-2">
                     <Badge
@@ -448,12 +491,20 @@ export function PortForwardingView() {
                       <span className="text-amber-600 dark:text-amber-400 font-medium">as Administrator</span>
                       .<br></br>Paste each command from the dropdowns below to allow the ports.
                     </>
+                  ) : !isLinux ? (
+                    <>
+                      This app doesn&apos;t manage the macOS firewall. If it is on, allow incoming connections for Java in
+                      System Settings, Network, Firewall.
+                    </>
                   ) : (
                     <>
-                      On Linux, use <code className="rounded bg-muted px-1 font-mono">ufw</code> or{" "}
-                      <code className="rounded bg-muted px-1 font-mono">iptables</code>. Run Terminal{" "}
-                      <span className="text-amber-600 dark:text-amber-400 font-medium">with sudo</span> and paste the
-                      commands below.
+                      This app can&apos;t read or change your Linux firewall without root, so it only shows commands.
+                      Run the set for your firewall in a terminal{" "}
+                      <span className="text-amber-600 dark:text-amber-400 font-medium">with sudo</span>
+                      {linuxFirewall && linuxFirewall.firewall !== "none"
+                        ? ` (detected: ${describeFirewall(linuxFirewall)})`
+                        : " (no firewall manager detected; if your distro uses plain nftables or iptables, use the last set)"}
+                      . If no firewall is active, nothing needs to be opened.
                     </>
                   )}
                 </p>
@@ -473,7 +524,7 @@ export function PortForwardingView() {
                           <th className="py-2 pr-4">Instance</th>
                           <th className="py-2 pr-4">Game UDP</th>
                           <th className="py-2 pr-4">Web TCP</th>
-                          {isWindows && <th className="py-2 pr-4">Firewall</th>}
+                          <th className="py-2 pr-4">Firewall</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -482,27 +533,55 @@ export function PortForwardingView() {
                           const gameAllowed = isAllowed(inst.gamePort, "UDP");
                           const webAllowed = isAllowed(inst.webserverPort, "TCP");
                           const hasFirewallData = Object.keys(firewallStatus).length > 0;
-                          const gameLabel: FirewallStatusLabel = hasFirewallData ? (gameAllowed ? "Allowed" : "Blocked") : "Unknown";
-                          const webLabel: FirewallStatusLabel = hasFirewallData ? (webAllowed ? "Allowed" : "Blocked") : "Unknown";
+                          // Off Windows a port we can't see is "Unknown", never "Blocked".
+                          const notAllowed: FirewallStatusLabel = isWindows ? "Blocked" : "Unknown";
+                          const gameLabel: FirewallStatusLabel = hasFirewallData ? (gameAllowed ? "Allowed" : notAllowed) : "Unknown";
+                          const webLabel: FirewallStatusLabel = hasFirewallData ? (webAllowed ? "Allowed" : notAllowed) : "Unknown";
                           const instFirewallDisplay = gameLabel === webLabel ? gameLabel : `${gameLabel} / ${webLabel}`;
                           const windowsRules = [
                             `netsh advfirewall firewall add rule name="Hytale - ${inst.name} (Game)" dir=in action=allow protocol=UDP localport=${inst.gamePort}`,
                             `netsh advfirewall firewall add rule name="Hytale - ${inst.name} (Web)" dir=in action=allow protocol=TCP localport=${inst.webserverPort}`,
                           ];
-                          const linuxRules = [
-                            `sudo ufw allow ${inst.gamePort}/udp comment "Hytale - ${inst.name} (Game)"`,
-                            `sudo ufw allow ${inst.webserverPort}/tcp comment "Hytale - ${inst.name} (Web)"`,
+                          const linuxGroups: { id: string; title: string; note?: string; rules: string[] }[] = [
+                            {
+                              id: "ufw",
+                              title: "ufw (Ubuntu, Debian, Mint)",
+                              rules: [
+                                `sudo ufw allow ${inst.gamePort}/udp comment "Hytale - ${inst.name} (Game)"`,
+                                `sudo ufw allow ${inst.webserverPort}/tcp comment "Hytale - ${inst.name} (Web)"`,
+                              ],
+                            },
+                            {
+                              id: "firewalld",
+                              title: "firewalld (Fedora, RHEL, openSUSE)",
+                              rules: [
+                                `sudo firewall-cmd --permanent --add-port=${inst.gamePort}/udp`,
+                                `sudo firewall-cmd --permanent --add-port=${inst.webserverPort}/tcp`,
+                                "sudo firewall-cmd --reload",
+                              ],
+                            },
+                            {
+                              id: "none",
+                              title: "nftables / iptables (no firewall manager)",
+                              note: "These rules are lost on reboot unless you save them with your distro's tool (for example netfilter-persistent or nft list ruleset). The nft line assumes an existing inet filter input chain.",
+                              rules: [
+                                `sudo iptables -A INPUT -p udp --dport ${inst.gamePort} -j ACCEPT`,
+                                `sudo iptables -A INPUT -p tcp --dport ${inst.webserverPort} -j ACCEPT`,
+                                `sudo nft add rule inet filter input udp dport ${inst.gamePort} accept`,
+                                `sudo nft add rule inet filter input tcp dport ${inst.webserverPort} accept`,
+                              ],
+                            },
                           ];
-                          const allRules = isWindows ? windowsRules.join("\n") : linuxRules.join("\n");
-                          const rulePairs = isWindows
-                            ? ([
-                                [windowsRules[0], gameAllowed],
-                                [windowsRules[1], webAllowed],
-                              ] as [string, boolean][])
-                            : ([
-                                [linuxRules[0], false],
-                                [linuxRules[1], false],
-                              ] as [string, boolean][]);
+                          // Detected firewall first; with none detected, ufw leads.
+                          const detectedId = linuxFirewall?.firewall ?? "ufw";
+                          const orderedGroups = [...linuxGroups].sort(
+                            (a, b) => Number(b.id === detectedId) - Number(a.id === detectedId)
+                          );
+                          const allRules = isWindows ? windowsRules.join("\n") : orderedGroups[0].rules.join("\n");
+                          const rulePairs = [
+                            [windowsRules[0], gameAllowed],
+                            [windowsRules[1], webAllowed],
+                          ] as [string, boolean][];
 
                           return (
                             <React.Fragment key={inst.name}>
@@ -520,7 +599,7 @@ export function PortForwardingView() {
                                 <td className="py-2 pr-4 font-medium">{inst.name}</td>
                                 <td className="py-2 pr-4 font-mono">{inst.gamePort}</td>
                                 <td className="py-2 pr-4 font-mono">{inst.webserverPort}</td>
-                                {isWindows && (
+                                {(
                                   <td className="py-2 pr-4">
                                     <span
                                       className={cn(
@@ -539,11 +618,33 @@ export function PortForwardingView() {
                               </tr>
                               {expanded && (
                                 <tr>
-                                  <td colSpan={isWindows ? 5 : 4} className="bg-muted/20 px-6 py-4 align-top">
+                                  <td colSpan={5} className="bg-muted/20 px-6 py-4 align-top">
                                     <div className="text-sm min-w-0 overflow-hidden">
                                       <p className="font-medium mb-2">Firewall rules for {inst.name}</p>
+                                      {isLinux &&
+                                        orderedGroups.map((group, gi) => (
+                                          <div key={group.id} className="mb-3 space-y-2">
+                                            <p className="text-xs font-medium text-muted-foreground">
+                                              {group.title}
+                                              {gi === 0 && linuxFirewall?.firewall === group.id ? " – detected" : ""}
+                                            </p>
+                                            {group.rules.map((cmd) => (
+                                              <Copyable key={cmd} text={cmd} className="min-w-0 w-full max-w-full">
+                                                <div className="flex items-center rounded border min-w-0 w-full overflow-hidden bg-muted/80 border-border/60 scrollbar-hide">
+                                                  <span className="shrink-0 p-2 hover:bg-muted/80">
+                                                    <Copy className="h-3.5 w-3.5" />
+                                                  </span>
+                                                  <pre className="flex-1 min-w-0 overflow-x-auto scrollbar-hide px-3 py-2 text-xs font-mono select-text whitespace-nowrap">
+                                                    {cmd}
+                                                  </pre>
+                                                </div>
+                                              </Copyable>
+                                            ))}
+                                            {group.note && <p className="text-xs text-muted-foreground">{group.note}</p>}
+                                          </div>
+                                        ))}
                                       <div className="space-y-2">
-                                        {rulePairs.map(([cmd, allowed], idx) => (
+                                        {isWindows && rulePairs.map(([cmd, allowed], idx) => (
                                           <div key={idx} className="flex items-center gap-2 min-w-0">
                                             <Copyable
                                               text={cmd}
@@ -578,12 +679,14 @@ export function PortForwardingView() {
                                           </div>
                                         ))}
                                       </div>
+                                      {(isWindows || isLinux) && (
                                       <Copyable text={allRules}>
                                         <Button variant="ghost" size="sm" className="gap-2 mt-2">
                                           <Copy className="h-3.5 w-3.5" />
-                                          Copy all rules
+                                          {isWindows ? "Copy all rules" : `Copy ${orderedGroups[0].id === "none" ? "nftables / iptables" : orderedGroups[0].id} rules`}
                                         </Button>
                                       </Copyable>
+                                      )}
                                     </div>
                                   </td>
                                 </tr>

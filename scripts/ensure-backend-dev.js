@@ -13,12 +13,16 @@ import { dirname } from "node:path";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, "..");
 const srcTauri = join(root, "src-tauri");
+// Rust target triples: Node says x64/arm64, Rust says x86_64/aarch64.
+// Windows stays x86_64 only: src-tauri/build.rs names the Windows sidecar that way.
+const RUST_ARCH = { x64: "x86_64", arm64: "aarch64" };
+const rustArch = RUST_ARCH[process.arch] ?? process.arch;
 const sidecarName =
   process.platform === "win32"
     ? "server-manager-backend-x86_64-pc-windows-msvc.exe"
-    : process.arch === "x64"
-      ? "server-manager-backend-x86_64-unknown-linux-gnu"
-      : `server-manager-backend-${process.arch}-unknown-linux-gnu`;
+    : process.platform === "darwin"
+      ? `server-manager-backend-${rustArch}-apple-darwin`
+      : `server-manager-backend-${rustArch}-unknown-linux-gnu`;
 
 const src = join(srcTauri, "binaries", sidecarName);
 const destDir = join(srcTauri, "target", "debug");

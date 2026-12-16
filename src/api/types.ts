@@ -151,7 +151,11 @@ export interface AuthHealth {
 export interface AppInfo {
   manager_version: string;
   java_ok: boolean;
+  /** Display text: "Java 25.0.1 (path)", "Java 25+ required, found 21 (path)" or a not-found message. */
   java_version: string;
+  java_path?: string | null;
+  java_major?: number | null;
+  java_required_major?: number;
   has_downloader: boolean;
   github_repo: string;
   report_url: string;

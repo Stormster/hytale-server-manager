@@ -6,7 +6,7 @@ Build with:
     cd backend
     pyinstaller build.spec
 
-Output: dist/server-manager-backend.exe
+Output: dist/server-manager-backend (dist/server-manager-backend.exe on Windows)
 """
 
 import glob

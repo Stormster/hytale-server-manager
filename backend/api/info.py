@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from config import MANAGER_VERSION, GITHUB_REPO, REPORT_URL, is_remote_enabled
-from utils.java import check_java
+from utils.java import REQUIRED_JAVA_MAJOR, get_java_status
 from utils.process import child_env
 from services import downloader as dl
 from services import github as gh
@@ -111,8 +111,8 @@ def _get_experimental_addon_update_snapshot() -> dict:
 
 
 @router.get("/info")
-def info():
-    java_ok, java_version = check_java()
+def info(refresh_java: bool = False):
+    java = get_java_status(refresh=refresh_java)
     try:
         from plugin_loader import experimental_addon_loaded, experimental_addon_features
     except ImportError:
@@ -133,8 +133,12 @@ def info():
         addon_disk_version = None
     return {
         "manager_version": MANAGER_VERSION,
-        "java_ok": java_ok,
-        "java_version": java_version,
+        "java_ok": java["ok"],
+        # Display text: "Java 25.0.1 (path)", "Java 25+ required, found 21 (path)" or "not found".
+        "java_version": java["message"],
+        "java_path": java["path"],
+        "java_major": java["major"],
+        "java_required_major": REQUIRED_JAVA_MAJOR,
         "has_downloader": dl.has_downloader(),
         "github_repo": GITHUB_REPO,
         "report_url": REPORT_URL,
@@ -224,12 +228,14 @@ def _open_path_roots() -> list[str]:
     from plugin_loader import get_addons_dir
     from services import settings as app_settings
 
-    roots = [app_settings.get_root_dir(), app_settings._SETTINGS_DIR]
+    from utils import appdirs
+
+    roots = [app_settings.get_root_dir(), app_settings._SETTINGS_DIR, *appdirs.known_roots()]
     try:
         roots.append(str(get_addons_dir()))
     except Exception:
         pass
-    return [r for r in roots if r]
+    return [r for r in dict.fromkeys(roots) if r]
 
 
 def _resolve(path: str) -> str:
