@@ -3,17 +3,18 @@ import type * as React from "react";
 import { cn } from "@/lib/utils";
 
 const badgeVariants = cva(
-  "inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-hidden focus:ring-2 focus:ring-ring focus:ring-offset-2",
+  "inline-flex items-center rounded-sm border px-2 py-0.5 text-xs font-semibold transition-colors focus:outline-hidden focus:ring-2 focus:ring-ring focus:ring-offset-2",
   {
     variants: {
       variant: {
-        default: "border-transparent bg-primary text-primary-foreground shadow-sm",
-        secondary: "border-transparent bg-secondary text-secondary-foreground",
-        destructive: "border-transparent bg-destructive text-destructive-foreground shadow-sm",
-        outline: "text-foreground",
-        success: "border-transparent bg-emerald-500/15 text-emerald-500",
-        warning: "border-transparent bg-amber-500/15 text-amber-500",
-        info: "border-transparent bg-blue-500/15 text-blue-500",
+        default: "border-primary bg-primary text-primary-foreground",
+        // Bordered tag (mockup A ".tag"), e.g. "Release", "Scheduled".
+        secondary: "border-input bg-transparent text-muted-foreground",
+        destructive: "border-status-crashed/40 bg-status-crashed/10 text-status-crashed",
+        outline: "border-input text-foreground",
+        success: "border-status-running/35 bg-status-running/10 text-status-running",
+        warning: "border-status-busy/35 bg-status-busy/10 text-status-busy",
+        info: "border-status-update/35 bg-status-update/10 text-status-update",
       },
     },
     defaultVariants: {

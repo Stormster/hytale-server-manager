@@ -4,6 +4,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { AppLifecycleProvider } from "@/components/AppLifecycleProvider";
 import { AppUpdateProvider } from "@/components/AppUpdateProvider";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { installExternalLinkHandler } from "@/lib/openUrl";
@@ -29,7 +30,11 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
         <TooltipProvider delayDuration={300}>
           <AppLifecycleProvider>
             <AppUpdateProvider>
-              <App />
+              {/* Inside the providers so the quit/update guard and its dialogs keep working
+                  even if the UI below throws. */}
+              <ErrorBoundary scope="app">
+                <App />
+              </ErrorBoundary>
             </AppUpdateProvider>
           </AppLifecycleProvider>
         </TooltipProvider>

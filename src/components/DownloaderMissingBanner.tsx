@@ -64,9 +64,9 @@ export function DownloaderMissingBanner({
   if (!missing) return null;
 
   return (
-    <div className="flex flex-col gap-2 border-b bg-amber-500/15 px-4 py-3 text-amber-600 dark:text-amber-400 sm:flex-row sm:items-center sm:justify-between">
+    <div className="mx-6 mt-4 flex flex-col gap-2 rounded-md border border-status-busy/40 bg-status-busy/10 px-3 py-2 text-foreground sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-center gap-2">
-        <AlertTriangle className="h-4 w-4 shrink-0" />
+        <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0 text-status-busy" />
         <p className="text-sm">
           Hytale downloader not found. Server installs and updates are disabled until it is
           downloaded.

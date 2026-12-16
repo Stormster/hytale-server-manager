@@ -83,9 +83,9 @@ export function AuthExpiredBanner({ onNavigateToSettings }: { onNavigateToSettin
   if (!expired) return null;
 
   return (
-    <div className="flex flex-col gap-2 border-b bg-red-500/15 px-4 py-3 text-red-600 dark:text-red-400 sm:flex-row sm:items-center sm:justify-between">
+    <div className="mx-6 mt-4 flex flex-col gap-2 rounded-md border border-status-crashed/40 bg-status-crashed/10 px-3 py-2 text-foreground sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-center gap-2">
-        <AlertTriangle className="h-4 w-4 shrink-0" />
+        <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0 text-status-crashed" />
         <p className="text-sm">
           Hytale auth expired. Update checks and downloads will fail until you re-authenticate.
         </p>

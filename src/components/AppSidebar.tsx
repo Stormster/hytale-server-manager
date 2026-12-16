@@ -2,14 +2,15 @@ import {
   Archive,
   Download,
   FileText,
+  FlaskConical,
   Globe,
   LayoutDashboard,
   Package,
-  Settings,
   Shield,
-  Sparkles,
+  SlidersHorizontal,
   Terminal,
 } from "lucide-react";
+import { AppFooter } from "@/components/AppFooter";
 import { InstanceSwitcher } from "@/components/InstanceSwitcher";
 import { cn } from "@/lib/utils";
 
@@ -25,26 +26,54 @@ export type ViewName =
   | "remote"
   | "settings";
 
+/** Display name of each view (sidebar labels, error panels). */
+export const VIEW_LABELS: Record<ViewName, string> = {
+  dashboard: "Dashboard",
+  server: "Console",
+  updates: "Updates",
+  backups: "Backups",
+  mods: "Mods",
+  config: "Configuration",
+  "port-forwarding": "Port Forwarding",
+  experimental: "Experimental",
+  remote: "Remote",
+  settings: "Settings",
+};
+
 interface NavItem {
   name: ViewName;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" }>;
 }
 
-const topNav: NavItem[] = [
-  { name: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { name: "server", label: "Console", icon: Terminal },
-  { name: "updates", label: "Updates", icon: Download },
-  { name: "backups", label: "Backups", icon: Archive },
-  { name: "mods", label: "Mods", icon: Package },
-  { name: "config", label: "Configuration", icon: FileText },
-  { name: "port-forwarding", label: "Port Forwarding", icon: Shield },
+interface NavGroup {
+  label: string;
+  items: NavItem[];
+}
+
+const topNav: NavGroup[] = [
+  {
+    label: "Operate",
+    items: [
+      { name: "dashboard", icon: LayoutDashboard },
+      { name: "server", icon: Terminal },
+      { name: "updates", icon: Download },
+      { name: "backups", icon: Archive },
+    ],
+  },
+  {
+    label: "Configure",
+    items: [
+      { name: "mods", icon: Package },
+      { name: "config", icon: FileText },
+      { name: "port-forwarding", icon: Shield },
+    ],
+  },
 ];
 
 const bottomNav: NavItem[] = [
-  { name: "remote", label: "Remote", icon: Globe },
-  { name: "experimental", label: "Experimental", icon: Sparkles },
-  { name: "settings", label: "Settings", icon: Settings },
+  { name: "remote", icon: Globe },
+  { name: "experimental", icon: FlaskConical },
+  { name: "settings", icon: SlidersHorizontal },
 ];
 
 interface AppSidebarProps {
@@ -74,7 +103,8 @@ export function AppSidebar({
     ? bottomNav
     : bottomNav.filter((item) => item.name !== "remote");
   return (
-    <aside className="relative z-20 flex h-full w-[260px] flex-col border-r border-white/10 bg-card/80 backdrop-blur-md">
+    // Translucent, no live filter: the pre-softened art behind the shell shows through here only.
+    <aside className="relative z-20 flex h-full w-[232px] shrink-0 flex-col border-r border-border bg-sidebar/80 px-2.5 py-3">
       <InstanceSwitcher
         onAddServer={onAddServer}
         onImportServer={onImportServer}
@@ -82,21 +112,29 @@ export function AppSidebar({
         onBeforeInstanceChange={onBeforeInstanceChange}
       />
 
-      <div className="my-3 mx-4 h-px bg-border" />
-
-      <nav className="flex-1 space-y-0.5 px-2">
-        {topNav.map((item) => (
-          <SidebarButton
-            key={item.name}
-            item={item}
-            active={active === item.name}
-            badge={item.name === "updates" ? updatesPendingCount : undefined}
-            onClick={() => onNavigate(item.name)}
-          />
+      {/* -mx/px: the scroll box clips horizontally too, so give the active-item bar room. */}
+      <nav aria-label="Main" className="-mx-2.5 flex-1 overflow-y-auto px-2.5">
+        {topNav.map((group) => (
+          <div key={group.label}>
+            <p className="px-2.5 pt-4 pb-1.5 text-[10.5px] font-extrabold tracking-[0.09em] text-faint uppercase">
+              {group.label}
+            </p>
+            <div className="space-y-0.5">
+              {group.items.map((item) => (
+                <SidebarButton
+                  key={item.name}
+                  item={item}
+                  active={active === item.name}
+                  badge={item.name === "updates" ? updatesPendingCount : undefined}
+                  onClick={() => onNavigate(item.name)}
+                />
+              ))}
+            </div>
+          </div>
         ))}
       </nav>
 
-      <nav className="space-y-0.5 px-2 pb-2">
+      <nav aria-label="App" className="space-y-0.5 pt-2">
         {visibleBottomNav.map((item) => (
           <SidebarButton
             key={item.name}
@@ -106,6 +144,8 @@ export function AppSidebar({
           />
         ))}
       </nav>
+
+      <AppFooter variant="sidebar" onNavigateToExperimental={() => onNavigate("experimental")} />
     </aside>
   );
 }
@@ -126,25 +166,31 @@ function SidebarButton({
   const badgeText = badge != null && badge > 9 ? "9+" : String(badge ?? "");
   return (
     <button
+      type="button"
       onClick={onClick}
+      aria-current={active ? "page" : undefined}
       className={cn(
-        "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+        "relative flex w-full items-center gap-2.5 rounded-md px-2.5 py-[7px] text-[13.5px] font-semibold transition-colors",
         active
-          ? "bg-accent text-accent-foreground"
-          : "text-muted-foreground hover:bg-accent/50 hover:text-accent-foreground",
+          ? "bg-accent text-foreground"
+          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
       )}
     >
-      <Icon className="h-4 w-4 shrink-0" />
-      <span className="flex-1 text-left">{item.label}</span>
+      {active && (
+        <span
+          aria-hidden="true"
+          className="absolute top-1.5 bottom-1.5 -left-2.5 w-[3px] rounded-r-[3px] bg-foreground"
+        />
+      )}
+      <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+      <span className="flex-1 text-left">{VIEW_LABELS[item.name]}</span>
       {showBadge && (
         <span
-          className={cn(
-            "flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[10px] font-bold leading-none",
-            active ? "bg-primary text-primary-foreground" : "bg-amber-500/90 text-amber-950",
-          )}
+          className="flex h-[17px] min-w-[18px] shrink-0 items-center justify-center rounded-sm bg-status-update px-1.5 text-[11px] leading-none font-extrabold text-background tabular-nums"
           title="Pending updates"
         >
           {badgeText}
+          <span className="sr-only"> pending updates</span>
         </span>
       )}
     </button>

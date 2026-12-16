@@ -7,11 +7,13 @@ import { useAppInfo } from "@/api/hooks/useInfo";
 import { useSettings } from "@/api/hooks/useSettings";
 import { AddServerDialog } from "@/components/AddServerDialog";
 import { AppFooter } from "@/components/AppFooter";
-import { AppSidebar, type ViewName } from "@/components/AppSidebar";
+import { AppSidebar, VIEW_LABELS, type ViewName } from "@/components/AppSidebar";
 import { AuthExpiredBanner } from "@/components/AuthExpiredBanner";
 import { DownloaderMissingBanner } from "@/components/DownloaderMissingBanner";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ImportServerDialog } from "@/components/ImportServerDialog";
 import { InstancesModal } from "@/components/InstancesModal";
+import { Button } from "@/components/ui/button";
 import { confirmDiscardConfigChanges } from "@/lib/unsavedChanges";
 import { AuthRequiredView } from "@/views/AuthRequiredView";
 import { BackupView } from "@/views/BackupView";
@@ -25,6 +27,18 @@ import { RemoteView } from "@/views/RemoteView";
 import { ServerView } from "@/views/ServerView";
 import { SettingsView } from "@/views/SettingsView";
 import { UpdateView } from "@/views/UpdateView";
+
+/**
+ * The Hytale art behind the shell: a pre-softened, pre-darkened image (public/bg-backdrop.jpg,
+ * no live filter). In the main shell only the translucent sidebar lets it through.
+ */
+function AppBackdrop() {
+  return (
+    <div className="hytale-bg" aria-hidden="true">
+      <div className="hytale-bg-image" />
+    </div>
+  );
+}
 
 export default function App() {
   const { data: settings, isLoading, isError, error: settingsError, refetch } = useSettings();
@@ -53,11 +67,8 @@ export default function App() {
     };
     return (
       <div className="relative flex h-screen w-screen flex-col">
-        <div className="hytale-bg">
-          <div className="hytale-bg-image" />
-          <div className="hytale-bg-overlay" />
-        </div>
-        <div className="relative z-0 flex flex-1 flex-col items-center justify-center gap-4">
+        <AppBackdrop />
+        <div className="relative z-0 flex flex-1 flex-col items-center justify-center gap-4 select-text">
           <p className="text-sm text-destructive">Could not connect to the backend.</p>
           {(settingsError ?? (authError ? new Error("Authentication check failed") : null)) && (
             <p className="text-xs text-muted-foreground max-w-md text-center font-mono">
@@ -71,13 +82,7 @@ export default function App() {
             logs via the install dialog or{" "}
             <code className="text-[11px]">/api/debug/recent-logs</code>.
           </p>
-          <button
-            type="button"
-            onClick={retry}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-          >
-            Retry
-          </button>
+          <Button onClick={retry}>Retry</Button>
           <a
             href="https://github.com/Stormster/hytale-server-manager/issues"
             target="_blank"
@@ -96,12 +101,9 @@ export default function App() {
   if (isLoading || authLoading) {
     return (
       <div className="relative flex h-screen w-screen flex-col">
-        <div className="hytale-bg">
-          <div className="hytale-bg-image" />
-          <div className="hytale-bg-overlay" />
-        </div>
+        <AppBackdrop />
         <div className="relative z-0 flex flex-1 flex-col items-center justify-center gap-3">
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+          <Loader2 className="h-8 w-8 text-muted-foreground motion-safe:animate-spin" />
           <p className="text-sm text-muted-foreground">Loading...</p>
         </div>
         <AppFooter />
@@ -135,10 +137,7 @@ export default function App() {
 
   return (
     <div className="relative flex h-screen w-screen flex-col overflow-hidden select-none">
-      <div className="hytale-bg">
-        <div className="hytale-bg-image" />
-        <div className="hytale-bg-overlay" />
-      </div>
+      <AppBackdrop />
       <div className="relative z-10 flex flex-1 overflow-hidden">
         <AppSidebar
           active={activeView}
@@ -150,42 +149,59 @@ export default function App() {
           updatesPendingCount={updatesPendingCount}
           remoteEnabled={appInfo?.remote_enabled === true}
         />
-        <main className="relative z-0 flex flex-1 flex-col overflow-hidden">
+        {/* Solid page surface: the backdrop art shows behind the sidebar only. */}
+        <main className="relative z-0 flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
           <AuthExpiredBanner onNavigateToSettings={() => handleNavigate("settings")} />
           <DownloaderMissingBanner onNavigateToSettings={() => handleNavigate("settings")} />
           <div className="flex-1 overflow-y-auto">
-            {activeView === "dashboard" && (
-              <DashboardView
-                onNavigate={handleNavigate}
-                onAddServer={() => setAddOpen(true)}
-                onImportServer={() => setImportOpen(true)}
-              />
-            )}
-            {activeView === "server" && (
-              <ServerView
-                onNavigate={handleNavigate}
-                onNavigateToCustomCommands={() => handleNavigate("experimental", "custom-commands")}
-              />
-            )}
-            {activeView === "updates" && <UpdateView onNavigate={handleNavigate} />}
-            {activeView === "backups" && <BackupView onNavigate={handleNavigate} />}
-            {activeView === "mods" && <ModsView />}
-            {activeView === "config" && (
-              <ConfigView discardSignal={configDiscardSignal} onDirtyChange={setConfigDirty} />
-            )}
-            {activeView === "port-forwarding" && <PortForwardingView />}
-            {activeView === "experimental" && (
-              <ExperimentalView
-                scrollToSection={experimentalScrollTo}
-                onScrollDone={() => setExperimentalScrollTo(null)}
-              />
-            )}
-            {appInfo?.remote_enabled && activeView === "remote" && <RemoteView />}
-            {activeView === "settings" && <SettingsView />}
+            {/* One view throwing shows an error panel here; the sidebar and dialogs keep working.
+                Keyed by view, so navigating away clears it. */}
+            <ErrorBoundary
+              key={activeView}
+              scope="view"
+              name={VIEW_LABELS[activeView]}
+              // Switching server retries a crashed view without remounting a healthy one.
+              resetKeys={[settings?.active_instance]}
+              onError={() => {
+                // A crashed ConfigView can't report its unsaved edits any more; don't keep
+                // asking to discard changes that are no longer on screen.
+                if (activeView === "config") setConfigDirty(false);
+              }}
+            >
+              {activeView === "dashboard" && (
+                <DashboardView
+                  onNavigate={handleNavigate}
+                  onAddServer={() => setAddOpen(true)}
+                  onImportServer={() => setImportOpen(true)}
+                />
+              )}
+              {activeView === "server" && (
+                <ServerView
+                  onNavigate={handleNavigate}
+                  onNavigateToCustomCommands={() =>
+                    handleNavigate("experimental", "custom-commands")
+                  }
+                />
+              )}
+              {activeView === "updates" && <UpdateView onNavigate={handleNavigate} />}
+              {activeView === "backups" && <BackupView onNavigate={handleNavigate} />}
+              {activeView === "mods" && <ModsView />}
+              {activeView === "config" && (
+                <ConfigView discardSignal={configDiscardSignal} onDirtyChange={setConfigDirty} />
+              )}
+              {activeView === "port-forwarding" && <PortForwardingView />}
+              {activeView === "experimental" && (
+                <ExperimentalView
+                  scrollToSection={experimentalScrollTo}
+                  onScrollDone={() => setExperimentalScrollTo(null)}
+                />
+              )}
+              {appInfo?.remote_enabled && activeView === "remote" && <RemoteView />}
+              {activeView === "settings" && <SettingsView />}
+            </ErrorBoundary>
           </div>
         </main>
       </div>
-      <AppFooter onNavigateToExperimental={() => handleNavigate("experimental")} />
 
       <AddServerDialog open={addOpen} onOpenChange={setAddOpen} />
       <ImportServerDialog open={importOpen} onOpenChange={setImportOpen} />
