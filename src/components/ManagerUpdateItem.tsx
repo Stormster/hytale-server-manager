@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { AppWindow, Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAppUpdate } from "@/components/AppUpdateProvider";
@@ -20,7 +21,7 @@ export function ManagerUpdateItem() {
   const repo = appInfo?.github_repo ?? "Stormster/hytale-server-manager";
   const fallbackAvailable = !app.update && managerUpdate?.update_available;
 
-  let status;
+  let status: ReactNode;
   if (app.update) {
     status = <span className="text-amber-400">v{current} → v{app.update.version}</span>;
   } else if (fallbackAvailable) {
