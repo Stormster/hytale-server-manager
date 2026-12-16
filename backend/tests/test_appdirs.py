@@ -108,6 +108,7 @@ def test_installed_addon_in_legacy_dir_is_still_found(tmp_path, monkeypatch):
     (addons / "experimental_addon.whl").write_bytes(b"x")
     monkeypatch.delenv("HSM_DATA_DIR", raising=False)
     monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.delenv("APPDATA", raising=False)
     monkeypatch.setattr(os.path, "expanduser", lambda p: str(home) if p == "~" else p)
     monkeypatch.setattr(appdirs.sys, "platform", "linux")
     monkeypatch.setattr(plugin_loader.sys, "frozen", True, raising=False)
@@ -135,3 +136,19 @@ def test_registry_path_follows_appdirs(monkeypatch, tmp_path):
 
     monkeypatch.setenv("HSM_DATA_DIR", str(tmp_path / "data"))
     assert server._registry_path() == os.path.join(str(tmp_path / "data"), "running_servers.json")
+
+
+def test_linux_legacy_appdata_folder_is_kept_and_wins_over_home(tmp_path):
+    appdata = tmp_path / "wine-appdata"
+    old = appdata / "HytaleServerManager"
+    old.mkdir(parents=True)
+    (old / "settings.json").write_text("{}")
+    k = kw(tmp_path, APPDATA=str(appdata))
+    os.makedirs(os.path.join(k["home"], "HytaleServerManager"))
+    open(os.path.join(k["home"], "HytaleServerManager", "settings.json"), "w").close()
+    assert appdirs.config_dir(**k) == str(old)
+
+
+def test_linux_appdata_set_but_empty_uses_xdg(tmp_path):
+    k = kw(tmp_path, APPDATA=str(tmp_path / "nothing"))
+    assert appdirs.config_dir(**k) == os.path.join(k["home"], ".config", "HytaleServerManager")

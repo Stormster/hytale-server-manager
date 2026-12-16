@@ -1,19 +1,19 @@
 """
-Best-effort Linux firewall detection that needs no root.
+Best-effort Linux firewall detection that needs no root and shows no prompts.
 
 The app never changes firewall rules on Linux; it only shows commands. What we
-can learn without privileges:
+can learn safely:
 
+  - firewalld: `systemctl is-active firewalld` (no authentication). We
+    deliberately do not call firewall-cmd: on some polkit policies (RHEL/Rocky
+    server) it can pop up a password prompt, and without --zone it only reads
+    the default zone, so "listed ports" would give false answers.
   - ufw: /etc/ufw/ufw.conf (world-readable) says whether it is enabled. The
-    rule list needs root, so per-port state stays unknown.
-  - firewalld: `firewall-cmd --state` and `--list-ports` work for a normal user
-    on most desktops. A port that is listed is allowed. An unlisted port is NOT
-    reported as blocked, because services, rich rules or the zone policy may
-    still allow it.
+    rule list needs root.
   - neither: no managed firewall found (nftables/iptables rules may exist).
 
-Per-port values are therefore True (evidence it is allowed) or None (unknown).
-Nothing here returns False for Linux.
+Per-port state is always unknown (None); this module never says a port is open
+or blocked, because it can't tell.
 """
 
 import os
@@ -59,43 +59,30 @@ def detect_linux_firewall(
     which: Callable[[str], Optional[str]] = shutil.which,
     ufw_conf: str = UFW_CONF,
 ) -> dict:
-    """Return ``{"firewall": "firewalld"|"ufw"|"none", "active": bool|None,
-    "open_ports": set[str]}``. ``open_ports`` holds ``"5520/udp"`` entries that
-    are listed as open (firewalld only)."""
-    if which("firewall-cmd"):
-        state = _run(["firewall-cmd", "--state"], runner)
-        if state is not None and state.returncode == 0 and "running" in (state.stdout or "").lower() \
-                and "not running" not in (state.stdout or "").lower():
-            open_ports: set[str] = set()
-            listed = _run(["firewall-cmd", "--list-ports"], runner)
-            if listed is not None and listed.returncode == 0:
-                open_ports = {p.strip().lower() for p in (listed.stdout or "").split() if p.strip()}
-            return {"firewall": "firewalld", "active": True, "open_ports": open_ports}
+    """Return ``{"firewall": "firewalld"|"ufw"|"none", "active": bool|None}``."""
+    firewalld_installed = bool(which("firewall-cmd"))
+    if firewalld_installed or which("systemctl"):
+        state = _run(["systemctl", "is-active", "firewalld"], runner)
+        if state is not None and (state.stdout or "").strip() == "active":
+            return {"firewall": "firewalld", "active": True}
 
     ufw_installed = bool(which("ufw")) or os.path.isfile(ufw_conf)
     if ufw_installed:
         enabled = _ufw_enabled(ufw_conf)
         if enabled:
-            return {"firewall": "ufw", "active": True, "open_ports": set()}
+            return {"firewall": "ufw", "active": True}
         if enabled is False:
-            return {"firewall": "ufw", "active": False, "open_ports": set()}
+            return {"firewall": "ufw", "active": False}
 
-    if which("firewall-cmd"):
-        # Installed but not running (state check failed or said "not running").
-        return {"firewall": "firewalld", "active": False, "open_ports": set()}
+    if firewalld_installed:
+        return {"firewall": "firewalld", "active": False}
     if ufw_installed:
-        return {"firewall": "ufw", "active": None, "open_ports": set()}
-    return {"firewall": "none", "active": None, "open_ports": set()}
+        return {"firewall": "ufw", "active": None}
+    return {"firewall": "none", "active": None}
 
 
 def linux_firewall_status(port_protocols: list[tuple[int, str]], **kwargs) -> dict:
-    """Detection plus per-port evidence for the UI.
-
-    ``ports`` maps ``"5520:UDP"`` to True (listed as open) or None (unknown).
-    """
+    """Detection for the UI. ``ports`` maps ``"5520:UDP"`` to None (unknown)."""
     info = detect_linux_firewall(**kwargs)
-    ports = {
-        f"{port}:{proto}": (True if f"{port}/{proto.lower()}" in info["open_ports"] else None)
-        for port, proto in port_protocols
-    }
+    ports = {f"{port}:{proto}": None for port, proto in port_protocols}
     return {"platform": "linux", "firewall": info["firewall"], "active": info["active"], "ports": ports}

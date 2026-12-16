@@ -6,8 +6,9 @@ downloader). One place so every module agrees.
   - Windows: %APPDATA%\\HytaleServerManager (unchanged).
   - Linux: settings in $XDG_CONFIG_HOME (default ~/.config)/HytaleServerManager,
     addons, registry and downloader in $XDG_DATA_HOME (default ~/.local/share)/HytaleServerManager.
-    Earlier versions used ~/HytaleServerManager on Linux; an entry that already
-    exists there keeps being used (nothing is moved).
+    Earlier versions used ~/HytaleServerManager (or $APPDATA/HytaleServerManager when
+    APPDATA was set) on Linux; an entry that already exists there keeps being used
+    (nothing is moved).
   - Anything else (macOS): ~/HytaleServerManager, as before.
 
 This module has ZERO project imports: services.settings imports it.
@@ -76,10 +77,17 @@ def _resolve(
     if not platform.startswith("linux"):
         return legacy_dir(home)
 
-    legacy = legacy_dir(home)
-    if name and os.path.exists(os.path.join(legacy, name)):
-        _log_legacy_once(legacy)
-        return legacy
+    # Older versions used $APPDATA/HytaleServerManager when APPDATA was set (rare on
+    # Linux, e.g. Wine setups), else ~/HytaleServerManager. Keep what exists.
+    legacy_dirs = []
+    if env.get("APPDATA"):
+        legacy_dirs.append(os.path.join(env["APPDATA"], APP_DIR_NAME))
+    legacy_dirs.append(legacy_dir(home))
+    if name:
+        for legacy in legacy_dirs:
+            if os.path.exists(os.path.join(legacy, name)):
+                _log_legacy_once(legacy)
+                return legacy
     if kind == "config":
         return _xdg(env, "XDG_CONFIG_HOME", (".config",), home)
     return _xdg(env, "XDG_DATA_HOME", (".local", "share"), home)

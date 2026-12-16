@@ -64,13 +64,17 @@ def get_downloader_exe() -> str:
 
 
 def downloader_unsupported_reason() -> str | None:
-    """Why the Hytale downloader can't run on this machine, or None if it can."""
+    """Why the Hytale downloader may not run natively on this machine, or None.
+
+    Only a warning: box64 or qemu-binfmt can run the amd64 build on arm64, so
+    callers log it and still try."""
     if sys.platform == "linux":
         machine = platform.machine().lower()
         if machine not in DOWNLOADER_LINUX_BY_ARCH:
             return (
                 f"The Hytale downloader is only published for x86-64 Linux (this machine is {machine or 'unknown'}). "
-                "Download the server files on an x86-64 machine and copy them into the instance folder."
+                "It will only work through an emulator such as box64 or qemu-user; otherwise download the "
+                "server files on an x86-64 machine and copy them into the instance folder."
             )
     return None
 
@@ -120,7 +124,7 @@ def check_downloader_runnable() -> tuple[bool, str | None]:
     """Verify the downloader exists and can run. Returns (ok, error_message)."""
     unsupported = downloader_unsupported_reason()
     if unsupported:
-        return False, unsupported
+        print(f"[downloader] Warning: {unsupported}", file=sys.stderr, flush=True)
     if not has_downloader():
         return False, "Hytale downloader is missing. Go to Settings and download it first."
     from services.settings import get_root_dir
@@ -154,9 +158,9 @@ def fetch_downloader(
         try:
             unsupported = downloader_unsupported_reason()
             if unsupported:
-                if on_done:
-                    on_done(False, unsupported)
-                return
+                print(f"[downloader] Warning: {unsupported}", file=sys.stderr, flush=True)
+                if on_status:
+                    on_status("Warning: this CPU is not x86-64; the downloader needs an emulator (box64/qemu). Trying anyway...")
             if on_status:
                 on_status("Downloading Hytale downloader...")
             headers = {

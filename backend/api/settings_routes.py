@@ -21,7 +21,7 @@ def _get_firewall_rules_for_ports(port_protocols: list[tuple[int, str]]) -> dict
     """Check which (port, protocol) pairs have an inbound Allow rule.
 
     Returns { "port:protocol": bool } on Windows. Elsewhere the firewall can't be read
-    without root, so values are True (evidence it is allowed, firewalld only) or None
+    without root, so values are always None
     (unknown). Never False off Windows: "Blocked" needs evidence.
     """
     if sys.platform != "win32":
@@ -153,7 +153,7 @@ def _parse_port_protocols(ports: str) -> list[tuple[int, str]]:
 def firewall_status(ports: str):
     """
     Check which ports have Windows Firewall inbound Allow rules (Windows), or
-    firewalld evidence (Linux; unknown ports are null, never false).
+    Linux detection only (ports are always null = unknown, never false).
     ports: comma-separated "port:protocol" e.g. "5520:UDP,5620:TCP"
     Returns { "5520:UDP": true, "5620:TCP": false, ... }
     """

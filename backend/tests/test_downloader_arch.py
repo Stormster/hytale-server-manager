@@ -12,26 +12,32 @@ def test_amd64_machines_get_amd64_binary(monkeypatch):
         assert dl.downloader_unsupported_reason() is None
 
 
-def test_arm64_linux_is_unsupported_with_clear_message(monkeypatch):
+def test_arm64_linux_warns_but_still_tries(monkeypatch, capsys):
     monkeypatch.setattr(dl.sys, "platform", "linux")
     monkeypatch.setattr(dl.platform, "machine", lambda: "aarch64")
     reason = dl.downloader_unsupported_reason()
-    assert reason and "aarch64" in reason and "x86-64" in reason
+    assert reason and "aarch64" in reason and "x86-64" in reason and "box64" in reason
+    # Missing binary is the only failure here, not the architecture.
+    monkeypatch.setattr(dl, "has_downloader", lambda: False)
     ok, err = dl.check_downloader_runnable()
-    assert not ok and err == reason
+    assert not ok and "missing" in err.lower()
+    assert "Warning" in capsys.readouterr().err
 
 
-def test_fetch_reports_unsupported_arch_without_network(monkeypatch):
+def test_arm64_fetch_warns_and_downloads_anyway(monkeypatch):
     monkeypatch.setattr(dl.sys, "platform", "linux")
     monkeypatch.setattr(dl.platform, "machine", lambda: "arm64")
+    attempted = []
 
-    def no_network(*a, **k):
-        raise AssertionError("must not download on an unsupported CPU")
+    def fake_get(*a, **k):
+        attempted.append(a)
+        raise RuntimeError("network stopped here")
 
-    monkeypatch.setattr(dl.requests, "get", no_network)
-    done = []
-    dl.fetch_downloader(on_done=lambda ok, msg: done.append((ok, msg))).join(5)
-    assert done and done[0][0] is False and "arm64" in done[0][1]
+    monkeypatch.setattr(dl.requests, "get", fake_get)
+    status, done = [], []
+    dl.fetch_downloader(on_status=status.append, on_done=lambda ok, msg: done.append(ok)).join(5)
+    assert attempted, "must still try the download"
+    assert any("Warning" in m for m in status)
 
 
 def test_windows_unchanged(monkeypatch):
