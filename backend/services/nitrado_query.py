@@ -45,8 +45,10 @@ def _get_webserver_port_fallback() -> int:
     return DEFAULT_WEBSERVER_PORT
 
 
-def _get_webserver_config(server_dir: str) -> tuple[str, int, bool]:
-    """(host, port, use_https). Port from config, or game_port+100 when missing."""
+def _get_webserver_config(
+    server_dir: str, fallback_port: int | None = None
+) -> tuple[str, int, bool]:
+    """(host, port, use_https). Port from config, else *fallback_port*, else game_port+100."""
     path = os.path.join(server_dir, "mods", "Nitrado_WebServer", "config.json")
     port = None
     host = DEFAULT_HOST
@@ -70,7 +72,7 @@ def _get_webserver_config(server_dir: str) -> tuple[str, int, bool]:
         except Exception:
             pass
     if port is None:
-        port = _get_webserver_port_fallback()
+        port = fallback_port if fallback_port is not None else _get_webserver_port_fallback()
     return (host, port, use_https)
 
 
@@ -87,8 +89,27 @@ def query_players() -> int | None:
     if not server_svc.is_running():
         return None
 
-    server_dir = resolve_instance(SERVER_DIR)
-    host, port, use_https = _get_webserver_config(server_dir)
+    return _query_players_at(*_get_webserver_config(resolve_instance(SERVER_DIR)))
+
+
+def query_players_for(instance_name: str) -> int | None:
+    """Player count of one running instance (its own Nitrado config and port).
+    None if it isn't running, the plugins are missing, or the request fails."""
+    from services import server as server_svc
+    from utils.paths import resolve_instance_by_name
+
+    game_port = server_svc.get_running_game_port(instance_name)
+    if game_port is None:
+        return None
+    server_dir = resolve_instance_by_name(instance_name, SERVER_DIR)
+    if not server_dir:
+        return None
+    return _query_players_at(
+        *_get_webserver_config(server_dir, fallback_port=game_port + NITRADO_OFFSET)
+    )
+
+
+def _query_players_at(host: str, port: int, use_https: bool) -> int | None:
     scheme = "https" if use_https else "http"
     url = f"{scheme}://{host}:{port}/Nitrado/Query"
 

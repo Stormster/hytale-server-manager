@@ -111,6 +111,31 @@ autorestart.set_starter(_auto_restart_start)
 # ---------------------------------------------------------------------------
 
 
+def _usage(name: str) -> tuple:
+    """(ram_mb, cpu_percent): the metrics sampler's latest values when fresh.
+    Measuring again here would cut the sampler's CPU window short (psutil's
+    figure is "since the previous call"), so only measure without a sample."""
+    from services import metrics
+
+    cached = metrics.get_cached_usage(name)
+    return cached if cached is not None else server_svc.get_resource_usage(name)
+
+
+def _players():
+    """Players of the active instance: the sampler's fresh value when the active
+    instance is running and the sampler got a count, else the live query
+    (unchanged behaviour)."""
+    from services import metrics
+    from services.settings import get_active_instance
+
+    active = get_active_instance()
+    if active and server_svc.is_instance_running(active):
+        fresh, players = metrics.get_cached_players(active)
+        if fresh and players is not None:
+            return players
+    return server_svc.get_players()
+
+
 @router.get("/status")
 def status():
     # First: a restart firing during this call then shows as running below
@@ -118,12 +143,11 @@ def status():
     auto_restart = autorestart.get_status()
     running_instance = server_svc.get_running_instance()
     running_instances = []
-    # Cache resource usage per instance so we don't call get_resource_usage
-    # twice for the same process (the second call resets the CPU delta).
+    # Usage per instance, from the metrics sampler's cache (see _usage).
     usage_cache: dict[str, tuple] = {}
     for name in server_svc.get_running_instances():
         uptime = server_svc.get_uptime_seconds(name)
-        usage = server_svc.get_resource_usage(name)
+        usage = _usage(name)
         usage_cache[name] = usage
         ram_mb, cpu_pct = usage
         game_port = server_svc.get_running_game_port(name)
@@ -150,10 +174,10 @@ def status():
     if running_instance and running_instance in usage_cache:
         ram_mb, cpu_pct = usage_cache[running_instance]
     elif running_instance:
-        ram_mb, cpu_pct = server_svc.get_resource_usage(running_instance)
+        ram_mb, cpu_pct = _usage(running_instance)
     else:
         ram_mb, cpu_pct = server_svc.get_resource_usage()
-    players = server_svc.get_players()
+    players = _players()
     last_exit_time, last_exit_code = server_svc.get_last_exit_info()
     per_instance_exit = server_svc.get_per_instance_exit_info()
 

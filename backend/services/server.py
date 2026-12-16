@@ -436,6 +436,16 @@ def get_uptime_seconds(instance_name: Optional[str] = None) -> Optional[float]:
     return None
 
 
+def get_process_identity(instance_name: str) -> Optional[tuple[int, float]]:
+    """(pid, start_time) of the instance's running process, else None. Changes
+    when the server restarts (also the automatic restart after exit code 8)."""
+    with _server_lock:
+        entry = _server_processes.get(instance_name)
+        if entry is None or entry.process.poll() is not None:
+            return None
+        return (entry.process.pid, entry.start_time)
+
+
 def get_last_exit_info() -> tuple[Optional[float], Optional[int]]:
     """(timestamp_float, exit_code) of the last server exit, or (None, None)."""
     return (_last_exit_time, _last_exit_code)
