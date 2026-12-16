@@ -41,6 +41,97 @@ def parse_args():
     return parser.parse_args()
 
 
+PARENT_PID_ENV = "HSM_PARENT_PID"
+
+
+def _set_linux_parent_death_signal() -> None:
+    """Linux, frozen build only: ask the kernel to SIGTERM us when our parent dies.
+
+    In the PyInstaller onefile build our parent is the bootloader, and Tauri's
+    kill (SIGKILL) reaches only that, so without this we'd be orphaned. Limited
+    to the frozen build because the signal fires when the parent *thread* that
+    spawned us exits, and the bootloader is single-threaded; from source we're
+    spawned by a Tauri thread and the watchdog covers it instead.
+    """
+    if not sys.platform.startswith("linux") or not getattr(sys, "frozen", False):
+        return
+    try:
+        import ctypes
+        import signal
+
+        PR_SET_PDEATHSIG = 1
+        try:
+            libc = ctypes.CDLL("libc.so.6", use_errno=True)
+        except OSError:
+            libc = ctypes.CDLL(None, use_errno=True)
+        if libc.prctl(PR_SET_PDEATHSIG, int(signal.SIGTERM), 0, 0, 0) != 0:
+            raise OSError(ctypes.get_errno(), "prctl(PR_SET_PDEATHSIG) failed")
+    except Exception as e:
+        print(f"[Backend] Could not set parent-death signal: {e}", file=sys.stderr, flush=True)
+
+
+def _make_parent_gone_check(app_pid: int, initial_ppid: int):
+    """Return a callable that is True once the app (*app_pid*) is gone or our
+    direct parent changed from *initial_ppid* (the onefile bootloader died)."""
+    app_create_time = None
+    try:
+        import psutil
+
+        app_create_time = psutil.Process(app_pid).create_time()
+    except Exception:
+        psutil = None
+
+    def app_alive() -> bool:
+        if psutil is not None and app_create_time is not None:
+            try:
+                # Same PID and same start time: guards against PID reuse.
+                return psutil.Process(app_pid).create_time() == app_create_time
+            except psutil.NoSuchProcess:
+                return False
+            except Exception:
+                return True  # can't tell: never shut down on a guess
+        if sys.platform == "win32":
+            return True  # os.kill(pid, 0) would send CTRL_C_EVENT here
+        try:
+            os.kill(app_pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except OSError:
+            return True  # EPERM: it exists
+
+    def gone() -> bool:
+        return os.getppid() != initial_ppid or not app_alive()
+
+    return gone
+
+
+def _start_parent_watchdog(initial_ppid: int) -> None:
+    """POSIX: exit (via our SIGTERM handler) once the app that started us is gone.
+
+    Tauri passes its PID in HSM_PARENT_PID. We stop when that process is gone
+    (crash, restart) or when our direct parent changes (the onefile bootloader
+    was killed). Not on Windows, where the app's kill-on-close Job Object does
+    this. Without the env var (backend run by hand) nothing changes.
+    """
+    if sys.platform == "win32":
+        return
+    raw = os.environ.get(PARENT_PID_ENV, "").strip()
+    if not raw.isdigit():
+        return
+    gone = _make_parent_gone_check(int(raw), initial_ppid)
+
+    def watch() -> None:
+        import signal
+
+        while not gone():
+            time.sleep(1.0)
+        print("[Backend] Manager app is gone; shutting down.", file=sys.stderr, flush=True)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    threading.Thread(target=watch, name="parent-watchdog", daemon=True).start()
+
+
 def find_free_port(start: int) -> int:
     """Find a free TCP port starting from *start*."""
     for port in range(start, start + 100):
@@ -164,6 +255,13 @@ def create_app():
     return app
 
 
+# Before the slow app import below (30 s+ with an addon wheel): if the app dies
+# while we start, the parent-death signal and the watchdog's parent check
+# must already cover it.
+_STARTUP_PPID = os.getppid()
+if __name__ == "__main__" and os.environ.get(PARENT_PID_ENV, "").strip():
+    _set_linux_parent_death_signal()
+
 # Module-level app for uvicorn "main:app" (required for --reload)
 app = create_app()
 
@@ -263,6 +361,10 @@ def main():
         signal.signal(signal.SIGINT, _terminate)
     except (ValueError, OSError):
         pass  # not on main thread / unsupported platform
+
+    # After the SIGTERM handler is in place, so the watchdog's SIGTERM stops
+    # game servers cleanly instead of killing us mid-write.
+    _start_parent_watchdog(_STARTUP_PPID)
 
     t.join()
 
