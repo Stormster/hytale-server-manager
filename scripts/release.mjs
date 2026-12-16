@@ -43,7 +43,9 @@ export function bumpVersion(current, kind) {
 }
 
 function git(args, opts = {}) {
-  return execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opts }).trim();
+  // With inherited stdout execFileSync returns null, hence the `?? ""`.
+  const out = execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opts });
+  return (out ?? "").trim();
 }
 
 function fail(msg) {
