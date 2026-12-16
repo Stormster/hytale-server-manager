@@ -20,18 +20,25 @@ import {
 import { useServerStatus } from "@/api/hooks/useServer";
 import type { ServerStatus } from "@/api/types";
 import {
-  countRunningFromStatus,
-  getRunningServerCount,
+  getServerActivity,
   performLifecycleAction,
   type LifecycleAction,
 } from "@/lib/appLifecycle";
+import {
+  IDLE,
+  activityFromStatus,
+  describeActivity,
+  isBusy,
+  mergeActivity,
+  type ServerActivity,
+} from "@/lib/serverActivity";
 
 type AppLifecycleContextValue = {
   /** Restart the manager app (prompts if game servers are running). */
   requestRestart: () => Promise<void>;
   /**
    * Start a manager update: runs `start` right away when no game server is running,
-   * otherwise only after the user confirms that updating will stop them.
+   * starting or updating, otherwise only after the user confirms.
    * `start` is responsible for stopping the servers (src/lib/appUpdater.ts).
    */
   requestUpdate: (start: () => void) => Promise<void>;
@@ -49,15 +56,15 @@ export function useAppLifecycle(): AppLifecycleContextValue {
   return ctx;
 }
 
-function cachedRunningCount(queryClient: ReturnType<typeof useQueryClient>): number {
+function cachedActivity(queryClient: ReturnType<typeof useQueryClient>): ServerActivity {
   const entries = queryClient.getQueriesData<ServerStatus>({
     queryKey: ["server", "status"],
   });
-  let max = 0;
+  let merged = IDLE;
   for (const [, data] of entries) {
-    max = Math.max(max, countRunningFromStatus(data));
+    merged = mergeActivity(merged, activityFromStatus(data));
   }
-  return max;
+  return merged;
 }
 
 export function AppLifecycleProvider({ children }: { children: ReactNode }) {
@@ -66,17 +73,17 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
   const { data: serverStatus } = useServerStatus();
   const [dialog, setDialog] = useState<{
     action: DialogAction;
-    count: number;
+    activity: ServerActivity;
   } | null>(null);
   const updateStartRef = useRef<(() => void) | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const dialogOpenRef = useRef(false);
-  const runningCountRef = useRef(0);
+  const activityRef = useRef<ServerActivity>(IDLE);
   dialogOpenRef.current = dialog != null;
-  runningCountRef.current = Math.max(
-    countRunningFromStatus(serverStatus),
-    cachedRunningCount(queryClient)
+  activityRef.current = mergeActivity(
+    activityFromStatus(serverStatus),
+    cachedActivity(queryClient)
   );
 
   const runAction = useCallback(async (action: LifecycleAction) => {
@@ -97,20 +104,16 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
       if (busyRef.current) return;
 
       // Prefer the already-polled status so the dialog opens immediately.
-      let count = runningCountRef.current;
-      if (count > 0) {
-        setDialog({ action, count });
+      let activity = activityRef.current;
+      if (isBusy(activity)) {
+        setDialog({ action, activity });
         return;
       }
 
       // Cache says idle — quick verify in case a server just started.
-      try {
-        count = await getRunningServerCount(800);
-      } catch {
-        count = 0;
-      }
-      if (count > 0) {
-        setDialog({ action, count });
+      activity = await getServerActivity(800);
+      if (isBusy(activity)) {
+        setDialog({ action, activity });
         return;
       }
       await runAction(action);
@@ -124,18 +127,13 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
 
   const requestUpdate = useCallback(async (start: () => void) => {
     if (busyRef.current || dialogOpenRef.current) return;
-    let count = runningCountRef.current;
-    if (count === 0) {
-      try {
-        count = await getRunningServerCount(800);
-      } catch {
-        count = 0;
-      }
-    }
-    // A wrong 0 here is safe: the update itself re-checks and stops servers before installing.
-    if (count > 0) {
+    let activity = activityRef.current;
+    if (!isBusy(activity)) activity = await getServerActivity(800);
+    // A wrong "idle" here is safe: the update itself re-checks (and Rust checks
+    // again) before installing, and refuses while anything is busy.
+    if (isBusy(activity)) {
       updateStartRef.current = start;
-      setDialog({ action: "update", count });
+      setDialog({ action: "update", activity });
       return;
     }
     start();
@@ -181,7 +179,8 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
     dialog?.action === "update" ? "Update" : dialog?.action === "restart" ? "Restart" : "Close";
   const actionGerund =
     dialog?.action === "update" ? "Updating" : dialog?.action === "restart" ? "Restarting" : "Closing";
-  const count = dialog?.count ?? 0;
+  const activity = dialog?.activity ?? IDLE;
+  const isUpdate = dialog?.action === "update";
 
   return (
     <AppLifecycleContext.Provider value={{ requestRestart, requestUpdate }}>
@@ -200,14 +199,27 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription asChild>
               <div className="space-y-2">
-                <p>
-                  {count} {count === 1 ? "server is" : "servers are"} currently
-                  running. {actionGerund} the manager will safely shut{" "}
-                  {count === 1 ? "it" : "them"} down first
-                  {dialog?.action === "update"
-                    ? ", once the update has downloaded."
-                    : "."}
-                </p>
+                <p>{describeActivity(activity)}.</p>
+                {activity.running > 0 ? (
+                  <p>
+                    {actionGerund} the manager will safely shut{" "}
+                    {activity.running === 1 ? "it" : "them"} down first
+                    {isUpdate ? ", after the update has downloaded." : "."}
+                  </p>
+                ) : activity.starting ? (
+                  <p>
+                    {isUpdate
+                      ? "Once the update has downloaded, the manager will stop it when it has started, and won't install while it is still starting."
+                      : `${actionGerund} the manager now will try to stop it as it comes up, and may cut its start short. You can cancel and wait for it to finish starting.`}
+                  </p>
+                ) : null}
+                {activity.updating !== null ? (
+                  <p>
+                    {isUpdate
+                      ? "The manager can't be updated until the game server update finishes; it will tell you if it is still running."
+                      : `${actionGerund} the manager now will interrupt the game server update. You can cancel and wait for it to finish.`}
+                  </p>
+                ) : null}
                 <p className="text-xs">
                   Players will be disconnected when the server stops. You can
                   cancel and stop servers yourself first if you prefer.
