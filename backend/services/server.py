@@ -413,6 +413,56 @@ def _apply_staged_update(instance_name: str, on_output: Optional[Callable[[str],
     return True
 
 
+_MAX_CONSECUTIVE_READ_ERRORS = 50
+
+
+def _pump_console(
+    stream,
+    on_output: Optional[Callable[[str], None]],
+    inst: str,
+) -> None:
+    """Forward each line of the server's stdout to *on_output* until EOF.
+
+    This must keep draining the pipe for as long as the server runs: if the
+    reader stops early, the JVM's stdout pipe fills and the server blocks on
+    its next log write. So a failing callback (for example the event loop is
+    already closed) drops that line, never the reader.
+    """
+    callback_failed = False
+    read_errors = 0
+    while True:
+        try:
+            line = stream.readline()
+        except (OSError, ValueError):
+            return  # pipe closed or broken: nothing more to read
+        except Exception as exc:  # pragma: no cover - defensive
+            read_errors += 1
+            print(
+                f"[server] Console read error for '{inst}': {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
+            if read_errors >= _MAX_CONSECUTIVE_READ_ERRORS:
+                return
+            continue
+        read_errors = 0
+        if not line:
+            return  # EOF: the process closed its stdout
+        if on_output is None:
+            continue
+        try:
+            on_output(line.rstrip("\n"))
+        except Exception as exc:
+            if not callback_failed:
+                callback_failed = True
+                print(
+                    f"[server] Console callback failed for '{inst}'; "
+                    f"dropping lines it cannot take: {exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+
+
 def start(
     instance_name: Optional[str] = None,
     on_output: Optional[Callable[[str], None]] = None,
@@ -491,6 +541,11 @@ def start(
                         stdout=subprocess.PIPE,
                         stderr=subprocess.STDOUT,
                         text=True,
+                        # Explicit, lossless-for-UTF-8 decoding. Without it Windows
+                        # decodes with the locale codepage, and one undecodable
+                        # byte raised UnicodeDecodeError and killed the reader.
+                        encoding="utf-8",
+                        errors="replace",
                         creationflags=creation_flags,
                         # Own process group on POSIX: Ctrl-C in a dev terminal
                         # must not hit the JVM, and stop() can signal the tree.
@@ -509,9 +564,8 @@ def start(
                         _starting.discard(inst)
                     _write_running_registry()
 
-                    if on_output and process.stdout:
-                        for line in process.stdout:
-                            on_output(line.rstrip("\n"))
+                    if process.stdout:
+                        _pump_console(process.stdout, on_output, inst)
                     rc = process.wait()
                 except FileNotFoundError:
                     if on_output:
