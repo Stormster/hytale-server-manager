@@ -1,2 +1,4 @@
 # Shell scripts must use LF for Linux/WSL
 *.sh text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf

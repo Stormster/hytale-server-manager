@@ -1,3 +1,6 @@
+[extend]
+useDefault = true
+
 [allowlist]
 description = "Allow obvious placeholders in docs/examples"
 regexes = [
