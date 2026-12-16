@@ -178,3 +178,28 @@ def test_pdeathsig_delivers_sigterm_when_parent_is_killed(tmp_path):
             middle.kill()
         if ready.exists() and not marker.exists():
             _kill_pid_file(ready)
+
+
+# -- review follow-ups -------------------------------------------------------------
+
+def test_wall_clock_step_does_not_read_as_app_gone(monkeypatch):
+    # psutil derives create_time from the wall-clock boot time on some versions:
+    # an NTP step or resume shifts it. The check must not depend on it.
+    psutil = pytest.importorskip("psutil")
+    main = _import_main()
+    calls = {"n": 0}
+
+    def stepping_create_time(self):
+        calls["n"] += 1
+        return 1_700_000_000.0 + calls["n"]  # +1.0 s on every call
+
+    monkeypatch.setattr(psutil.Process, "create_time", stepping_create_time)
+    monkeypatch.setattr(psutil, "boot_time", lambda: 1_700_000_000.0 + calls["n"])
+    app = _sleeper()
+    try:
+        gone = main._make_parent_gone_check(app.pid, os.getppid())
+        for _ in range(5):
+            assert gone() is False
+    finally:
+        app.kill()
+        app.wait(10)

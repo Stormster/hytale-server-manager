@@ -72,26 +72,43 @@ def _set_linux_parent_death_signal() -> None:
 
 def _make_parent_gone_check(app_pid: int, initial_ppid: int):
     """Return a callable that is True once the app (*app_pid*) is gone or our
-    direct parent changed from *initial_ppid* (the onefile bootloader died)."""
-    app_create_time = None
-    try:
-        import psutil
+    direct parent changed from *initial_ppid* (the onefile bootloader died).
 
-        app_create_time = psutil.Process(app_pid).create_time()
-    except Exception:
-        psutil = None
+    Never compares process start times: psutil derives them from the boot
+    time in wall-clock terms on some versions, so an NTP step or a resume
+    from suspend would read as "the app was replaced" and stop every game
+    server while the app is open. On Linux a pidfd refers to that exact
+    process (no PID reuse, no clock); elsewhere we probe the PID.
+    """
+    pidfd = None
+    if hasattr(os, "pidfd_open"):
+        try:
+            pidfd = os.pidfd_open(app_pid)
+        except ProcessLookupError:
+            return lambda: True  # already gone
+        except OSError:
+            pidfd = None  # kernel < 5.3 or similar: fall back to the PID probe
+
+    poller = None
+    if pidfd is not None:
+        import select
+
+        poller = select.poll()  # not select(): fine with fds above FD_SETSIZE
+        poller.register(pidfd, select.POLLIN)
 
     def app_alive() -> bool:
-        if psutil is not None and app_create_time is not None:
-            try:
-                # Same PID and same start time: guards against PID reuse.
-                return psutil.Process(app_pid).create_time() == app_create_time
-            except psutil.NoSuchProcess:
-                return False
-            except Exception:
-                return True  # can't tell: never shut down on a guess
+        if poller is not None:
+            # A pidfd becomes readable when the process exits.
+            return not poller.poll(0)
         if sys.platform == "win32":
-            return True  # os.kill(pid, 0) would send CTRL_C_EVENT here
+            # os.kill(pid, 0) would send CTRL_C_EVENT here. The watchdog is
+            # off on Windows; this branch only serves the tests.
+            try:
+                import psutil
+
+                return psutil.pid_exists(app_pid)
+            except Exception:
+                return True
         try:
             os.kill(app_pid, 0)
             return True
@@ -126,7 +143,10 @@ def _start_parent_watchdog(initial_ppid: int) -> None:
 
         while not gone():
             time.sleep(1.0)
-        print("[Backend] Manager app is gone; shutting down.", file=sys.stderr, flush=True)
+        try:
+            print("[Backend] Manager app is gone; shutting down.", file=sys.stderr, flush=True)
+        except Exception:
+            pass  # the app's end of the pipe may be gone; never skip the signal
         os.kill(os.getpid(), signal.SIGTERM)
 
     threading.Thread(target=watch, name="parent-watchdog", daemon=True).start()
