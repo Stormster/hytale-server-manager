@@ -480,8 +480,15 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
             subtitle="Unlock extra features with the Experimental addon."
           />
 
-          <div className="grid items-start gap-4 xl:grid-cols-2">
-            <div className="min-w-0 space-y-4">
+          <div
+            className={cn("grid items-start gap-4", addonUsable && hasFeatures && "xl:grid-cols-2")}
+          >
+            <div
+              className={cn(
+                "min-w-0",
+                addonUsable && hasFeatures ? "space-y-4" : "grid items-start gap-4 xl:grid-cols-2",
+              )}
+            >
               {/* Support CTA / thank-you */}
               <Card>
                 <CardHeader>

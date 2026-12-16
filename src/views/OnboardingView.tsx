@@ -5,6 +5,7 @@ import { AppBackdrop } from "@/components/AppBackdrop";
 import { AppFooter } from "@/components/AppFooter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 const DEFAULT_PLACEHOLDER = "e.g. Documents / Hytale Servers";
@@ -60,13 +61,13 @@ export function OnboardingView() {
             <div className="space-y-2">
               <Label htmlFor="root-dir">Servers Root Folder</Label>
               <div className="flex gap-2">
-                <input
+                <Input
                   id="root-dir"
                   type="text"
                   value={rootDir}
                   onChange={(e) => setRootDir(e.target.value)}
                   placeholder={DEFAULT_PLACEHOLDER}
-                  className="flex-1 rounded-md border border-input bg-input px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
+                  className="flex-1"
                 />
                 <Button variant="outline" size="icon" onClick={handleBrowse}>
                   <FolderOpen className="h-4 w-4" />
