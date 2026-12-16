@@ -203,3 +203,41 @@ def test_wall_clock_step_does_not_read_as_app_gone(monkeypatch):
     finally:
         app.kill()
         app.wait(10)
+
+
+def test_terminate_runs_once_even_when_reentered(monkeypatch):
+    main = _import_main()
+    import services.server as server_svc
+
+    class Exited(Exception):
+        pass
+
+    def fake_exit(code):
+        raise Exited(code)
+
+    stops = []
+
+    def stop_all():
+        stops.append(1)
+        # A second SIGTERM arriving while the first holds the server lock.
+        with server_svc._server_lock:
+            main._terminate(signal.SIGTERM, None)
+
+    monkeypatch.setattr(main, "_terminating", False)
+    monkeypatch.setattr(main.os, "_exit", fake_exit)
+    monkeypatch.setattr(server_svc, "stop_all", stop_all)
+
+    result = {}
+
+    def run():
+        try:
+            main._terminate(signal.SIGTERM, None)
+        except Exited as e:
+            result["code"] = e.args[0]
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(10)
+    assert not t.is_alive(), "re-entered _terminate deadlocked"
+    assert result == {"code": 0}
+    assert stops == [1]

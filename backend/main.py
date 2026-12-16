@@ -152,6 +152,39 @@ def _start_parent_watchdog(initial_ppid: int) -> None:
     threading.Thread(target=watch, name="parent-watchdog", daemon=True).start()
 
 
+_terminating = False
+
+
+def _terminate(_sig, _frame) -> None:
+    """SIGTERM/SIGINT: stop the game servers we spawned, then exit.
+
+    Runs once. On frozen Linux a second SIGTERM is the normal case (the
+    parent-death signal, then the watchdog about a second later). Re-entering
+    stop_all while the outer call holds services.server's non-reentrant lock
+    would deadlock the main thread before it ever reached os._exit.
+    """
+    global _terminating
+    if _terminating:
+        return
+    _terminating = True
+    try:
+        from services import server as server_svc
+
+        server_svc.stop_all()
+    finally:
+        os._exit(0)
+
+
+def _install_terminate_handler() -> None:
+    try:
+        import signal
+
+        signal.signal(signal.SIGTERM, _terminate)
+        signal.signal(signal.SIGINT, _terminate)
+    except (ValueError, OSError):
+        pass  # not on main thread / unsupported platform
+
+
 def find_free_port(start: int) -> int:
     """Find a free TCP port starting from *start*."""
     for port in range(start, start + 100):
@@ -366,21 +399,7 @@ def main():
         os._exit(1)
 
     # Best-effort: stop spawned game servers when the OS asks us to terminate.
-    try:
-        import signal
-
-        def _terminate(_sig, _frame):
-            try:
-                from services import server as server_svc
-
-                server_svc.stop_all()
-            finally:
-                os._exit(0)
-
-        signal.signal(signal.SIGTERM, _terminate)
-        signal.signal(signal.SIGINT, _terminate)
-    except (ValueError, OSError):
-        pass  # not on main thread / unsupported platform
+    _install_terminate_handler()
 
     # After the SIGTERM handler is in place, so the watchdog's SIGTERM stops
     # game servers cleanly instead of killing us mid-write.
