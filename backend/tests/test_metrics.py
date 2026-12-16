@@ -266,6 +266,34 @@ def test_history_stays_while_a_crash_restart_is_pending(fake):
     assert metrics.get_series("A", now=T0 + 606)["t"] == []
 
 
+def test_history_survives_a_restart_firing_during_the_check(fake, monkeypatch):
+    """The backoff ends while a tick checks the stopped server: the restart
+    clears "pending" and reserves the instance (under autorestart's lock, which
+    the pending check waits on) before that check answers False."""
+    import services.autorestart as ar
+
+    fake.procs["A"] = (100, T0)
+    metrics.tick(T0)
+    del fake.procs["A"]
+    fake.exits["A"] = (T0 + 2, 1)
+    pending_restart("A")
+    real = ar.is_restart_pending
+
+    def restart_fires_meanwhile(name):
+        if name == "A" and "A" not in fake.starting:
+            pending_restart("A", False)
+            fake.starting.add("A")
+        return real(name)
+
+    monkeypatch.setattr(ar, "is_restart_pending", restart_fires_meanwhile)
+    metrics.tick(T0 + 300)  # long past the exit's short grace
+    fake.starting.discard("A")
+    fake.procs["A"] = (200, T0 + 301)
+    metrics.tick(T0 + 305)
+    series = metrics.get_series("A", now=T0 + 306)
+    assert series["gap"] == [False, True, False]  # pre-crash sample kept
+
+
 def test_crash_without_a_restart_drops_history_after_the_short_grace(fake):
     """Auto-restart off, a give-up, or a force-killed user stop: no restart
     is pending, so the history goes once the exit has had time to be reported."""

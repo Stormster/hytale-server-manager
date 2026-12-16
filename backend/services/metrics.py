@@ -137,9 +137,12 @@ def _keep_history(name: str, now: float, last_sample: Optional[float]) -> bool:
     restart, or just gone with its exit not recorded or not yet reported
     (EXIT_PENDING_SECONDS). A clean stop (code 0) is dropped at once; a stop,
     give-up or cancel without a pending restart after that short grace."""
-    if server_svc.is_instance_running(name):  # includes "starting"
-        return True
+    # Pending restart first: once it answers False, a restart that was firing
+    # has reserved the instance, so the running check below sees it. The other
+    # order can miss the restart in between and drop the history it keeps.
     if _restart_pending(name):
+        return True
+    if server_svc.is_instance_running(name):  # includes "starting"
         return True
     exit_info = server_svc.get_per_instance_exit_info().get(name)
     if exit_info is None or (last_sample is not None and exit_info[0] < last_sample):
