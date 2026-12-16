@@ -45,6 +45,11 @@ struct DevBackendChild {
     child: std::sync::Mutex<Option<std::process::Child>>,
 }
 
+/// The managed state type for the dev backend. Managing and looking it up both
+/// name this alias: Tauri state is keyed by exact type, so a lookup of the bare
+/// `DevBackendChild` finds nothing and the dev backend outlives the app.
+type DevBackendState = Arc<DevBackendChild>;
+
 /// Inner state so we can replace the child when restarting the backend.
 #[cfg(windows)]
 struct BackendChildInner {
@@ -123,7 +128,7 @@ fn kill_backend_child<R: tauri::Runtime>(app: &impl tauri::Manager<R>) {
             }
         }
     }
-    if let Some(dev) = app.try_state::<DevBackendChild>() {
+    if let Some(dev) = app.try_state::<DevBackendState>() {
         if let Ok(mut guard) = dev.child.lock() {
             if let Some(mut child) = guard.take() {
                 let _ = child.kill();
@@ -1163,7 +1168,7 @@ pub fn run() {
                 let dev_child = Arc::new(DevBackendChild {
                     child: std::sync::Mutex::new(None),
                 });
-                app.manage(dev_child.clone());
+                app.manage::<DevBackendState>(dev_child.clone());
                 let auth = auth_token.clone();
                 std::thread::spawn(move || {
                     use std::io::{BufRead, BufReader};
