@@ -6,23 +6,19 @@ GET /api/metrics/series/{instance}?points=N&window=SECONDS
 GET /api/metrics/sparklines?points=60&window=1800
     Every running instance, downsampled to the same buckets, in one call.
 
-Series are columns: t (epoch seconds), cpu_percent, ram_mb, players; null
-marks a gap (a restart, or no data yet). See services/metrics.py.
+Series are columns: t (epoch seconds), cpu_percent, ram_mb, players, gap;
+null values mark missing data, gap: true a restart. points is capped at the
+number of 5 s samples in the window. Unknown instances get an empty series
+(the name is only a lookup key, never a path). See services/metrics.py.
 """
 
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Query
 
 from services import metrics
 
 router = APIRouter()
-
-
-def _check_instance(name: str) -> str:
-    if not name or ".." in name or "/" in name or "\\" in name:
-        raise HTTPException(status_code=400, detail="Invalid instance name")
-    return name
 
 
 @router.get("/series/{instance}")
@@ -35,7 +31,7 @@ def series(
         le=metrics.HISTORY_SECONDS,
     ),
 ):
-    return metrics.get_series(_check_instance(instance), points=points, window_seconds=window)
+    return metrics.get_series(instance, points=points, window_seconds=window)
 
 
 @router.get("/sparklines")

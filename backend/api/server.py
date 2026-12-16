@@ -121,16 +121,17 @@ def _usage(name: str) -> tuple:
     return cached if cached is not None else server_svc.get_resource_usage(name)
 
 
-def _players(running_instance: str | None):
+def _players():
     """Players of the active instance: the sampler's fresh value when the active
-    instance is the one running, else the live query (unchanged behaviour)."""
+    instance is running and the sampler got a count, else the live query
+    (unchanged behaviour)."""
     from services import metrics
     from services.settings import get_active_instance
 
     active = get_active_instance()
     if active and server_svc.is_instance_running(active):
         fresh, players = metrics.get_cached_players(active)
-        if fresh:
+        if fresh and players is not None:
             return players
     return server_svc.get_players()
 
@@ -176,7 +177,7 @@ def status():
         ram_mb, cpu_pct = _usage(running_instance)
     else:
         ram_mb, cpu_pct = server_svc.get_resource_usage()
-    players = _players(running_instance)
+    players = _players()
     last_exit_time, last_exit_code = server_svc.get_last_exit_info()
     per_instance_exit = server_svc.get_per_instance_exit_info()
 

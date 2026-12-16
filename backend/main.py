@@ -281,12 +281,6 @@ def create_app():
             backup_schedule.stop_scheduler()
         except Exception as e:
             print(f"[Backend] Backup scheduler did not stop: {e}", file=sys.stderr, flush=True)
-        try:
-            from services import metrics
-
-            metrics.stop_sampler()
-        except Exception as e:
-            print(f"[Backend] Metrics sampler did not stop: {e}", file=sys.stderr, flush=True)
         # Shutdown: stop any game servers we spawned so they aren't orphaned
         # (POSIX) or hard-killed by Tauri's job object (Windows) mid-write.
         try:
@@ -295,6 +289,14 @@ def create_app():
             server_svc.stop_all()
         except Exception as e:
             print(f"[Backend] Failed to stop servers on shutdown: {e}", file=sys.stderr, flush=True)
+        # After stop_all: the sampler's join must not eat into the servers'
+        # graceful-stop time (with nothing running its tick returns at once).
+        try:
+            from services import metrics
+
+            metrics.stop_sampler()
+        except Exception as e:
+            print(f"[Backend] Metrics sampler did not stop: {e}", file=sys.stderr, flush=True)
 
     app = FastAPI(title="Hytale Server Manager Backend", lifespan=lifespan)
 

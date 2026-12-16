@@ -11,9 +11,12 @@ HISTORY_SECONDS in memory (a ring buffer per instance, 360 samples).
   (nitrado_query.query_players_for), queried in parallel with a short budget so
   one slow server can't stall the samples of the others.
 * When nothing runs, nothing is sampled (no psutil, no HTTP).
-* A stopped server's history is dropped. A server that restarted between two
-  samples (exit code 8, a crash restart) gets a gap: one sample of nulls,
-  which charts draw as a break in the line.
+* A stopped server's history is dropped: at once after a clean exit (code 0),
+  RESTART_GRACE_SECONDS after any other exit, so a server that comes back
+  (exit code 8 relaunch, a crash restart after its backoff) keeps its history.
+  A server that restarted since the previous sample gets a gap: one sample of
+  nulls (gap: true), which charts draw as a break in the line. The first
+  sample of a new process has no CPU figure (psutil's first reading is 0).
 """
 
 from __future__ import annotations
@@ -38,6 +41,8 @@ CACHE_MAX_AGE_SECONDS = SAMPLE_INTERVAL_SECONDS * 2
 PLAYERS_BUDGET_SECONDS = 2.5
 MAX_POINTS = MAX_SAMPLES
 SPARKLINE_POINTS = 60
+# Longer than the longest crash-restart backoff (300 s) plus a boot.
+RESTART_GRACE_SECONDS = 330.0
 
 
 @dataclass(frozen=True)
@@ -59,8 +64,12 @@ class RingBuffer:
         self._samples.append(sample)
 
     def mark_gap(self, t: float) -> None:
+        """Add a break before the next sample at *t*. Stamped between the last
+        sample and *t* so the two never share a time."""
         if self._samples and not self._samples[-1].gap:
-            self._samples.append(Sample(t, None, None, None, gap=True))
+            last = self._samples[-1].t
+            at = max(last + 0.001, t - SAMPLE_INTERVAL_SECONDS / 2)
+            self._samples.append(Sample(min(at, t - 0.001), None, None, None, gap=True))
 
     def since(self, start: float) -> list[Sample]:
         return [s for s in self._samples if s.t >= start]
@@ -72,8 +81,10 @@ class RingBuffer:
 _lock = threading.Lock()
 _buffers: dict[str, RingBuffer] = {}
 _identity: dict[str, tuple[int, float]] = {}  # instance -> (pid, start_time) last sampled
-# instance -> (time.monotonic(), ram_mb, cpu_percent, players) of the last sample
-_latest: dict[str, tuple[float, Optional[float], Optional[float], Optional[int]]] = {}
+# instance -> (time.monotonic(), ram_mb, cpu_percent, players, identity) of the last sample
+_latest: dict[
+    str, tuple[float, Optional[float], Optional[float], Optional[int], tuple[int, float]]
+] = {}
 
 
 def _query_players(instance_name: str) -> Optional[int]:
@@ -91,7 +102,8 @@ _executor: Optional[ThreadPoolExecutor] = None
 
 def _players_for(names: list[str]) -> dict[str, Optional[int]]:
     global _executor
-    if not names:
+    if not names or _stop.is_set():
+        # Stopping: don't recreate the executor stop_sampler() just shut down.
         return {}
     if _executor is None:
         _executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="metrics-players")
@@ -103,16 +115,32 @@ def _players_for(names: list[str]) -> dict[str, Optional[int]]:
     return out
 
 
+def _keep_history(name: str, now: float) -> bool:
+    """A server that isn't running now but may be back soon: still starting
+    (start, staged update, exit code 8 relaunch), or ended with a non-zero
+    code less than RESTART_GRACE_SECONDS ago (a crash restart may follow)."""
+    if server_svc.is_instance_running(name):  # includes "starting"
+        return True
+    exit_info = server_svc.get_per_instance_exit_info().get(name)
+    if exit_info is None:
+        return False
+    exit_time, exit_code = exit_info
+    return exit_code != 0 and now - exit_time < RESTART_GRACE_SECONDS
+
+
 def tick(now: Optional[float] = None) -> list[str]:
     """Take one sample of every running server. Returns the instances sampled."""
     now = time.time() if now is None else now
     running = server_svc.get_running_instances()
     with _lock:
-        for name in [n for n in _buffers if n not in running]:
-            # Stopped: drop its history (and its cached status values).
-            _buffers.pop(name, None)
-            _identity.pop(name, None)
-            _latest.pop(name, None)
+        not_running = [n for n in _buffers if n not in running]
+        for name in not_running:
+            _latest.pop(name, None)  # never serve a gone process's values to /status
+    for name in not_running:
+        if not _keep_history(name, now):
+            with _lock:
+                _buffers.pop(name, None)
+                _identity.pop(name, None)
     if not running:
         return []
 
@@ -131,34 +159,42 @@ def tick(now: Optional[float] = None) -> list[str]:
             if identity is None:
                 continue  # exited between the listing and the sample
             buf = _buffers.get(name)
+            new_process = _identity.get(name) != identity
             if buf is None:
                 buf = _buffers[name] = RingBuffer()
-            elif _identity.get(name) != identity:
+            elif new_process:
                 buf.mark_gap(now)  # a new process since the last sample
             _identity[name] = identity
             ram_mb, cpu = usage[name]
-            buf.append(Sample(now, cpu, ram_mb, players.get(name)))
-            _latest[name] = (mono, ram_mb, cpu, players.get(name))
+            # psutil's first CPU reading of a process is 0.0, not a measurement.
+            history_cpu = None if new_process else cpu
+            buf.append(Sample(now, history_cpu, ram_mb, players.get(name)))
+            _latest[name] = (mono, ram_mb, cpu, players.get(name), identity)
             sampled.append(name)
     return sampled
 
 
-def get_cached_usage(instance_name: str) -> Optional[tuple[Optional[float], Optional[float]]]:
-    """(ram_mb, cpu_percent) of the latest sample if it is fresh, else None."""
+def _fresh_latest(instance_name: str):
+    """The latest sample if it is recent and of the process running now."""
     with _lock:
         latest = _latest.get(instance_name)
     if latest is None or time.monotonic() - latest[0] > CACHE_MAX_AGE_SECONDS:
         return None
-    return (latest[1], latest[2])
+    if server_svc.get_process_identity(instance_name) != latest[4]:
+        return None  # restarted since: those were the old process's figures
+    return latest
+
+
+def get_cached_usage(instance_name: str) -> Optional[tuple[Optional[float], Optional[float]]]:
+    """(ram_mb, cpu_percent) of the latest sample if it is fresh, else None."""
+    latest = _fresh_latest(instance_name)
+    return None if latest is None else (latest[1], latest[2])
 
 
 def get_cached_players(instance_name: str) -> tuple[bool, Optional[int]]:
     """(fresh, players) of the latest sample."""
-    with _lock:
-        latest = _latest.get(instance_name)
-    if latest is None or time.monotonic() - latest[0] > CACHE_MAX_AGE_SECONDS:
-        return (False, None)
-    return (True, latest[3])
+    latest = _fresh_latest(instance_name)
+    return (False, None) if latest is None else (True, latest[3])
 
 
 # ---------------------------------------------------------------------------
@@ -178,30 +214,40 @@ def downsample(
     Bucket i covers [start + i*w, start + (i+1)*w) and is stamped with its end.
     CPU and RAM are the mean of the bucket's samples, players the maximum. A
     bucket with no data (before the server started, or only a restart gap) is
-    all nulls, so every instance gets the same x positions.
+    all nulls, so every instance gets the same x positions. `gap` is true for a
+    bucket that holds a restart, so a chart can mark it.
     """
     points = max(1, int(points))
     width = (end - start) / points
     buckets: list[list[Sample]] = [[] for _ in range(points)]
     for s in samples:
-        if s.gap or not (start <= s.t < end):
+        if not (start <= s.t < end):
             continue
         index = min(points - 1, int((s.t - start) / width))
         buckets[index].append(s)
     out = []
     for i, bucket in enumerate(buckets):
-        cpus = [s.cpu_percent for s in bucket if s.cpu_percent is not None]
-        rams = [s.ram_mb for s in bucket if s.ram_mb is not None]
-        plays = [s.players for s in bucket if s.players is not None]
+        data = [s for s in bucket if not s.gap]
+        cpus = [s.cpu_percent for s in data if s.cpu_percent is not None]
+        rams = [s.ram_mb for s in data if s.ram_mb is not None]
+        plays = [s.players for s in data if s.players is not None]
         out.append(
             {
                 "t": round(start + (i + 1) * width, 3),
                 "cpu_percent": _round(sum(cpus) / len(cpus), 1) if cpus else None,
                 "ram_mb": _round(sum(rams) / len(rams), 0) if rams else None,
                 "players": max(plays) if plays else None,
+                "gap": any(s.gap for s in bucket),
             }
         )
     return out
+
+
+def effective_points(points: int, window_seconds: float) -> int:
+    """No more buckets than samples in the window: finer buckets would be
+    mostly empty (all-null rows between real ones)."""
+    most = max(1, int(window_seconds / SAMPLE_INTERVAL_SECONDS))
+    return max(1, min(int(points), most))
 
 
 def _columns(rows: list[dict[str, Any]]) -> dict[str, list]:
@@ -210,6 +256,7 @@ def _columns(rows: list[dict[str, Any]]) -> dict[str, list]:
         "cpu_percent": [r["cpu_percent"] for r in rows],
         "ram_mb": [r["ram_mb"] for r in rows],
         "players": [r["players"] for r in rows],
+        "gap": [r["gap"] for r in rows],
     }
 
 
@@ -237,11 +284,12 @@ def get_series(
                 "cpu_percent": _round(s.cpu_percent, 1),
                 "ram_mb": _round(s.ram_mb, 0),
                 "players": s.players,
+                "gap": s.gap,
             }
             for s in samples
         ]
     else:
-        rows = downsample(samples, start, now, points)
+        rows = downsample(samples, start, now, effective_points(points, window_seconds))
     return {
         "instance": instance_name,
         "running": server_svc.is_instance_running(instance_name),
@@ -259,13 +307,14 @@ def get_sparklines(
 ) -> dict[str, Any]:
     """Every instance with history, downsampled to the same *points* buckets."""
     now = time.time() if now is None else now
+    window_seconds = max(SAMPLE_INTERVAL_SECONDS, min(HISTORY_SECONDS, float(window_seconds)))
+    points = effective_points(points, window_seconds)
     with _lock:
         names = sorted(_buffers)
     instances = {}
     for name in names:
         series = get_series(name, points=points, window_seconds=window_seconds, now=now)
-        with _lock:
-            latest = _latest.get(name)
+        latest = _fresh_latest(name)
         series["latest"] = (
             {
                 "ram_mb": _round(latest[1], 0),

@@ -1,7 +1,11 @@
 """Metrics history: the ring buffer keeps 30 minutes, downsampling buckets by
 time with nulls for gaps, sampling does nothing when no server runs, /status
 reuses the sampler's values instead of measuring again, a stopped server's
-history is dropped and a restart leaves a gap."""
+history is dropped (a crashed or restarting one's is kept) and a restart leaves
+a gap."""
+
+import threading
+import time
 
 import pytest
 
@@ -15,15 +19,19 @@ T0 = 1_800_000_000.0
 def fake(monkeypatch):
     """Fake running servers: {name: (pid, start_time)}; counts psutil sampling."""
     procs: dict[str, tuple[int, float]] = {}
+    starting: set[str] = set()  # reserved, no process yet (start, exit-8 relaunch)
+    exits: dict[str, tuple[float, int]] = {}  # name -> (epoch, exit code)
     calls: list[str] = []
-    usage = {"ram": 1024.0, "cpu": 12.0}
+    usage = {"ram": 1024, "cpu": 12}  # the real get_resource_usage returns ints
 
     monkeypatch.setattr(metrics, "_buffers", {})
     monkeypatch.setattr(metrics, "_identity", {})
     monkeypatch.setattr(metrics, "_latest", {})
+    monkeypatch.setattr(metrics, "_stop", threading.Event())
     monkeypatch.setattr(server_svc, "get_running_instances", lambda: sorted(procs))
     monkeypatch.setattr(server_svc, "get_process_identity", lambda n: procs.get(n))
-    monkeypatch.setattr(server_svc, "is_instance_running", lambda n: n in procs)
+    monkeypatch.setattr(server_svc, "is_instance_running", lambda n: n in procs or n in starting)
+    monkeypatch.setattr(server_svc, "get_per_instance_exit_info", lambda: dict(exits))
 
     def resource_usage(name=None):
         calls.append(name)
@@ -38,6 +46,7 @@ def fake(monkeypatch):
 
     f = Fake()
     f.procs, f.calls, f.usage, f.players = procs, calls, usage, players
+    f.starting, f.exits = starting, exits
     return f
 
 
@@ -67,6 +76,15 @@ def test_gap_marker_is_not_doubled_or_leading():
     assert [s.gap for s in buf.since(0)] == [False, True]
 
 
+def test_gap_is_stamped_between_its_neighbours():
+    buf = metrics.RingBuffer()
+    buf.append(metrics.Sample(T0, 1.0, 1.0, 1))
+    buf.mark_gap(T0 + 5)  # the next sample comes at T0 + 5
+    buf.append(metrics.Sample(T0 + 5, 1.0, 1.0, 1))
+    ts = [s.t for s in buf.since(0)]
+    assert ts[0] < ts[1] < ts[2] and ts[1] == T0 + 2.5
+
+
 # ---------------------------------------------------------------------------
 # Downsampling
 # ---------------------------------------------------------------------------
@@ -85,8 +103,20 @@ def test_downsample_buckets_by_time():
     )
     rows = metrics.downsample(data, T0, T0 + 20, 2)
     assert [r["t"] for r in rows] == [T0 + 10, T0 + 20]
-    assert rows[0] == {"t": T0 + 10, "cpu_percent": 15.0, "ram_mb": 150.0, "players": 3}
-    assert rows[1] == {"t": T0 + 20, "cpu_percent": 40.0, "ram_mb": 400.0, "players": 2}
+    assert rows[0] == {
+        "t": T0 + 10,
+        "cpu_percent": 15.0,
+        "ram_mb": 150.0,
+        "players": 3,
+        "gap": False,
+    }
+    assert rows[1] == {
+        "t": T0 + 20,
+        "cpu_percent": 40.0,
+        "ram_mb": 400.0,
+        "players": 2,
+        "gap": False,
+    }
 
 
 def test_downsample_empty_and_gap_buckets_are_null():
@@ -96,8 +126,15 @@ def test_downsample_empty_and_gap_buckets_are_null():
         (25, 30.0, 300.0, 2, False),
     )
     rows = metrics.downsample(data, T0, T0 + 30, 3)
-    assert rows[1] == {"t": T0 + 20, "cpu_percent": None, "ram_mb": None, "players": None}
+    assert rows[1] == {
+        "t": T0 + 20,
+        "cpu_percent": None,
+        "ram_mb": None,
+        "players": None,
+        "gap": True,  # a chart can mark the restart
+    }
     assert rows[0]["cpu_percent"] == 10.0 and rows[2]["players"] == 2
+    assert [r["gap"] for r in rows] == [False, True, False]
     empty = metrics.downsample([], T0, T0 + 60, 4)
     assert len(empty) == 4 and all(r["cpu_percent"] is None for r in empty)
 
@@ -110,7 +147,23 @@ def test_downsample_ignores_samples_outside_the_window_and_missing_values():
         (30, 99.0, 99.0, 9, False),
     )
     (row,) = metrics.downsample(data, T0, T0 + 30, 1)
-    assert row == {"t": T0 + 30, "cpu_percent": 40.0, "ram_mb": 100.0, "players": 4}
+    assert row == {"t": T0 + 30, "cpu_percent": 40.0, "ram_mb": 100.0, "players": 4, "gap": False}
+
+
+@pytest.mark.parametrize(
+    "points,window,expected",
+    [(360, 600, 120), (360, 1800, 360), (60, 1800, 60), (10, 5, 1), (1, 60, 1)],
+)
+def test_points_are_capped_by_the_samples_in_the_window(fake, points, window, expected):
+    fake.procs["A"] = (1, T0)
+    for i in range(0, 1800, 5):
+        metrics.tick(T0 + i)
+    series = metrics.get_series("A", points=points, window_seconds=window, now=T0 + 1800)
+    assert series["points"] == expected
+    # Every bucket holds a sample: no all-null rows between real ones.
+    assert all(v is not None for v in series["ram_mb"])
+    spark = metrics.get_sparklines(points=points, window_seconds=window, now=T0 + 1800)
+    assert spark["points"] == expected == spark["instances"]["A"]["points"]
 
 
 # ---------------------------------------------------------------------------
@@ -146,9 +199,56 @@ def test_restart_marks_a_gap(fake):
     metrics.tick(T0 + 5)
     fake.procs["A"] = (101, T0 + 7)  # restarted between two samples (exit code 8)
     metrics.tick(T0 + 10)
-    series = metrics.get_series("A", now=T0 + 11)
-    assert series["cpu_percent"] == [12.0, 12.0, None, 12.0]
-    assert series["t"][2] == T0 + 10
+    metrics.tick(T0 + 15)
+    series = metrics.get_series("A", now=T0 + 16)
+    # First sample of each process: no CPU figure (psutil's first reading is 0).
+    assert series["cpu_percent"] == [None, 12.0, None, None, 12.0]
+    assert series["ram_mb"] == [1024.0, 1024.0, None, 1024.0, 1024.0]
+    assert series["gap"] == [False, False, True, False, False]
+    assert series["t"][1] < series["t"][2] < series["t"][3] == T0 + 10
+
+
+@pytest.mark.parametrize("how", ["exit8_relaunch", "crash_restart"])
+def test_restart_slower_than_a_sample_keeps_history(fake, how):
+    """The relaunch (exit code 8) or crash restart takes longer than one sample
+    interval, so a tick sees A not running: its history stays, with a gap."""
+    fake.procs["A"] = (100, T0)
+    for i in range(3):
+        metrics.tick(T0 + i * 5)
+    del fake.procs["A"]
+    if how == "exit8_relaunch":
+        fake.starting.add("A")
+    else:
+        fake.exits["A"] = (T0 + 12, 1)  # crashed; a restart follows after its backoff
+    for i in range(3, 6):
+        assert metrics.tick(T0 + i * 5) == []
+    fake.starting.discard("A")
+    fake.procs["A"] = (101, T0 + 28)
+    metrics.tick(T0 + 30)
+    series = metrics.get_series("A", now=T0 + 31)
+    assert len(series["t"]) == 5  # 3 old samples, a gap, the new one
+    assert series["gap"] == [False, False, False, True, False]
+
+
+def test_crashed_servers_history_expires_after_the_grace(fake):
+    fake.procs["A"] = (100, T0)
+    metrics.tick(T0)
+    del fake.procs["A"]
+    fake.exits["A"] = (T0 + 2, 1)
+    metrics.tick(T0 + 5)
+    assert len(metrics.get_series("A", now=T0 + 6)["t"]) == 1
+    assert metrics.get_cached_usage("A") is None  # never the gone process's figures
+    metrics.tick(T0 + 2 + metrics.RESTART_GRACE_SECONDS + 1)
+    assert metrics.get_series("A", now=T0 + 400)["t"] == []
+
+
+def test_cached_values_of_a_replaced_process_are_not_served(fake):
+    fake.procs["A"] = (100, T0)
+    metrics.tick()
+    assert metrics.get_cached_usage("A") == (1024, 12)
+    fake.procs["A"] = (101, T0 + 3)  # restarted before the next sample
+    assert metrics.get_cached_usage("A") is None
+    assert metrics.get_cached_players("A") == (False, None)
 
 
 def test_status_reuses_the_sample_instead_of_measuring_again(fake, monkeypatch):
@@ -179,15 +279,26 @@ def test_status_reuses_the_sample_instead_of_measuring_again(fake, monkeypatch):
     fake.usage.update(ram=1.0, cpu=99.0)  # a live call now would show these
     body = server_api.status()
     assert fake.calls == ["A", "A"]  # no second psutil call
-    assert body["running_instances"][0]["cpu_percent"] == 12.0
-    assert body["ram_mb"] == 1024.0 and body["players"] == 3
+    assert body["running_instances"][0]["cpu_percent"] == 12
+    assert body["ram_mb"] == 1024 and body["players"] == 3
     assert live_players == [1]  # the players query was not repeated either
+
+    # A sample without a player count (plugin not answering): ask live.
+    fake.players.pop("A")
+    metrics.tick()
+    assert server_api.status()["players"] == 7 and live_players == [1, 1]
+
+    # Active instance B isn't the one running: B's players are asked live.
+    monkeypatch.setattr(settings, "get_active_instance", lambda: "B")
+    fake.players["A"] = 3
+    metrics.tick()
+    assert server_api.status()["players"] == 7 and live_players == [1, 1, 1]
 
 
 def test_stale_cache_falls_back_to_live(fake, monkeypatch):
     fake.procs["A"] = (100, T0)
     metrics.tick()
-    assert metrics.get_cached_usage("A") == (1024.0, 12.0)
+    assert metrics.get_cached_usage("A") == (1024, 12)
     monkeypatch.setattr(metrics, "CACHE_MAX_AGE_SECONDS", -1.0)
     assert metrics.get_cached_usage("A") is None
     assert metrics.get_cached_players("A") == (False, None)
@@ -231,6 +342,30 @@ def test_sparklines_share_x_positions(fake):
     assert a["latest"] == {"ram_mb": 1024.0, "cpu_percent": 12.0, "players": None}
 
 
+def test_sampler_thread_samples_and_stops(fake, monkeypatch):
+    monkeypatch.setattr(metrics, "SAMPLE_INTERVAL_SECONDS", 0.02)
+    monkeypatch.setattr(metrics, "_thread", None)
+    monkeypatch.setattr(metrics, "_executor", None)
+    fake.procs["A"] = (1, T0)
+    fake.players["A"] = 2
+    metrics.start_sampler()
+    try:
+        deadline = time.monotonic() + 10
+        while len(metrics._buffers.get("A", [])) < 3:
+            assert time.monotonic() < deadline, "sampler did not sample"
+            time.sleep(0.01)
+        thread = metrics._thread
+        metrics.start_sampler()  # already running: no second thread
+        assert metrics._thread is thread
+    finally:
+        metrics.stop_sampler(timeout=5)
+    assert metrics._thread is None and metrics._executor is None
+    assert not thread.is_alive()
+    # A tick still running at stop time doesn't recreate the executor.
+    assert metrics.tick() == ["A"]
+    assert metrics._executor is None
+
+
 # ---------------------------------------------------------------------------
 # API
 # ---------------------------------------------------------------------------
@@ -270,10 +405,55 @@ def test_api_series_and_sparklines(fake, client):
     [
         "/api/metrics/series/A?points=0",
         "/api/metrics/series/A?points=361",
+        "/api/metrics/series/A?points=x",
         "/api/metrics/series/A?window=1",
         "/api/metrics/sparklines?window=99999",
-        "/api/metrics/series/..",
+        "/api/metrics/sparklines?points=0",
     ],
 )
-def test_api_rejects_bad_params(client, url):
-    assert client.get(url).status_code in (400, 404, 422)
+def test_api_rejects_bad_params(fake, client, url):
+    assert client.get(url).status_code == 422
+
+
+def test_api_instance_name_is_only_a_lookup_key(fake, client):
+    """Names are never paths here, so any name (a..b included) just finds no
+    history."""
+    body = client.get("/api/metrics/series/a..b").json()
+    assert body["instance"] == "a..b" and body["points"] == 0
+
+
+# ---------------------------------------------------------------------------
+# Per-instance players query
+# ---------------------------------------------------------------------------
+
+
+def test_webserver_config_port_from_config_else_fallback(tmp_path):
+    import json
+
+    from services import nitrado_query as nq
+
+    assert nq._get_webserver_config(str(tmp_path), fallback_port=5620)[1] == 5620
+    cfg = tmp_path / "mods" / "Nitrado_WebServer"
+    cfg.mkdir(parents=True)
+    (cfg / "config.json").write_text(
+        json.dumps({"BindHost": "0.0.0.0", "BindPort": 7001, "Tls": {"Insecure": True}})
+    )
+    assert nq._get_webserver_config(str(tmp_path), fallback_port=5620) == (
+        nq.DEFAULT_HOST,
+        7001,
+        False,
+    )
+
+
+def test_query_players_for_uses_that_instances_port(tmp_path, monkeypatch):
+    from services import nitrado_query as nq
+    from utils import paths
+
+    asked = []
+    monkeypatch.setattr(nq, "_query_players_at", lambda h, p, s: asked.append((h, p, s)) or 4)
+    monkeypatch.setattr(paths, "resolve_instance_by_name", lambda n, *parts: str(tmp_path / n))
+    ports = {"A": 5520}
+    monkeypatch.setattr(server_svc, "get_running_game_port", lambda n: ports.get(n))
+    assert nq.query_players_for("B") is None and asked == []  # not running
+    assert nq.query_players_for("A") == 4
+    assert asked == [(nq.DEFAULT_HOST, 5520 + nq.NITRADO_OFFSET, True)]
