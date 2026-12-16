@@ -1,7 +1,7 @@
 import { useMemo } from "react";
-import { useAllInstancesUpdateStatus } from "./useUpdater";
+import { useAppInfo, useManagerUpdate } from "./useInfo";
 import { useAllNitradoUpdateStatus } from "./useMods";
-import { useManagerUpdate, useAppInfo } from "./useInfo";
+import { useAllInstancesUpdateStatus } from "./useUpdater";
 
 /**
  * Single place to know if anything the app cares about has a pending update.
@@ -15,10 +15,10 @@ export function useAggregatedPendingUpdates() {
 
   return useMemo(() => {
     const gameInstances = Object.entries(game?.instances ?? {}).filter(
-      ([, row]) => row.update_available
+      ([, row]) => row.update_available,
     );
     const nitradoInstances = Object.entries(nitrado?.instances ?? {}).filter(
-      ([, row]) => row.installed && row.update_available
+      ([, row]) => row.installed && row.update_available,
     );
 
     const serverGamePending = gameInstances.length > 0;

@@ -28,6 +28,8 @@ def sanitize_settings_for_api(data: dict) -> dict:
 
     remote = out.get("remote_connections")
     if isinstance(remote, list):
-        out["remote_connections"] = [sanitize_remote_connection(c) for c in remote if isinstance(c, dict)]
+        out["remote_connections"] = [
+            sanitize_remote_connection(c) for c in remote if isinstance(c, dict)
+        ]
 
     return out

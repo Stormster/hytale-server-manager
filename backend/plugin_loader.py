@@ -207,13 +207,22 @@ def load_experimental_addon(app: FastAPI) -> bool:
     else:
         try:
             from services import settings
+
             license_key = settings.get_experimental_addon_license_key().strip() or None
         except Exception as e:
-            print(f"[plugin_loader] Could not read license key from settings: {e}", file=sys.stderr, flush=True)
+            print(
+                f"[plugin_loader] Could not read license key from settings: {e}",
+                file=sys.stderr,
+                flush=True,
+            )
 
     addon = _load_addon_module(addon_path)
     if addon is None:
-        print(f"[plugin_loader] Addon module not found or invalid in {addon_path}", file=sys.stderr, flush=True)
+        print(
+            f"[plugin_loader] Addon module not found or invalid in {addon_path}",
+            file=sys.stderr,
+            flush=True,
+        )
         return False
 
     global experimental_addon_loaded, experimental_addon_features

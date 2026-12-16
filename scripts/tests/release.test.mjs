@@ -1,12 +1,21 @@
 // End-to-end tests for scripts/release.mjs in a throwaway clone with a local
 // bare "origin": the push shape, and that every failure after the bump prints
 // undo commands that really restore the clone.
-import { test } from "node:test";
+
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { bumpVersion, pushArgs, undoHint } from "../release.mjs";
 
@@ -22,7 +31,11 @@ const VERSION_FILES = [
 const SCRIPTS = ["scripts/release.mjs", "scripts/sync-version.js"];
 
 function git(cwd, ...args) {
-  return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  return execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
 }
 
 function hook(dir, name) {
@@ -121,7 +134,10 @@ test("release pushes main and only its own tag; untracked files don't block it",
 test("a modified tracked file blocks the release", () => {
   const s = sandbox();
   try {
-    writeFileSync(join(s.work, "backend/config.py"), `${readFileSync(join(s.work, "backend/config.py"), "utf8")}\n# edit\n`);
+    writeFileSync(
+      join(s.work, "backend/config.py"),
+      `${readFileSync(join(s.work, "backend/config.py"), "utf8")}\n# edit\n`,
+    );
     const r = release(s.work, "patch");
     assert.equal(r.status, 1);
     assert.match(r.stderr, /tracked files have changes/);

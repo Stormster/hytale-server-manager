@@ -1,18 +1,14 @@
-import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, KeyRound, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Button } from "@/components/ui/button";
+import { AlertTriangle, KeyRound, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { api, subscribeSSE } from "@/api/client";
 import { useAuthHealth } from "@/api/hooks/useAuth";
+import { Button } from "@/components/ui/button";
 import { buildSignInUrl, parseAuthOutput } from "@/lib/authOutput";
 import { openExternalUrl } from "@/lib/openUrl";
-import { toast } from "sonner";
 
-export function AuthExpiredBanner({
-  onNavigateToSettings,
-}: {
-  onNavigateToSettings?: () => void;
-}) {
+export function AuthExpiredBanner({ onNavigateToSettings }: { onNavigateToSettings?: () => void }) {
   const { data: authHealth } = useAuthHealth(true);
   const queryClient = useQueryClient();
   const [reauthing, setReauthing] = useState(false);
@@ -27,8 +23,7 @@ export function AuthExpiredBanner({
     notifiedRef.current = true;
     toast.error("Hytale auth expired", {
       description:
-        authHealth?.error ||
-        "Downloads and update checks will fail until you re-authenticate.",
+        authHealth?.error || "Downloads and update checks will fail until you re-authenticate.",
       duration: 9000,
     });
   }, [expired, authHealth?.error]);
@@ -72,7 +67,7 @@ export function AuthExpiredBanner({
           toast.error("Connection error");
         },
       },
-      { method: "POST" }
+      { method: "POST" },
     );
   };
 
@@ -92,8 +87,7 @@ export function AuthExpiredBanner({
       <div className="flex items-center gap-2">
         <AlertTriangle className="h-4 w-4 shrink-0" />
         <p className="text-sm">
-          Hytale auth expired. Update checks and downloads will fail until you
-          re-authenticate.
+          Hytale auth expired. Update checks and downloads will fail until you re-authenticate.
         </p>
       </div>
       <div className="flex gap-2">
@@ -102,22 +96,12 @@ export function AuthExpiredBanner({
             Settings
           </Button>
         )}
-        <Button
-          size="sm"
-          onClick={handleReauth}
-          disabled={reauthing}
-          className="gap-1.5"
-        >
+        <Button size="sm" onClick={handleReauth} disabled={reauthing} className="gap-1.5">
           <KeyRound className="h-3.5 w-3.5" />
           {reauthing ? "Re-authenticating..." : "Re-auth now"}
         </Button>
         {reauthing && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleCancel}
-            className="gap-1.5"
-          >
+          <Button variant="outline" size="sm" onClick={handleCancel} className="gap-1.5">
             <X className="h-3.5 w-3.5" />
             Cancel
           </Button>

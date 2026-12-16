@@ -3,18 +3,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  DEFAULT_STOP_TIMEOUT_SECONDS,
-  IDLE,
-  KILL_GRACE_SECONDS,
-  STOP_WAIT_SLACK_SECONDS,
   activityFromStatus,
   canExitAfter,
   countRunningFromStatus,
   createStopDeadline,
+  DEFAULT_STOP_TIMEOUT_SECONDS,
   describeActivity,
+  IDLE,
   isBusy,
+  KILL_GRACE_SECONDS,
   mergeActivity,
   remainingStopBudgetMs,
+  STOP_WAIT_SLACK_SECONDS,
   stoppingServersFromStatus,
 } from "../../src/lib/serverActivity.ts";
 
@@ -40,7 +40,12 @@ test("a starting server (running, empty list) is busy", () => {
 
 test("listed servers are counted", () => {
   const s = status({ running: true, running_instances: [{ name: "a" }, { name: "b" }] });
-  assert.deepEqual(activityFromStatus(s), { running: 2, stopping: 0, starting: false, updating: null });
+  assert.deepEqual(activityFromStatus(s), {
+    running: 2,
+    stopping: 0,
+    starting: false,
+    updating: null,
+  });
   assert.equal(countRunningFromStatus(s), 2);
   assert.equal(describeActivity(activityFromStatus(s)), "2 servers are running");
 });
@@ -57,7 +62,12 @@ test("a game server update is busy, even with an empty instance name", () => {
 
 test("older status without running_instances falls back to running", () => {
   const s = { running: true, update_in_progress: null };
-  assert.deepEqual(activityFromStatus(s), { running: 1, stopping: 0, starting: false, updating: null });
+  assert.deepEqual(activityFromStatus(s), {
+    running: 1,
+    stopping: 0,
+    starting: false,
+    updating: null,
+  });
 });
 
 test("merge keeps the busiest reading", () => {
@@ -67,7 +77,10 @@ test("merge keeps the busiest reading", () => {
   assert.deepEqual(mergeActivity(IDLE, starting), starting);
   assert.deepEqual(mergeActivity(starting, two), two);
   assert.deepEqual(mergeActivity(updating, IDLE), updating);
-  assert.equal(describeActivity(mergeActivity(two, updating)), "2 servers are running and a game server update is in progress (x)");
+  assert.equal(
+    describeActivity(mergeActivity(two, updating)),
+    "2 servers are running and a game server update is in progress (x)",
+  );
 });
 
 // ---- Graceful stop: a stopping server is still busy, and waits cover the backend's window ----
@@ -89,14 +102,18 @@ const inst = (name, over = {}) => ({
 test("a stopping server is still running and busy (close, restart and update must wait)", () => {
   const s = status({
     running: true,
-    running_instances: [inst("world", { stopping: true, stop_elapsed_seconds: 12, stop_timeout_seconds: 90 })],
+    running_instances: [
+      inst("world", { stopping: true, stop_elapsed_seconds: 12, stop_timeout_seconds: 90 }),
+    ],
   });
   const a = activityFromStatus(s);
   assert.deepEqual(a, { running: 1, stopping: 1, starting: false, updating: null });
   assert.equal(isBusy(a), true);
   assert.equal(countRunningFromStatus(s), 1);
   assert.equal(describeActivity(a), "1 server is stopping (saving the world)");
-  assert.deepEqual(stoppingServersFromStatus(s), [{ name: "world", elapsedSeconds: 12, timeoutSeconds: 90 }]);
+  assert.deepEqual(stoppingServersFromStatus(s), [
+    { name: "world", elapsedSeconds: 12, timeoutSeconds: 90 },
+  ]);
 });
 
 test("mixed running and stopping servers are described and merged", () => {
@@ -107,7 +124,10 @@ test("mixed running and stopping servers are described and merged", () => {
   const a = activityFromStatus(s);
   assert.equal(a.stopping, 1);
   assert.equal(describeActivity(a), "2 servers are running, 1 stopping");
-  const merged = mergeActivity(a, activityFromStatus(status({ running: true, running_instances: [inst("a")] })));
+  const merged = mergeActivity(
+    a,
+    activityFromStatus(status({ running: true, running_instances: [inst("a")] })),
+  );
   assert.equal(merged.running, 2);
   assert.equal(merged.stopping, 1);
   assert.equal(isBusy(merged), true);
@@ -116,19 +136,33 @@ test("mixed running and stopping servers are described and merged", () => {
 test("stop budget covers the backend's whole graceful window plus the kill phase", () => {
   assert.equal(remainingStopBudgetMs(status({})), 0);
   // Not stopping yet: the full configured window.
-  const fresh = status({ running: true, running_instances: [inst("a", { stop_timeout_seconds: 300 })] });
+  const fresh = status({
+    running: true,
+    running_instances: [inst("a", { stop_timeout_seconds: 300 })],
+  });
   assert.equal(remainingStopBudgetMs(fresh), 300_000 + EXTRA_MS);
   // Part-way through a stop: only what is left of it.
   const midway = status({
     running: true,
-    running_instances: [inst("a", { stopping: true, stop_elapsed_seconds: 30, stop_timeout_seconds: 90 })],
+    running_instances: [
+      inst("a", { stopping: true, stop_elapsed_seconds: 30, stop_timeout_seconds: 90 }),
+    ],
   });
   assert.equal(remainingStopBudgetMs(midway), 60_000 + EXTRA_MS);
   // The slowest server sets the budget (they stop in parallel).
-  const two = status({ running: true, running_instances: [inst("a", { stop_timeout_seconds: 20 }), inst("b", { stop_timeout_seconds: 120 })] });
+  const two = status({
+    running: true,
+    running_instances: [
+      inst("a", { stop_timeout_seconds: 20 }),
+      inst("b", { stop_timeout_seconds: 120 }),
+    ],
+  });
   assert.equal(remainingStopBudgetMs(two), 120_000 + EXTRA_MS);
   // Starting (not listed yet) or no timeout reported: the backend default.
-  assert.equal(remainingStopBudgetMs(status({ running: true })), DEFAULT_STOP_TIMEOUT_SECONDS * 1000 + EXTRA_MS);
+  assert.equal(
+    remainingStopBudgetMs(status({ running: true })),
+    DEFAULT_STOP_TIMEOUT_SECONDS * 1000 + EXTRA_MS,
+  );
   const legacy = status({ running: true, running_instances: [{ name: "old" }] });
   assert.equal(remainingStopBudgetMs(legacy), DEFAULT_STOP_TIMEOUT_SECONDS * 1000 + EXTRA_MS);
 });
@@ -138,21 +172,29 @@ test("the default wait is never shorter than the backend may take", () => {
   const s = status({ running: true, running_instances: [inst("a")] });
   assert.ok(remainingStopBudgetMs(s) >= (DEFAULT_STOP_TIMEOUT_SECONDS + KILL_GRACE_SECONDS) * 1000);
   // The update flow's old 2 min bound is not a cap any more: a 10 min window is honoured.
-  const long = status({ running: true, running_instances: [inst("a", { stop_timeout_seconds: 600 })] });
+  const long = status({
+    running: true,
+    running_instances: [inst("a", { stop_timeout_seconds: 600 })],
+  });
   assert.ok(remainingStopBudgetMs(long) > 600_000);
 });
 
 test("stop deadline: late servers get their own window, a stuck one can't extend it forever", () => {
   const t0 = 1_000_000;
   const deadlineFor = createStopDeadline(t0);
-  const first = status({ running: true, running_instances: [inst("a", { stop_timeout_seconds: 60 })] });
+  const first = status({
+    running: true,
+    running_instances: [inst("a", { stop_timeout_seconds: 60 })],
+  });
   const d1 = deadlineFor(first, t0);
   assert.equal(d1, t0 + 60_000 + EXTRA_MS);
 
   // Still stopping 50 s later: the deadline doesn't move.
   const later = status({
     running: true,
-    running_instances: [inst("a", { stopping: true, stop_elapsed_seconds: 50, stop_timeout_seconds: 60 })],
+    running_instances: [
+      inst("a", { stopping: true, stop_elapsed_seconds: 50, stop_timeout_seconds: 60 }),
+    ],
   });
   assert.equal(deadlineFor(later, t0 + 50_000), d1);
 

@@ -86,4 +86,9 @@ def linux_firewall_status(port_protocols: list[tuple[int, str]], **kwargs) -> di
     """Detection for the UI. ``ports`` maps ``"5520:UDP"`` to None (unknown)."""
     info = detect_linux_firewall(**kwargs)
     ports = {f"{port}:{proto}": None for port, proto in port_protocols}
-    return {"platform": "linux", "firewall": info["firewall"], "active": info["active"], "ports": ports}
+    return {
+        "platform": "linux",
+        "firewall": info["firewall"],
+        "active": info["active"],
+        "ports": ports,
+    }

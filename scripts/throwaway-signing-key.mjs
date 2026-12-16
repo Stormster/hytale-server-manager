@@ -32,9 +32,13 @@ export function makeThrowawayKey(outDir, { root = ROOT } = {}) {
   if (existsSync(keyPath)) throw new Error(`${keyPath} already exists; use a fresh directory`);
   // Hex: never starts with "-", which the CLI would read as a flag.
   const password = randomBytes(24).toString("hex");
-  execFileSync(process.execPath, [CLI, "signer", "generate", "--ci", "-w", keyPath, "-p", password], {
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  execFileSync(
+    process.execPath,
+    [CLI, "signer", "generate", "--ci", "-w", keyPath, "-p", password],
+    {
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
   const key = readFileSync(keyPath, "utf8").trim();
   const pubkey = readFileSync(`${keyPath}.pub`, "utf8").trim();
   parsePublicKey(pubkey); // throws if the CLI's output format ever changes
@@ -55,7 +59,8 @@ function toGithubOutput(result) {
   console.log(`::add-mask::${result.key}`);
   console.log(`::add-mask::${result.password}`);
   for (const [name, value] of Object.entries(result)) {
-    if (/[\r\n]/.test(value)) throw new Error(`${name} spans lines; can't write it to GITHUB_OUTPUT`);
+    if (/[\r\n]/.test(value))
+      throw new Error(`${name} spans lines; can't write it to GITHUB_OUTPUT`);
     appendFileSync(out, `${name}=${value}\n`);
   }
 }

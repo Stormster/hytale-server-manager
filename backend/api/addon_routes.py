@@ -196,9 +196,7 @@ def install_experimental_addon_from_site(body: InstallFromSiteBody):
     """
     effective_key = _normalize_license_key(body.license_key)
     site_current = (
-        ""
-        if body.force_reinstall
-        else _resolved_current_version_for_site(body.current_version)
+        "" if body.force_reinstall else _resolved_current_version_for_site(body.current_version)
     )
     check = request_site_json(
         "/api/addon/update/check",
@@ -247,7 +245,9 @@ def install_experimental_addon_from_site(body: InstallFromSiteBody):
     dest = addons_dir / ADDON_FILENAME
     backup = addons_dir / f"{ADDON_FILENAME}.bak"
 
-    tmp_fd, tmp_path = tempfile.mkstemp(prefix="experimental_addon_", suffix=".whl", dir=str(addons_dir))
+    tmp_fd, tmp_path = tempfile.mkstemp(
+        prefix="experimental_addon_", suffix=".whl", dir=str(addons_dir)
+    )
     os.close(tmp_fd)
     tmp = Path(tmp_path)
 

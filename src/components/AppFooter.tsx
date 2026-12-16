@@ -4,11 +4,7 @@ import { useAppInfo } from "@/api/hooks/useInfo";
 const linkClass =
   "inline-flex items-center gap-1 rounded px-1 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground";
 
-export function AppFooter({
-  onNavigateToExperimental,
-}: {
-  onNavigateToExperimental?: () => void;
-}) {
+export function AppFooter({ onNavigateToExperimental }: { onNavigateToExperimental?: () => void }) {
   const { data: appInfo } = useAppInfo();
   const repo = appInfo?.github_repo ?? "Stormster/hytale-server-manager";
   const releaseUrl = `https://github.com/${repo}/releases`;
@@ -60,12 +56,7 @@ export function AppFooter({
           </>
         )}
       </div>
-      <a
-        href={issuesUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={linkClass}
-      >
+      <a href={issuesUrl} target="_blank" rel="noopener noreferrer" className={linkClass}>
         Report Issues
       </a>
     </footer>

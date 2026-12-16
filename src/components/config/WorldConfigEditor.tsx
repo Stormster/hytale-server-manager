@@ -1,9 +1,9 @@
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { ChevronDown, ChevronRight } from "lucide-react";
 
 interface WorldConfigEditorProps {
   content: string;
@@ -84,11 +84,7 @@ export function WorldConfigEditor({
   };
 
   if (error) {
-    return (
-      <p className="text-sm text-destructive">
-        Invalid JSON: {error}
-      </p>
-    );
+    return <p className="text-sm text-destructive">Invalid JSON: {error}</p>;
   }
 
   if (!parsed) return null;
@@ -119,7 +115,9 @@ export function WorldConfigEditor({
     <div className="flex flex-col gap-4">
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <Label htmlFor="world-seed" className="text-xs">Seed</Label>
+          <Label htmlFor="world-seed" className="text-xs">
+            Seed
+          </Label>
           <Input
             id="world-seed"
             type="number"
@@ -129,7 +127,9 @@ export function WorldConfigEditor({
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="gameplay-config" className="text-xs">Gameplay config</Label>
+          <Label htmlFor="gameplay-config" className="text-xs">
+            Gameplay config
+          </Label>
           <Input
             id="gameplay-config"
             value={gameplayConfig}
@@ -143,16 +143,34 @@ export function WorldConfigEditor({
         <Label className="text-xs">Gameplay</Label>
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <Label htmlFor="isPvpEnabled" className="text-xs font-normal">PvP enabled</Label>
-            <Switch id="isPvpEnabled" checked={isPvpEnabled} onCheckedChange={(c) => update(["IsPvpEnabled"], c)} />
+            <Label htmlFor="isPvpEnabled" className="text-xs font-normal">
+              PvP enabled
+            </Label>
+            <Switch
+              id="isPvpEnabled"
+              checked={isPvpEnabled}
+              onCheckedChange={(c) => update(["IsPvpEnabled"], c)}
+            />
           </div>
           <div className="flex items-center justify-between">
-            <Label htmlFor="isFallDamageEnabled" className="text-xs font-normal">Fall damage</Label>
-            <Switch id="isFallDamageEnabled" checked={isFallDamageEnabled} onCheckedChange={(c) => update(["IsFallDamageEnabled"], c)} />
+            <Label htmlFor="isFallDamageEnabled" className="text-xs font-normal">
+              Fall damage
+            </Label>
+            <Switch
+              id="isFallDamageEnabled"
+              checked={isFallDamageEnabled}
+              onCheckedChange={(c) => update(["IsFallDamageEnabled"], c)}
+            />
           </div>
           <div className="flex items-center justify-between">
-            <Label htmlFor="isGameTimePaused" className="text-xs font-normal">Game time paused</Label>
-            <Switch id="isGameTimePaused" checked={isGameTimePaused} onCheckedChange={(c) => update(["IsGameTimePaused"], c)} />
+            <Label htmlFor="isGameTimePaused" className="text-xs font-normal">
+              Game time paused
+            </Label>
+            <Switch
+              id="isGameTimePaused"
+              checked={isGameTimePaused}
+              onCheckedChange={(c) => update(["IsGameTimePaused"], c)}
+            />
           </div>
         </div>
       </div>
@@ -161,16 +179,34 @@ export function WorldConfigEditor({
         <Label className="text-xs">NPCs & Markers</Label>
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <Label htmlFor="isSpawningNPC" className="text-xs font-normal">Spawning NPCs</Label>
-            <Switch id="isSpawningNPC" checked={isSpawningNPC} onCheckedChange={(c) => update(["IsSpawningNPC"], c)} />
+            <Label htmlFor="isSpawningNPC" className="text-xs font-normal">
+              Spawning NPCs
+            </Label>
+            <Switch
+              id="isSpawningNPC"
+              checked={isSpawningNPC}
+              onCheckedChange={(c) => update(["IsSpawningNPC"], c)}
+            />
           </div>
           <div className="flex items-center justify-between">
-            <Label htmlFor="isSpawnMarkersEnabled" className="text-xs font-normal">Spawn markers</Label>
-            <Switch id="isSpawnMarkersEnabled" checked={isSpawnMarkersEnabled} onCheckedChange={(c) => update(["IsSpawnMarkersEnabled"], c)} />
+            <Label htmlFor="isSpawnMarkersEnabled" className="text-xs font-normal">
+              Spawn markers
+            </Label>
+            <Switch
+              id="isSpawnMarkersEnabled"
+              checked={isSpawnMarkersEnabled}
+              onCheckedChange={(c) => update(["IsSpawnMarkersEnabled"], c)}
+            />
           </div>
           <div className="flex items-center justify-between">
-            <Label htmlFor="isAllNPCFrozen" className="text-xs font-normal">All NPCs frozen</Label>
-            <Switch id="isAllNPCFrozen" checked={isAllNPCFrozen} onCheckedChange={(c) => update(["IsAllNPCFrozen"], c)} />
+            <Label htmlFor="isAllNPCFrozen" className="text-xs font-normal">
+              All NPCs frozen
+            </Label>
+            <Switch
+              id="isAllNPCFrozen"
+              checked={isAllNPCFrozen}
+              onCheckedChange={(c) => update(["IsAllNPCFrozen"], c)}
+            />
           </div>
         </div>
       </div>
@@ -179,20 +215,44 @@ export function WorldConfigEditor({
         <Label className="text-xs">Saving & Chunks</Label>
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <Label htmlFor="isSavingPlayers" className="text-xs font-normal">Saving players</Label>
-            <Switch id="isSavingPlayers" checked={isSavingPlayers} onCheckedChange={(c) => update(["IsSavingPlayers"], c)} />
+            <Label htmlFor="isSavingPlayers" className="text-xs font-normal">
+              Saving players
+            </Label>
+            <Switch
+              id="isSavingPlayers"
+              checked={isSavingPlayers}
+              onCheckedChange={(c) => update(["IsSavingPlayers"], c)}
+            />
           </div>
           <div className="flex items-center justify-between">
-            <Label htmlFor="isSavingChunks" className="text-xs font-normal">Saving chunks</Label>
-            <Switch id="isSavingChunks" checked={isSavingChunks} onCheckedChange={(c) => update(["IsSavingChunks"], c)} />
+            <Label htmlFor="isSavingChunks" className="text-xs font-normal">
+              Saving chunks
+            </Label>
+            <Switch
+              id="isSavingChunks"
+              checked={isSavingChunks}
+              onCheckedChange={(c) => update(["IsSavingChunks"], c)}
+            />
           </div>
           <div className="flex items-center justify-between">
-            <Label htmlFor="saveNewChunks" className="text-xs font-normal">Save new chunks</Label>
-            <Switch id="saveNewChunks" checked={saveNewChunks} onCheckedChange={(c) => update(["SaveNewChunks"], c)} />
+            <Label htmlFor="saveNewChunks" className="text-xs font-normal">
+              Save new chunks
+            </Label>
+            <Switch
+              id="saveNewChunks"
+              checked={saveNewChunks}
+              onCheckedChange={(c) => update(["SaveNewChunks"], c)}
+            />
           </div>
           <div className="flex items-center justify-between">
-            <Label htmlFor="isUnloadingChunks" className="text-xs font-normal">Unloading chunks</Label>
-            <Switch id="isUnloadingChunks" checked={isUnloadingChunks} onCheckedChange={(c) => update(["IsUnloadingChunks"], c)} />
+            <Label htmlFor="isUnloadingChunks" className="text-xs font-normal">
+              Unloading chunks
+            </Label>
+            <Switch
+              id="isUnloadingChunks"
+              checked={isUnloadingChunks}
+              onCheckedChange={(c) => update(["IsUnloadingChunks"], c)}
+            />
           </div>
         </div>
       </div>
@@ -202,39 +262,81 @@ export function WorldConfigEditor({
         onClick={() => setAdvancedOpen(!advancedOpen)}
         className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground py-1"
       >
-        {advancedOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+        {advancedOpen ? (
+          <ChevronDown className="h-3.5 w-3.5" />
+        ) : (
+          <ChevronRight className="h-3.5 w-3.5" />
+        )}
         Advanced
       </button>
 
       {advancedOpen && (
         <div className="space-y-3 pt-1 border-t border-border/60">
           <div className="flex items-center justify-between">
-            <Label htmlFor="isTicking" className="text-xs font-normal">World ticking</Label>
-            <Switch id="isTicking" checked={isTicking} onCheckedChange={(c) => update(["IsTicking"], c)} />
+            <Label htmlFor="isTicking" className="text-xs font-normal">
+              World ticking
+            </Label>
+            <Switch
+              id="isTicking"
+              checked={isTicking}
+              onCheckedChange={(c) => update(["IsTicking"], c)}
+            />
           </div>
           <div className="flex items-center justify-between">
-            <Label htmlFor="isBlockTicking" className="text-xs font-normal">Block ticking</Label>
-            <Switch id="isBlockTicking" checked={isBlockTicking} onCheckedChange={(c) => update(["IsBlockTicking"], c)} />
+            <Label htmlFor="isBlockTicking" className="text-xs font-normal">
+              Block ticking
+            </Label>
+            <Switch
+              id="isBlockTicking"
+              checked={isBlockTicking}
+              onCheckedChange={(c) => update(["IsBlockTicking"], c)}
+            />
           </div>
           <div className="flex items-center justify-between">
-            <Label htmlFor="isCompassUpdating" className="text-xs font-normal">Compass updating</Label>
-            <Switch id="isCompassUpdating" checked={isCompassUpdating} onCheckedChange={(c) => update(["IsCompassUpdating"], c)} />
+            <Label htmlFor="isCompassUpdating" className="text-xs font-normal">
+              Compass updating
+            </Label>
+            <Switch
+              id="isCompassUpdating"
+              checked={isCompassUpdating}
+              onCheckedChange={(c) => update(["IsCompassUpdating"], c)}
+            />
           </div>
           <div className="flex items-center justify-between">
-            <Label htmlFor="isObjectiveMarkersEnabled" className="text-xs font-normal">Objective markers</Label>
-            <Switch id="isObjectiveMarkersEnabled" checked={isObjectiveMarkersEnabled} onCheckedChange={(c) => update(["IsObjectiveMarkersEnabled"], c)} />
+            <Label htmlFor="isObjectiveMarkersEnabled" className="text-xs font-normal">
+              Objective markers
+            </Label>
+            <Switch
+              id="isObjectiveMarkersEnabled"
+              checked={isObjectiveMarkersEnabled}
+              onCheckedChange={(c) => update(["IsObjectiveMarkersEnabled"], c)}
+            />
           </div>
           <div className="flex items-center justify-between">
-            <Label htmlFor="deleteOnUniverseStart" className="text-xs font-normal">Delete on universe start</Label>
-            <Switch id="deleteOnUniverseStart" checked={deleteOnUniverseStart} onCheckedChange={(c) => update(["DeleteOnUniverseStart"], c)} />
+            <Label htmlFor="deleteOnUniverseStart" className="text-xs font-normal">
+              Delete on universe start
+            </Label>
+            <Switch
+              id="deleteOnUniverseStart"
+              checked={deleteOnUniverseStart}
+              onCheckedChange={(c) => update(["DeleteOnUniverseStart"], c)}
+            />
           </div>
           <div className="flex items-center justify-between">
-            <Label htmlFor="deleteOnRemove" className="text-xs font-normal">Delete on remove</Label>
-            <Switch id="deleteOnRemove" checked={deleteOnRemove} onCheckedChange={(c) => update(["DeleteOnRemove"], c)} />
+            <Label htmlFor="deleteOnRemove" className="text-xs font-normal">
+              Delete on remove
+            </Label>
+            <Switch
+              id="deleteOnRemove"
+              checked={deleteOnRemove}
+              onCheckedChange={(c) => update(["DeleteOnRemove"], c)}
+            />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="worldGenType" className="text-xs">World gen type</Label>
+              <Label htmlFor="worldGenType" className="text-xs">
+                World gen type
+              </Label>
               <Input
                 id="worldGenType"
                 value={worldGenType}
@@ -243,7 +345,9 @@ export function WorldConfigEditor({
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="worldGenName" className="text-xs">World gen name</Label>
+              <Label htmlFor="worldGenName" className="text-xs">
+                World gen name
+              </Label>
               <Input
                 id="worldGenName"
                 value={worldGenName}

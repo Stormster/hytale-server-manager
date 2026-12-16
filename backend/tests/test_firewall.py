@@ -37,7 +37,9 @@ def test_firewalld_active_reports_unknown_ports(tmp_path):
 
     info = fw.linux_firewall_status(
         [(5520, "UDP"), (5620, "TCP")],
-        runner=runner, which=which_of("firewall-cmd", "systemctl"), ufw_conf=str(tmp_path / "none"),
+        runner=runner,
+        which=which_of("firewall-cmd", "systemctl"),
+        ufw_conf=str(tmp_path / "none"),
     )
     assert info["firewall"] == "firewalld" and info["active"] is True
     assert info["ports"] == {"5520:UDP": None, "5620:TCP": None}
@@ -48,7 +50,9 @@ def test_firewalld_active_reports_unknown_ports(tmp_path):
 def test_firewalld_installed_but_inactive(tmp_path):
     runner = fake_runner({("systemctl", "is-active", "firewalld"): proc(3, "inactive\n")})
     info = fw.detect_linux_firewall(
-        runner=runner, which=which_of("firewall-cmd", "systemctl"), ufw_conf=str(tmp_path / "none"),
+        runner=runner,
+        which=which_of("firewall-cmd", "systemctl"),
+        ufw_conf=str(tmp_path / "none"),
     )
     assert info == {"firewall": "firewalld", "active": False}
 
@@ -57,7 +61,9 @@ def test_firewalld_installed_but_inactive(tmp_path):
 def test_ufw_conf(tmp_path, value, active):
     conf = tmp_path / "ufw.conf"
     conf.write_text(f"# comment\nENABLED={value}\nLOGLEVEL=low\n")
-    info = fw.detect_linux_firewall(runner=fake_runner({}), which=which_of("ufw"), ufw_conf=str(conf))
+    info = fw.detect_linux_firewall(
+        runner=fake_runner({}), which=which_of("ufw"), ufw_conf=str(conf)
+    )
     assert (info["firewall"], info["active"]) == ("ufw", active)
 
 
@@ -70,7 +76,10 @@ def test_ufw_installed_state_unreadable(tmp_path):
 
 def test_no_firewall(tmp_path):
     info = fw.linux_firewall_status(
-        [(5520, "UDP")], runner=fake_runner({}), which=which_of(), ufw_conf=str(tmp_path / "x"),
+        [(5520, "UDP")],
+        runner=fake_runner({}),
+        which=which_of(),
+        ufw_conf=str(tmp_path / "x"),
     )
     assert info["firewall"] == "none" and info["active"] is None
     assert info["ports"] == {"5520:UDP": None}
@@ -80,8 +89,12 @@ def test_runner_errors_are_unknown_not_crash(tmp_path):
     def boom(cmd, **kw):
         raise subprocess.TimeoutExpired(cmd, 5)
 
-    info = fw.detect_linux_firewall(runner=boom, which=which_of("firewall-cmd"), ufw_conf=str(tmp_path / "x"))
-    assert info["active"] is False and info["firewall"] == "firewalld"  # installed, state unreadable
+    info = fw.detect_linux_firewall(
+        runner=boom, which=which_of("firewall-cmd"), ufw_conf=str(tmp_path / "x")
+    )
+    assert (
+        info["active"] is False and info["firewall"] == "firewalld"
+    )  # installed, state unreadable
 
 
 def client():
@@ -93,7 +106,8 @@ def client():
 def test_status_route_on_linux_never_false(monkeypatch):
     monkeypatch.setattr(routes.sys, "platform", "linux")
     monkeypatch.setattr(
-        fw, "detect_linux_firewall",
+        fw,
+        "detect_linux_firewall",
         lambda **kw: {"firewall": "ufw", "active": True},
     )
     r = client().get("/api/firewall-status", params={"ports": "5520:UDP,5620:TCP"})
@@ -103,11 +117,17 @@ def test_status_route_on_linux_never_false(monkeypatch):
 def test_info_route_on_linux(monkeypatch):
     monkeypatch.setattr(routes.sys, "platform", "linux")
     monkeypatch.setattr(
-        fw, "detect_linux_firewall",
+        fw,
+        "detect_linux_firewall",
         lambda **kw: {"firewall": "firewalld", "active": True},
     )
     body = client().get("/api/firewall-info", params={"ports": "5520:UDP,junk"}).json()
-    assert body == {"platform": "linux", "firewall": "firewalld", "active": True, "ports": {"5520:UDP": None}}
+    assert body == {
+        "platform": "linux",
+        "firewall": "firewalld",
+        "active": True,
+        "ports": {"5520:UDP": None},
+    }
 
 
 def test_info_route_other_platform(monkeypatch):

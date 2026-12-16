@@ -180,7 +180,9 @@ mod respawn {
     /// 500 ms, 1 s, 2 s, 4 s, 8 s, then 10 s.
     pub fn backoff(failures: u32) -> Duration {
         let shift = failures.saturating_sub(1).min(16);
-        INITIAL_BACKOFF.saturating_mul(1u32 << shift).min(MAX_BACKOFF)
+        INITIAL_BACKOFF
+            .saturating_mul(1u32 << shift)
+            .min(MAX_BACKOFF)
     }
 
     #[cfg(test)]
@@ -190,7 +192,10 @@ mod respawn {
         #[test]
         fn backoff_doubles_from_500ms_and_caps_at_10s() {
             let ms: Vec<u128> = (1..=8).map(|n| backoff(n).as_millis()).collect();
-            assert_eq!(ms, vec![500, 1000, 2000, 4000, 8000, 10_000, 10_000, 10_000]);
+            assert_eq!(
+                ms,
+                vec![500, 1000, 2000, 4000, 8000, 10_000, 10_000, 10_000]
+            );
             assert_eq!(backoff(u32::MAX), MAX_BACKOFF);
         }
 
@@ -464,7 +469,9 @@ async fn get_backend_port(state: tauri::State<'_, Arc<BackendState>>) -> Result<
 
 /// Tauri command: return the backend auth token (for API requests). Empty when not running under Tauri or auth disabled.
 #[tauri::command]
-async fn get_backend_auth_token(state: tauri::State<'_, Arc<BackendState>>) -> Result<Option<String>, String> {
+async fn get_backend_auth_token(
+    state: tauri::State<'_, Arc<BackendState>>,
+) -> Result<Option<String>, String> {
     let lock = state.auth_token.lock().await;
     Ok(lock.clone())
 }
@@ -631,7 +638,11 @@ mod app_update {
     /// Resolves once `cancel_app_update(attempt)` has been called, including
     /// before this started waiting.
     async fn cancelled(mut rx: tokio::sync::watch::Receiver<u64>, attempt: u64) {
-        if rx.wait_for(|cancelled| *cancelled == attempt).await.is_err() {
+        if rx
+            .wait_for(|cancelled| *cancelled == attempt)
+            .await
+            .is_err()
+        {
             // Sender gone (app shutting down): never report a cancel.
             std::future::pending::<()>().await;
         }
@@ -746,9 +757,7 @@ mod app_update {
     async fn ensure_servers_idle(app: &AppHandle) -> Result<(), String> {
         const UNKNOWN: &str = "Could not confirm with the manager's backend that no server is \
                                running, so the update was not installed. Try again in a moment.";
-        let state = app
-            .try_state::<Arc<super::BackendState>>()
-            .ok_or(UNKNOWN)?;
+        let state = app.try_state::<Arc<super::BackendState>>().ok_or(UNKNOWN)?;
         let port = (*state.port.lock().map_err(|_| UNKNOWN)?).ok_or(UNKNOWN)?;
         let token = state.auth_token.lock().await.clone();
         let status = tauri::async_runtime::spawn_blocking(move || {
@@ -810,15 +819,21 @@ mod app_update {
             let addr = SocketAddr::from(([127, 0, 0, 1], port));
             let mut stream =
                 TcpStream::connect_timeout(&addr, timeout).map_err(|e| e.to_string())?;
-            stream.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
-            stream.set_write_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+            stream
+                .set_read_timeout(Some(timeout))
+                .map_err(|e| e.to_string())?;
+            stream
+                .set_write_timeout(Some(timeout))
+                .map_err(|e| e.to_string())?;
             let auth = token
                 .map(|t| format!("X-Backend-Token: {t}\r\n"))
                 .unwrap_or_default();
             let request = format!(
                 "GET /api/server/status HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n{auth}Connection: close\r\n\r\n"
             );
-            stream.write_all(request.as_bytes()).map_err(|e| e.to_string())?;
+            stream
+                .write_all(request.as_bytes())
+                .map_err(|e| e.to_string())?;
             let mut raw = Vec::new();
             stream.read_to_end(&mut raw).map_err(|e| e.to_string())?;
             parse_response(&raw)
@@ -867,23 +882,32 @@ mod app_update {
 
             #[test]
             fn idle_only_when_nothing_runs_starts_or_updates() {
-                let idle = json!({"running": false, "running_instances": [], "update_in_progress": null});
+                let idle =
+                    json!({"running": false, "running_instances": [], "update_in_progress": null});
                 assert_eq!(busy_reason(&idle), None);
-                let starting = json!({"running": true, "running_instances": [], "update_in_progress": null});
+                let starting =
+                    json!({"running": true, "running_instances": [], "update_in_progress": null});
                 assert!(busy_reason(&starting).unwrap().contains("starting"));
                 let two = json!({"running": true, "running_instances": [{"name": "a"}, {"name": "b"}], "update_in_progress": null});
                 assert!(busy_reason(&two).unwrap().starts_with("2 servers"));
                 let updating = json!({"running": false, "running_instances": [], "update_in_progress": "survival"});
                 assert!(busy_reason(&updating).unwrap().contains("survival"));
                 // The backend sets "" when no instance is active; still busy.
-                let unnamed = json!({"running": false, "running_instances": [], "update_in_progress": ""});
-                assert!(busy_reason(&unnamed).unwrap().contains("update is in progress"));
-                assert!(busy_reason(&json!({})).is_some(), "unknown shape must not read as idle");
+                let unnamed =
+                    json!({"running": false, "running_instances": [], "update_in_progress": ""});
+                assert!(busy_reason(&unnamed)
+                    .unwrap()
+                    .contains("update is in progress"));
+                assert!(
+                    busy_reason(&json!({})).is_some(),
+                    "unknown shape must not read as idle"
+                );
             }
 
             #[test]
             fn parses_only_200_json() {
-                let ok = b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{\"running\":false}";
+                let ok =
+                    b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{\"running\":false}";
                 assert_eq!(parse_response(ok).unwrap(), json!({"running": false}));
                 assert!(parse_response(b"HTTP/1.1 401 Unauthorized\r\n\r\n{}").is_err());
                 assert!(parse_response(b"HTTP/1.1 200 OK\r\n\r\nnot json").is_err());
@@ -899,8 +923,10 @@ mod app_update {
                     let mut buf = [0u8; 1024];
                     let n = conn.read(&mut buf).unwrap();
                     let req = String::from_utf8_lossy(&buf[..n]).to_string();
-                    conn.write_all(b"HTTP/1.1 200 OK\r\n\r\n{\"running\":true,\"running_instances\":[]}")
-                        .unwrap();
+                    conn.write_all(
+                        b"HTTP/1.1 200 OK\r\n\r\n{\"running\":true,\"running_instances\":[]}",
+                    )
+                    .unwrap();
                     req
                 });
                 let status = fetch(port, Some("tok"), Duration::from_secs(2)).unwrap();
@@ -922,7 +948,8 @@ mod app_update {
                     .expect("HSM_LIVE_BACKEND_PORT")
                     .parse()
                     .unwrap();
-                let token = std::env::var("HSM_LIVE_BACKEND_TOKEN").expect("HSM_LIVE_BACKEND_TOKEN");
+                let token =
+                    std::env::var("HSM_LIVE_BACKEND_TOKEN").expect("HSM_LIVE_BACKEND_TOKEN");
                 let status = fetch(port, Some(&token), Duration::from_secs(3)).unwrap();
                 assert_eq!(busy_reason(&status), None, "{status}");
                 assert!(fetch(port, Some("wrong-token"), Duration::from_secs(3)).is_err());
@@ -931,7 +958,11 @@ mod app_update {
 
             #[test]
             fn unreachable_backend_is_an_error() {
-                let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+                let port = TcpListener::bind("127.0.0.1:0")
+                    .unwrap()
+                    .local_addr()
+                    .unwrap()
+                    .port();
                 assert!(fetch(port, None, Duration::from_millis(500)).is_err());
             }
         }

@@ -6,9 +6,8 @@
  * Fails if binaries/ has no backend so we never start dev without a backend (avoids "no backend" UI).
  */
 import { copyFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { dirname } from "node:path";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, "..");

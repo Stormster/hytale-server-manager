@@ -152,7 +152,9 @@ def check_addon_signature(
             return _not_verified("This addon package is not signed.", enforce)
         if _signature_matches(pub, sig, sha):
             return SignatureCheck(verified=True, key_source=KEY_PINNED, warning=None)
-        return _not_verified("This addon package's signature does not match the release key.", enforce)
+        return _not_verified(
+            "This addon package's signature does not match the release key.", enforce
+        )
 
     # No pinned key in this build.
     if enforce:
@@ -171,7 +173,9 @@ def check_addon_signature(
 
     # Update install without a pinned key: same rules as before this module existed.
     if not sig and not server_key:
-        _log("WARNING: This addon package is not signed. Installing anyway (no pinned key, enforcement off).")
+        _log(
+            "WARNING: This addon package is not signed. Installing anyway (no pinned key, enforcement off)."
+        )
         return SignatureCheck(verified=False, key_source=None, warning=None)
     if not sig or not server_key:
         raise HTTPException(502, "Update metadata missing signature or public key")

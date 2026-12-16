@@ -25,7 +25,10 @@ def setup_ready():
     if not ok and err:
         return {"ok": False, "error": err}
     if not dl.has_credentials():
-        return {"ok": False, "error": "You need to sign in with your Hytale account first. Go to Settings."}
+        return {
+            "ok": False,
+            "error": "You need to sign in with your Hytale account first. Go to Settings.",
+        }
     root = get_root_dir()
     if not root:
         return {"ok": False, "error": "No servers folder configured. Complete the setup first."}
@@ -66,14 +69,13 @@ def _sse_stream_for_operation(
 
     async def generate():
         from utils.log_buffer import append
+
         append(f"[SSE] setup/update stream started, patchline={patchline}")
         queue: asyncio.Queue = asyncio.Queue()
         loop = asyncio.get_running_loop()
 
         def on_status(msg: str):
-            loop.call_soon_threadsafe(
-                queue.put_nowait, ("status", {"message": msg})
-            )
+            loop.call_soon_threadsafe(queue.put_nowait, ("status", {"message": msg}))
 
         def on_progress(percent: float, detail: str):
             loop.call_soon_threadsafe(
@@ -136,6 +138,7 @@ async def update(
 
 def _sse_stream_for_update_all(graceful: bool = False):
     """Create an SSE StreamingResponse for update-all operation."""
+
     async def generate():
         queue = asyncio.Queue()
         loop = asyncio.get_running_loop()
@@ -144,7 +147,9 @@ def _sse_stream_for_update_all(graceful: bool = False):
             loop.call_soon_threadsafe(queue.put_nowait, ("status", {"message": msg}))
 
         def on_progress(percent: float, detail: str):
-            loop.call_soon_threadsafe(queue.put_nowait, ("progress", {"percent": percent, "detail": detail}))
+            loop.call_soon_threadsafe(
+                queue.put_nowait, ("progress", {"percent": percent, "detail": detail})
+            )
 
         def on_done(ok: bool, msg: str, meta: Optional[dict] = None):
             payload = {"ok": ok, "message": msg}

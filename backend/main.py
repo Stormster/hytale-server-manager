@@ -203,6 +203,7 @@ def create_app():
     root_dir = os.environ.get("HYTALE_ROOT_DIR")
     if root_dir:
         from services.settings import get_root_dir, set_root_dir
+
         if not get_root_dir():
             set_root_dir(os.path.abspath(root_dir))
 
@@ -289,10 +290,12 @@ def create_app():
     # Load Experimental addon if present (addons/experimental_addon.whl or .pyz)
     try:
         from plugin_loader import load_experimental_addon
+
         if load_experimental_addon(app):
             pass  # Experimental addon routes/features now registered
     except Exception as e:
         import traceback
+
         print(
             f"[Backend] Experimental addon load failed: {e}\n{traceback.format_exc()}",
             file=sys.stderr,
@@ -328,6 +331,7 @@ def main():
     # Auth token: set by Tauri (env) or --auth-token. Without one we refuse to start,
     # unless HSM_DEV_NO_AUTH=1 is set on a source (non-frozen) run.
     from auth_middleware import resolve_startup_token, set_expected_token
+
     token = resolve_startup_token(args.auth_token)
     set_expected_token(token)
     if token:
@@ -339,6 +343,7 @@ def main():
     if args.root_dir:
         os.environ["HYTALE_ROOT_DIR"] = os.path.abspath(args.root_dir)
         from services.settings import get_root_dir, set_root_dir
+
         if not get_root_dir():
             set_root_dir(os.path.abspath(args.root_dir))
 
@@ -371,6 +376,7 @@ def main():
                     )
             except Exception as e:
                 import traceback
+
                 print(
                     f"[Backend] Uvicorn exited with error: {e}\n{traceback.format_exc()}",
                     file=sys.stderr,

@@ -21,7 +21,10 @@ def check_manager_update(
             url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
             data = get_json_with_retry(
                 url,
-                headers={"Accept": "application/vnd.github+json", "User-Agent": "Hytale-Server-Manager"},
+                headers={
+                    "Accept": "application/vnd.github+json",
+                    "User-Agent": "Hytale-Server-Manager",
+                },
             )
             tag = data.get("tag_name", "").lstrip("v")
             if tag and Version(tag) > Version(MANAGER_VERSION):
@@ -46,7 +49,10 @@ def check_manager_update_sync() -> dict:
         url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
         data = get_json_with_retry(
             url,
-            headers={"Accept": "application/vnd.github+json", "User-Agent": "Hytale-Server-Manager"},
+            headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "Hytale-Server-Manager",
+            },
         )
         tag = data.get("tag_name", "").lstrip("v")
         download_url = data.get("html_url", "")

@@ -12,7 +12,12 @@
 import { getAuthHeaders, getBaseUrl } from "@/api/client";
 import type { ServerStatus } from "@/api/types";
 import { stopAllServersAndWait } from "@/lib/appLifecycle";
-import { activityFromStatus, describeActivity, isBusy, type ServerActivity } from "@/lib/serverActivity";
+import {
+  activityFromStatus,
+  describeActivity,
+  isBusy,
+  type ServerActivity,
+} from "@/lib/serverActivity";
 
 export const RELEASES_URL = "https://github.com/Stormster/hytale-server-manager/releases";
 
@@ -50,7 +55,7 @@ export type UpdatePhase = "downloading" | "stopping" | "installing" | "restartin
 export class AppUpdateError extends Error {
   constructor(
     message: string,
-    readonly restartRequired = false
+    readonly restartRequired = false,
   ) {
     super(message);
     this.name = "AppUpdateError";
@@ -74,7 +79,9 @@ export function releasePageUrl(version?: string | null): string {
 }
 
 /** .deb (and .rpm) installs need root: the updater asks for a password through pkexec. */
-export function needsSystemPassword(info: Pick<AppUpdateInfo, "installer"> | null | undefined): boolean {
+export function needsSystemPassword(
+  info: Pick<AppUpdateInfo, "installer"> | null | undefined,
+): boolean {
   return info?.installer === "deb" || info?.installer === "rpm";
 }
 
@@ -180,17 +187,17 @@ export async function downloadAndInstallAppUpdate(handlers: {
     }
   } catch (err) {
     throw new AppUpdateError(
-      `Could not confirm that your servers are stopped (${messageOf(err)}). Nothing was installed; try again.`
+      `Could not confirm that your servers are stopped (${messageOf(err)}). Nothing was installed; try again.`,
     );
   }
   if (activity.updating !== null) {
     throw new AppUpdateError(
-      `${describeActivity(activity)}, so the update was not installed. Wait for it to finish, then try again.`
+      `${describeActivity(activity)}, so the update was not installed. Wait for it to finish, then try again.`,
     );
   }
   if (isBusy(activity)) {
     throw new AppUpdateError(
-      `${describeActivity(activity)}, so the update was not installed. Stop your servers from the dashboard, then try again.`
+      `${describeActivity(activity)}, so the update was not installed. Stop your servers from the dashboard, then try again.`,
     );
   }
 
@@ -200,7 +207,10 @@ export async function downloadAndInstallAppUpdate(handlers: {
   } catch (err) {
     const msg = messageOf(err);
     if (msg.startsWith(RESTART_REQUIRED_PREFIX)) {
-      throw new AppUpdateError(`Install failed: ${msg.slice(RESTART_REQUIRED_PREFIX.length)}`, true);
+      throw new AppUpdateError(
+        `Install failed: ${msg.slice(RESTART_REQUIRED_PREFIX.length)}`,
+        true,
+      );
     }
     throw new AppUpdateError(`Install failed: ${msg}`);
   }

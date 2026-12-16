@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createHash } from "node:crypto";
 /**
  * VirusTotal scan for release installers (.exe, .msi, .AppImage, .deb).
  *
@@ -12,9 +13,8 @@
  * Fails on detection unless VIRUSTOTAL_FAIL_ON_DETECTION=0. Report links use the
  * file's SHA-256, computed here, so a link is valid even if the analysis is still queued.
  */
-import { readdir, readFile, stat, mkdir, writeFile } from "node:fs/promises";
-import { createHash } from "node:crypto";
-import { join, dirname, extname, relative, basename, resolve } from "node:path";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -24,7 +24,9 @@ function argValue(name) {
   const i = process.argv.indexOf(name);
   return i >= 0 ? process.argv[i + 1] : undefined;
 }
-const BUNDLE_DIR = resolve(argValue("--dir") ?? join(ROOT, "src-tauri", "target", "release", "bundle"));
+const BUNDLE_DIR = resolve(
+  argValue("--dir") ?? join(ROOT, "src-tauri", "target", "release", "bundle"),
+);
 const OUT_PATH = resolve(argValue("--out") ?? join(ROOT, "release", "virustotal-links.md"));
 const SCAN_ALL = process.argv.includes("--all");
 const INSTALLER_EXTS = [".exe", ".msi", ".appimage", ".deb"];
@@ -69,7 +71,9 @@ async function collectInstallers(dir, list = []) {
 }
 
 async function sha256Of(filePath) {
-  return createHash("sha256").update(await readFile(filePath)).digest("hex");
+  return createHash("sha256")
+    .update(await readFile(filePath))
+    .digest("hex");
 }
 
 /** An existing VirusTotal report for this exact file, or null. */
@@ -164,9 +168,7 @@ async function pollAnalysis(analysisId, apiKey) {
       const undetected = stats.undetected ?? 0;
       const total = malicious + suspicious + undetected;
       const fileId =
-        j.meta?.file_info?.sha256 ||
-        j.data?.meta?.file_info?.sha256 ||
-        j.data?.attributes?.sha256;
+        j.meta?.file_info?.sha256 || j.data?.meta?.file_info?.sha256 || j.data?.attributes?.sha256;
       return { malicious, suspicious, total, fileId };
     }
     if (status === "failed" || status === "cancelled") {
@@ -201,7 +203,9 @@ async function main() {
   if (!SCAN_ALL) files = await keepNewestPerExtension(files);
   files.sort();
   if (files.length === 0) {
-    console.log(`No installers (${INSTALLER_EXTS.join(", ")}) found in ${BUNDLE_DIR}. Skipping VirusTotal.`);
+    console.log(
+      `No installers (${INSTALLER_EXTS.join(", ")}) found in ${BUNDLE_DIR}. Skipping VirusTotal.`,
+    );
     process.exit(0);
   }
 
@@ -222,7 +226,9 @@ async function main() {
     const known = await existingReport(sha256, apiKey);
     if (known) {
       if (known.malicious > 0) anyMalicious = true;
-      console.log(`  ${name}: already analysed, ${known.malicious}/${known.total} malicious → ${fileUrl}`);
+      console.log(
+        `  ${name}: already analysed, ${known.malicious}/${known.total} malicious → ${fileUrl}`,
+      );
       rows.push({ name, reportUrl: fileUrl, ...known });
       continue;
     }
@@ -255,7 +261,7 @@ async function main() {
 
     if (result.malicious > 0) anyMalicious = true;
     console.log(
-      `  ${name}: ${result.malicious}/${result.total} malicious, ${result.suspicious} suspicious → ${fileUrl}`
+      `  ${name}: ${result.malicious}/${result.total} malicious, ${result.suspicious} suspicious → ${fileUrl}`,
     );
     rows.push({ name, reportUrl: fileUrl, malicious: result.malicious, total: result.total });
   }
@@ -270,7 +276,7 @@ async function main() {
     "| -------- | ------ |",
     ...rows.map(
       (r) =>
-        `| ${r.name} | [View on VirusTotal](${r.reportUrl}) ${r.pending ? "(analysis in progress)" : r.malicious > 0 ? `(${r.malicious}/${r.total} engines flagged)` : ""} |`
+        `| ${r.name} | [View on VirusTotal](${r.reportUrl}) ${r.pending ? "(analysis in progress)" : r.malicious > 0 ? `(${r.malicious}/${r.total} engines flagged)` : ""} |`,
     ),
     "",
   ].join("\n");
@@ -278,7 +284,9 @@ async function main() {
   console.log("[VirusTotal] Wrote", mdPath);
 
   if (failOnDetection && anyMalicious) {
-    console.error("[VirusTotal] One or more files were flagged. Failing build (set VIRUSTOTAL_FAIL_ON_DETECTION=0 to allow).");
+    console.error(
+      "[VirusTotal] One or more files were flagged. Failing build (set VIRUSTOTAL_FAIL_ON_DETECTION=0 to allow).",
+    );
     process.exit(1);
   }
 }

@@ -18,7 +18,9 @@ REQUIRED_PREFIXES = ("nitrado-webserver", "nitrado-query")
 ModType = str  # "plugin" | "pack" | "plugin_pack"
 
 
-def _get_manifest_meta(jar_path: str, filename: str) -> tuple[str, Optional[str], Optional[str], ModType]:
+def _get_manifest_meta(
+    jar_path: str, filename: str
+) -> tuple[str, Optional[str], Optional[str], ModType]:
     """
     Extract display name, data folder, plugin name, and mod type from manifest.json in the JAR.
     Returns (display_name, data_folder, plugin_name, mod_type).
@@ -63,7 +65,9 @@ def _get_manifest_meta(jar_path: str, filename: str) -> tuple[str, Optional[str]
     return display_name, data_folder, plugin_name, mod_type
 
 
-def _find_plugin_data_folder(mods_dir: str, group_name_folder: Optional[str], plugin_name: Optional[str]) -> tuple[Optional[str], bool]:
+def _find_plugin_data_folder(
+    mods_dir: str, group_name_folder: Optional[str], plugin_name: Optional[str]
+) -> tuple[Optional[str], bool]:
     """
     Find which data folder exists for a plugin. Some use Group_Name, others use just Name.
     Returns (folder_name, exists) — folder_name is the actual folder to display.
@@ -111,7 +115,14 @@ def list_mods(server_dir: Optional[str] = None) -> list[dict]:
             if not os.path.isfile(full) or not name.lower().endswith(".jar"):
                 continue
             display_name, data_folder, plugin_name, mod_type = _get_manifest_meta(full, name)
-            entry: dict = {"name": name, "displayName": display_name, "path": os.path.join(sub, name), "enabled": True, "required": _is_required(name), "modType": mod_type}
+            entry: dict = {
+                "name": name,
+                "displayName": display_name,
+                "path": os.path.join(sub, name),
+                "enabled": True,
+                "required": _is_required(name),
+                "modType": mod_type,
+            }
             if data_folder is not None or plugin_name is not None:
                 mods_dir = os.path.join(server_dir, "mods")
                 found_folder, exists = _find_plugin_data_folder(mods_dir, data_folder, plugin_name)
@@ -126,10 +137,19 @@ def list_mods(server_dir: Optional[str] = None) -> list[dict]:
                 if not os.path.isfile(full) or not name.lower().endswith(".jar"):
                     continue
                 display_name, data_folder, plugin_name, mod_type = _get_manifest_meta(full, name)
-                entry = {"name": name, "displayName": display_name, "path": os.path.join(sub, DISABLED_SUBFOLDER, name), "enabled": False, "required": _is_required(name), "modType": mod_type}
+                entry = {
+                    "name": name,
+                    "displayName": display_name,
+                    "path": os.path.join(sub, DISABLED_SUBFOLDER, name),
+                    "enabled": False,
+                    "required": _is_required(name),
+                    "modType": mod_type,
+                }
                 if data_folder is not None or plugin_name is not None:
                     mods_dir = os.path.join(server_dir, "mods")
-                    found_folder, exists = _find_plugin_data_folder(mods_dir, data_folder, plugin_name)
+                    found_folder, exists = _find_plugin_data_folder(
+                        mods_dir, data_folder, plugin_name
+                    )
                     if found_folder is not None:
                         entry["dataFolder"] = found_folder
                         entry["dataFolderExists"] = exists

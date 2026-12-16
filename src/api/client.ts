@@ -21,12 +21,20 @@ function isTauriWebview(): boolean {
 }
 
 function isConnectionError(err: unknown): boolean {
-  if (err instanceof TypeError && (err.message === "Failed to fetch" || err.message === "Load failed")) {
+  if (
+    err instanceof TypeError &&
+    (err.message === "Failed to fetch" || err.message === "Load failed")
+  ) {
     return true;
   }
   if (err instanceof Error) {
     const msg = err.message.toLowerCase();
-    if (msg.includes("network") || msg.includes("connection") || msg.includes("refused") || msg.includes("timed out")) {
+    if (
+      msg.includes("network") ||
+      msg.includes("connection") ||
+      msg.includes("refused") ||
+      msg.includes("timed out")
+    ) {
       return true;
     }
   }
@@ -86,7 +94,7 @@ export async function getBaseUrl(): Promise<string> {
 
       _portPromise = null;
       throw new Error(
-        "Backend did not become ready in time. If you use `tauri:dev:addons`, the first wheel build can be slow; close the app and run `npm run tauri:dev:addons` again, or click Retry."
+        "Backend did not become ready in time. If you use `tauri:dev:addons`, the first wheel build can be slow; close the app and run `npm run tauri:dev:addons` again, or click Retry.",
       );
     })();
   }
@@ -135,15 +143,16 @@ const UPLOAD_TIMEOUT_MS = 300_000;
  * Typed fetch wrapper for the backend API.
  * Uses AbortController to enforce a timeout so we never hang indefinitely.
  */
-export async function api<T>(
-  path: string,
-  options?: RequestInit
-): Promise<T> {
+export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const base = await getBaseUrl();
   const ctrl = new AbortController();
   const timeoutId = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
   try {
-    const headers = { "Content-Type": "application/json", ...(await getAuthHeaders()), ...(options?.headers as Record<string, string>) };
+    const headers = {
+      "Content-Type": "application/json",
+      ...(await getAuthHeaders()),
+      ...(options?.headers as Record<string, string>),
+    };
     const res = await fetch(`${base}${path}`, {
       ...options,
       signal: ctrl.signal,
@@ -175,13 +184,16 @@ export async function api<T>(
 export async function apiUpload<T>(
   path: string,
   body: FormData,
-  options?: Omit<RequestInit, "body">
+  options?: Omit<RequestInit, "body">,
 ): Promise<T> {
   const base = await getBaseUrl();
   const ctrl = new AbortController();
   const timeoutId = setTimeout(() => ctrl.abort(), UPLOAD_TIMEOUT_MS);
   try {
-    const headers = { ...(await getAuthHeaders()), ...(options?.headers as Record<string, string>) };
+    const headers = {
+      ...(await getAuthHeaders()),
+      ...(options?.headers as Record<string, string>),
+    };
     const res = await fetch(`${base}${path}`, {
       ...options,
       method: options?.method ?? "POST",
@@ -220,7 +232,7 @@ export function subscribeSSE(
     onError?: (err: Error) => void;
     onDone?: () => void;
   },
-  options?: { method?: string; body?: string }
+  options?: { method?: string; body?: string },
 ): () => void {
   const method = options?.method || "GET";
   const hasBody = !!options?.body;
@@ -229,7 +241,10 @@ export function subscribeSSE(
 
   const doFetch = async (signal: AbortSignal) => {
     const base = await getBaseUrl();
-    const headers: Record<string, string> = { ...(await getAuthHeaders()), ...(hasBody ? { "Content-Type": "application/json" } : {}) };
+    const headers: Record<string, string> = {
+      ...(await getAuthHeaders()),
+      ...(hasBody ? { "Content-Type": "application/json" } : {}),
+    };
     try {
       const res = await fetch(`${base}${path}`, {
         method,
@@ -292,7 +307,9 @@ export function subscribeSSE(
         // accepts that only for the GET SSE routes in SSE_QUERY_TOKEN_PATHS
         // (backend/auth_middleware.py); a new GET SSE route must be added there.
         const sep = path.includes("?") ? "&" : "?";
-        const url = token ? `${base}${path}${sep}token=${encodeURIComponent(token)}` : `${base}${path}`;
+        const url = token
+          ? `${base}${path}${sep}token=${encodeURIComponent(token)}`
+          : `${base}${path}`;
         eventSource = new EventSource(url);
 
         eventSource.onerror = () => {

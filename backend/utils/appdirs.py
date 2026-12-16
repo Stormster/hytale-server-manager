@@ -113,7 +113,9 @@ def registry_dir(*, platform=None, environ=None, home=None) -> str:
 
 
 def downloader_dir(*, platform=None, environ=None, home=None) -> str:
-    return os.path.join(data_dir("downloader", platform=platform, environ=environ, home=home), "downloader")
+    return os.path.join(
+        data_dir("downloader", platform=platform, environ=environ, home=home), "downloader"
+    )
 
 
 def known_roots() -> list[str]:

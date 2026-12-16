@@ -1,14 +1,14 @@
 import {
   createContext,
+  type ReactNode,
   useCallback,
   useContext,
   useEffect,
   useRef,
   useState,
-  type ReactNode,
 } from "react";
+import { useAppLifecycle } from "@/components/AppLifecycleProvider";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 import {
   Dialog,
   DialogContent,
@@ -17,18 +17,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useAppLifecycle } from "@/components/AppLifecycleProvider";
+import { Progress } from "@/components/ui/progress";
 import {
   AppUpdateCancelled,
   AppUpdateError,
+  type AppUpdateInfo,
   checkForAppUpdate,
+  type DownloadProgress,
   downloadAndInstallAppUpdate,
   isTauri,
   needsSystemPassword,
   releasePageUrl,
   restartManager,
-  type AppUpdateInfo,
-  type DownloadProgress,
   type UpdatePhase,
 } from "@/lib/appUpdater";
 
@@ -105,7 +105,7 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
         setChecking(false);
       }
     },
-    [supported]
+    [supported],
   );
 
   useEffect(() => {
@@ -197,13 +197,11 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
                     <p className="text-destructive">{runError.message}</p>
                     {runError.restartRequired ? (
                       <p>
-                        The manager stopped its background service to install the update and
-                        needs to restart before you can keep using it.
+                        The manager stopped its background service to install the update and needs
+                        to restart before you can keep using it.
                       </p>
                     ) : (
-                      <p>
-                        The update was not installed. You can try again, or install it by hand.
-                      </p>
+                      <p>The update was not installed. You can try again, or install it by hand.</p>
                     )}
                     <p>
                       Manual download:{" "}

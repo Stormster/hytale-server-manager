@@ -35,7 +35,8 @@ def list_worlds():
     if not os.path.isdir(base):
         return {"worlds": []}
     names = [
-        d for d in os.listdir(base)
+        d
+        for d in os.listdir(base)
         if os.path.isdir(os.path.join(base, d)) and _WORLD_NAME_PATTERN.match(d)
     ]
     return {"worlds": sorted(names)}

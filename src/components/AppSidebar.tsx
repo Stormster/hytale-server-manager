@@ -1,17 +1,17 @@
 import {
-  LayoutDashboard,
-  Terminal,
-  Download,
   Archive,
-  Settings,
+  Download,
   FileText,
+  Globe,
+  LayoutDashboard,
   Package,
+  Settings,
   Shield,
   Sparkles,
-  Globe,
+  Terminal,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { InstanceSwitcher } from "@/components/InstanceSwitcher";
+import { cn } from "@/lib/utils";
 
 export type ViewName =
   | "dashboard"
@@ -131,7 +131,7 @@ function SidebarButton({
         "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
         active
           ? "bg-accent text-accent-foreground"
-          : "text-muted-foreground hover:bg-accent/50 hover:text-accent-foreground"
+          : "text-muted-foreground hover:bg-accent/50 hover:text-accent-foreground",
       )}
     >
       <Icon className="h-4 w-4 shrink-0" />
@@ -140,7 +140,7 @@ function SidebarButton({
         <span
           className={cn(
             "flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[10px] font-bold leading-none",
-            active ? "bg-primary text-primary-foreground" : "bg-amber-500/90 text-amber-950"
+            active ? "bg-primary text-primary-foreground" : "bg-amber-500/90 text-amber-950",
           )}
           title="Pending updates"
         >

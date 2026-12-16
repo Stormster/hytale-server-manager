@@ -18,7 +18,9 @@ from utils.secret_redaction import sanitize_settings_for_api
 router = APIRouter()
 
 
-def _get_firewall_rules_for_ports(port_protocols: list[tuple[int, str]]) -> dict[str, Optional[bool]]:
+def _get_firewall_rules_for_ports(
+    port_protocols: list[tuple[int, str]],
+) -> dict[str, Optional[bool]]:
     """Check which (port, protocol) pairs have an inbound Allow rule.
 
     Returns { "port:protocol": bool } on Windows. Elsewhere the firewall can't be read
@@ -129,6 +131,7 @@ def port_check(port: int, exclude_instance: Optional[str] = None):
             return {"in_use": True, "conflict_with": f"Running instance '{name}'"}
     # 3) Check if system has something bound to this port
     import socket
+
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             s.bind(("0.0.0.0", port))
@@ -214,9 +217,15 @@ def add_firewall_rules(body: AddFirewallRulesRequest):
         try:
             proc = subprocess.run(
                 [
-                    "netsh", "advfirewall", "firewall", "add", "rule",
+                    "netsh",
+                    "advfirewall",
+                    "firewall",
+                    "add",
+                    "rule",
                     f"name={name}",
-                    "dir=in", "action=allow", f"protocol={protocol}",
+                    "dir=in",
+                    "action=allow",
+                    f"protocol={protocol}",
                     f"localport={port}",
                 ],
                 capture_output=True,
@@ -229,7 +238,11 @@ def add_firewall_rules(body: AddFirewallRulesRequest):
                 added += 1
         except Exception:
             pass
-    return {"ok": added > 0, "added": added, "message": f"Added {added} rule(s)" if added else "Failed (try running as Administrator)"}
+    return {
+        "ok": added > 0,
+        "added": added,
+        "message": f"Added {added} rule(s)" if added else "Failed (try running as Administrator)",
+    }
 
 
 @router.get("/settings")
@@ -241,7 +254,9 @@ def get_settings():
     from plugin_loader import dev_addon_env_value
 
     if dev_addon_env_value():  # None in a built app
-        data["experimental_addon_license_key"] = (os.environ.get("HSM_DEV_LICENSE_KEY") or "").strip()
+        data["experimental_addon_license_key"] = (
+            os.environ.get("HSM_DEV_LICENSE_KEY") or ""
+        ).strip()
     data["default_root_dir"] = get_default_root_dir()
     data["onboarding_completed"] = settings.has_completed_onboarding()
 
@@ -269,17 +284,26 @@ def update_settings(body: UpdateSettingsRequest):
     if body.instance_name and body.instance_server_settings is not None:
         settings.set_instance_server_settings(body.instance_name, body.instance_server_settings)
     if body.instance_name:
-        game = body.game_port if body.game_port is not None and 1 <= body.game_port <= 65535 else None
-        webserver = body.webserver_port if body.webserver_port is not None and 1 <= body.webserver_port <= 65535 else None
+        game = (
+            body.game_port if body.game_port is not None and 1 <= body.game_port <= 65535 else None
+        )
+        webserver = (
+            body.webserver_port
+            if body.webserver_port is not None and 1 <= body.webserver_port <= 65535
+            else None
+        )
         if game is not None or webserver is not None:
             cur_g, cur_w = settings.get_instance_port(body.instance_name)
             game = game if game is not None else cur_g or 5520
-            webserver = webserver if webserver is not None else (cur_w if cur_w is not None else game + 100)
+            webserver = (
+                webserver if webserver is not None else (cur_w if cur_w is not None else game + 100)
+            )
             settings.set_instance_port(body.instance_name, game, webserver)
             root = settings.get_root_dir()
             if root and webserver is not None:
                 server_dir = os.path.join(root, body.instance_name, "Server")
                 if os.path.isdir(server_dir):
                     from services.nitrado_plugins import set_webserver_port
+
                     set_webserver_port(server_dir, webserver)
     return sanitize_settings_for_api(settings.get_all())

@@ -71,7 +71,8 @@ def list_instances() -> list[dict]:
 
     instances = []
     all_names = [
-        n for n in os.listdir(root)
+        n
+        for n in os.listdir(root)
         if n not in ignored and not n.startswith(".") and os.path.isdir(os.path.join(root, n))
     ]
     for name in sorted(all_names, key=sort_key):
@@ -106,6 +107,7 @@ def list_instances() -> list[dict]:
         try:
             from services.ports import assign_port_for_instance, get_instance_ports_display
             from services.settings import get_root_dir
+
             root = get_root_dir()
             if root and installed:
                 # Ensure port assigned (idempotent) so we display correct values
@@ -180,15 +182,17 @@ def list_instances() -> list[dict]:
         if best_created:
             last_backup_created = best_created.isoformat()
 
-        instances.append({
-            "name": name,
-            "installed": installed,
-            "version": version,
-            "patchline": patchline,
-            "game_port": game_port,
-            "webserver_port": webserver_port,
-            "last_backup_created": last_backup_created,
-        })
+        instances.append(
+            {
+                "name": name,
+                "installed": installed,
+                "version": version,
+                "patchline": patchline,
+                "game_port": game_port,
+                "webserver_port": webserver_port,
+                "last_backup_created": last_backup_created,
+            }
+        )
 
     return instances
 
@@ -199,7 +203,8 @@ def reorder_instances(names: list[str]) -> None:
     if not root or not os.path.isdir(root):
         raise ValueError("Root directory not configured")
     valid = set(
-        n for n in os.listdir(root)
+        n
+        for n in os.listdir(root)
         if os.path.isdir(os.path.join(root, n)) and not n.startswith(".")
     )
     valid -= set(settings.get_ignored_instances())
@@ -280,11 +285,7 @@ def import_instance(name: str, source_path: str) -> dict:
         source_rel = os.path.relpath(source_abs, root_abs)
     except ValueError:
         source_rel = None  # different drives on Windows
-    if (
-        source_rel
-        and not source_rel.startswith("..")
-        and os.path.sep not in source_rel
-    ):
+    if source_rel and not source_rel.startswith("..") and os.path.sep not in source_rel:
         path_name = source_rel
         if path_name and path_name.lower() == name.lower():
             settings.remove_ignored_instance(path_name)
@@ -375,8 +376,6 @@ def rename_instance(old_name: str, new_name: str) -> dict:
     # Update instance order
     order = settings.get_instance_order()
     if old_name in order:
-        settings.set_instance_order(
-            [new_name if n == old_name else n for n in order]
-        )
+        settings.set_instance_order([new_name if n == old_name else n for n in order])
 
     return {"name": new_name}

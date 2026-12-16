@@ -1,9 +1,9 @@
+import { Plus, Trash2 } from "lucide-react";
 import { useMemo } from "react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Button } from "@/components/ui/button";
-import { Plus, Trash2 } from "lucide-react";
 
 interface WhitelistEditorProps {
   content: string;
@@ -68,7 +68,9 @@ export function WhitelistEditor({
           </p>
         </div>
         <div className="flex justify-end border-t pt-3">
-          <Button size="sm" disabled>Save</Button>
+          <Button size="sm" disabled>
+            Save
+          </Button>
         </div>
       </div>
     );
@@ -104,12 +106,10 @@ export function WhitelistEditor({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-3">
-        <Label htmlFor="whitelistEnabled" className="text-xs">Enable whitelist</Label>
-        <Switch
-          id="whitelistEnabled"
-          checked={enabled}
-          onCheckedChange={setEnabled}
-        />
+        <Label htmlFor="whitelistEnabled" className="text-xs">
+          Enable whitelist
+        </Label>
+        <Switch id="whitelistEnabled" checked={enabled} onCheckedChange={setEnabled} />
       </div>
 
       <div className="space-y-2">
@@ -122,9 +122,7 @@ export function WhitelistEditor({
         </div>
         <div className="max-h-48 overflow-y-auto rounded-md border p-2 space-y-1.5">
           {list.length === 0 ? (
-            <p className="text-xs text-muted-foreground py-3 text-center">
-              No entries. Click Add.
-            </p>
+            <p className="text-xs text-muted-foreground py-3 text-center">No entries. Click Add.</p>
           ) : (
             list.map((entry, i) => (
               <div key={i} className="flex items-center gap-2">

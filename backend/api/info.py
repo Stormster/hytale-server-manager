@@ -40,7 +40,9 @@ def _is_addon_file_installed() -> bool:
         from plugin_loader import get_addons_dir
 
         addons_dir = Path(get_addons_dir())
-        return (addons_dir / "experimental_addon.whl").is_file() or (addons_dir / "experimental_addon.pyz").is_file()
+        return (addons_dir / "experimental_addon.whl").is_file() or (
+            addons_dir / "experimental_addon.pyz"
+        ).is_file()
     except Exception:
         return False
 
@@ -120,6 +122,7 @@ def info(refresh_java: bool = False):
         experimental_addon_features = []
     try:
         from services import settings
+
         feature_flags = settings.get_experimental_addon_feature_flags()
     except Exception:
         feature_flags = {}
@@ -157,6 +160,7 @@ def _get_local_ip() -> str | None:
     """Get the machine's local IPv4 address (for port forwarding)."""
     try:
         import socket
+
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.connect(("8.8.8.8", 80))
         ip = s.getsockname()[0]

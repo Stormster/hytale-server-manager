@@ -1,8 +1,8 @@
-import type { ReactNode } from "react";
 import { AppWindow, Loader2, RefreshCw } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { useAppUpdate } from "@/components/AppUpdateProvider";
+import type { ReactNode } from "react";
 import { useAppInfo, useManagerUpdate } from "@/api/hooks/useInfo";
+import { useAppUpdate } from "@/components/AppUpdateProvider";
+import { Button } from "@/components/ui/button";
 import { needsSystemPassword, releasePageUrl } from "@/lib/appUpdater";
 
 /**
@@ -23,7 +23,11 @@ export function ManagerUpdateItem() {
 
   let status: ReactNode;
   if (app.update) {
-    status = <span className="text-amber-400">v{current} → v{app.update.version}</span>;
+    status = (
+      <span className="text-amber-400">
+        v{current} → v{app.update.version}
+      </span>
+    );
   } else if (fallbackAvailable) {
     status = (
       <span className="text-amber-400">
@@ -60,15 +64,19 @@ export function ManagerUpdateItem() {
             </p>
           )}
           <p className="text-xs text-muted-foreground">
-            Running servers are stopped safely before the update installs, and the manager
-            restarts on the new version.
+            Running servers are stopped safely before the update installs, and the manager restarts
+            on the new version.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={app.startUpdate} disabled={app.updating}>
               {app.updating ? "Updating…" : "Update now"}
             </Button>
             <Button size="sm" variant="outline" asChild>
-              <a href={releasePageUrl(app.update.version)} target="_blank" rel="noopener noreferrer">
+              <a
+                href={releasePageUrl(app.update.version)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
                 Release notes
               </a>
             </Button>

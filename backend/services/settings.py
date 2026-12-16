@@ -127,6 +127,7 @@ def get_all() -> dict:
 
 # -- Onboarding ---------------------------------------------------------------
 
+
 def has_completed_onboarding() -> bool:
     """True if user has completed the first-time setup (chosen servers folder)."""
     return bool(load().get("onboarding_completed"))
@@ -139,6 +140,7 @@ def set_onboarding_completed() -> None:
 
 
 # -- Root directory -----------------------------------------------------------
+
 
 def get_root_dir() -> str:
     """Return the root servers folder, or empty string if not configured."""
@@ -181,6 +183,7 @@ def remove_ignored_instance(name: str) -> None:
 
 # -- Instance order -----------------------------------------------------------
 
+
 def get_instance_order() -> list[str]:
     """Return ordered list of instance names for display order."""
     return list(load().get("instance_order", []))
@@ -194,6 +197,7 @@ def set_instance_order(names: list[str]) -> None:
 
 
 # -- Active instance ----------------------------------------------------------
+
 
 def get_active_instance() -> str:
     """Return the name of the active server instance, or empty string."""
@@ -228,6 +232,7 @@ def get_active_instance_dir() -> str:
 
 
 # -- Instance ports (game + Nitrado webserver, Nitrado = game + 100) ----------
+
 
 def get_instance_ports() -> dict:
     """Return {instance_name: {"game": int, "webserver": int}}."""

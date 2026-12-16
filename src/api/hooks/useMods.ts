@@ -1,10 +1,10 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, apiUpload, subscribeSSE } from "../client";
-import { useSettings } from "./useSettings";
-import { useInstances } from "./useInstances";
 import type { Mod } from "../types";
+import { useInstances } from "./useInstances";
+import { useSettings } from "./useSettings";
 
 interface ModsResponse {
   mods: Mod[];
@@ -37,7 +37,7 @@ export function useMods() {
           // Ignore – refetchInterval will pick up changes
         },
       },
-      { method: "GET" }
+      { method: "GET" },
     );
     return unsubscribe;
   }, [activeInstance, queryClient]);

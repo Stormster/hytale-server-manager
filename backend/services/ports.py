@@ -64,12 +64,15 @@ def assign_port_for_instance(instance_name: str) -> tuple[int, int]:
     return (game_port, webserver_port)
 
 
-def get_instance_ports_display(instance_names: list[str], root_dir: str) -> dict[str, dict[str, int]]:
+def get_instance_ports_display(
+    instance_names: list[str], root_dir: str
+) -> dict[str, dict[str, int]]:
     """
     Return {instance_name: {"game": int, "webserver": int}} for given instances.
     Game from settings (default 5520); webserver from Nitrado config or game+100.
     """
     import json
+
     result: dict[str, dict[str, int]] = {}
     for name in instance_names:
         game_port, webserver_port = settings.get_instance_port(name)

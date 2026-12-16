@@ -16,21 +16,21 @@ copy .env.example .env    # Windows — optional local overrides (cp on Linux)
 
 ## Commands to remember
 
-| Goal | Command |
-|------|---------|
-| Run desktop app | `npm run dev` |
-| Dev with Remote UI (frozen feature) | `npm run dev:remote` |
-| All tests (backend, frontend, scripts) | `npm test` |
-| Backend tests (pytest) | `npm run test:backend` |
-| Frontend unit tests (Vitest) | `npm run test:web` |
-| Release script tests | `npm run test:scripts` |
-| Lint and format check (Biome) | `npm run lint` (fix: `npm run lint:fix`) |
-| Type-check the frontend | `npm run typecheck` |
-| Python lint, format, types | `python -m ruff check backend`, `python -m ruff format backend`, `python -m mypy` |
-| Rust format and lint | `cargo fmt --manifest-path src-tauri/Cargo.toml`, `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` |
-| **Ship a release** | `npm run release -- patch` (or `minor` / `major`), see [Releasing](#releasing) |
-| Build an unsigned installer on this machine | `npm run build:local` |
-| Local installer + VirusTotal | `npm run build:local:vt` |
+| Goal                                        | Command                                                                                                                            |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Run desktop app                             | `npm run dev`                                                                                                                      |
+| Dev with Remote UI (frozen feature)         | `npm run dev:remote`                                                                                                               |
+| All tests (backend, frontend, scripts)      | `npm test`                                                                                                                         |
+| Backend tests (pytest)                      | `npm run test:backend`                                                                                                             |
+| Frontend unit tests (Vitest)                | `npm run test:web`                                                                                                                 |
+| Release script tests                        | `npm run test:scripts`                                                                                                             |
+| Lint and format check (Biome)               | `npm run lint` (fix: `npm run lint:fix`)                                                                                           |
+| Type-check the frontend                     | `npm run typecheck`                                                                                                                |
+| Python lint, format, types                  | `python -m ruff check backend`, `python -m ruff format backend`, `python -m mypy`                                                  |
+| Rust format and lint                        | `cargo fmt --manifest-path src-tauri/Cargo.toml`, `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` |
+| **Ship a release**                          | `npm run release -- patch` (or `minor` / `major`), see [Releasing](#releasing)                                                     |
+| Build an unsigned installer on this machine | `npm run build:local`                                                                                                              |
+| Local installer + VirusTotal                | `npm run build:local:vt`                                                                                                           |
 
 Same tasks via CLI: `.\scripts\hsm.ps1 dev` or `npm run hsm -- dev` (`npm run hsm -- help` lists everything)
 
@@ -77,8 +77,8 @@ Releases are built by GitHub Actions ([`.github/workflows/release.yml`](.github/
    (edit the notes if you like, see below), and click **Publish release**.
    Nobody sees anything until then: the app and `/releases/latest` ignore drafts.
    Never tick **Set as a pre-release**: `/releases/latest` skips pre-releases, so users would not get it.
-Never create a release by hand either: without the workflow's `latest.json` the in-app update check
-fails, and installed copies only show a link to the release page.
+   Never create a release by hand either: without the workflow's `latest.json` the in-app update check
+   fails, and installed copies only show a link to the release page.
 
 About editing the notes: the workflow copies the generated notes into `latest.json` when it
 creates the draft, and the app's **Updates** page shows that copy. Edits you make to the draft
@@ -145,10 +145,10 @@ servers live outside the install folder and are kept.
 
 The backend refuses to start without a token. To run it by hand:
 
-| Goal | Bash (from `backend/`) | PowerShell (from `backend\`) |
-|------|---------|---------|
-| With auth (send `X-Backend-Token`) | `HYTALE_BACKEND_TOKEN=<any string> python main.py` | `$env:HYTALE_BACKEND_TOKEN='<any string>'; py -3 main.py` |
-| Without auth, for `npm run dev:vite` in a browser | `HSM_DEV_NO_AUTH=1 python main.py` | `$env:HSM_DEV_NO_AUTH='1'; py -3 main.py` |
+| Goal                                              | Bash (from `backend/`)                             | PowerShell (from `backend\`)                              |
+| ------------------------------------------------- | -------------------------------------------------- | --------------------------------------------------------- |
+| With auth (send `X-Backend-Token`)                | `HYTALE_BACKEND_TOKEN=<any string> python main.py` | `$env:HYTALE_BACKEND_TOKEN='<any string>'; py -3 main.py` |
+| Without auth, for `npm run dev:vite` in a browser | `HSM_DEV_NO_AUTH=1 python main.py`                 | `$env:HSM_DEV_NO_AUTH='1'; py -3 main.py`                 |
 
 `HSM_DEV_NO_AUTH=1` works only from source; a built (frozen) backend ignores it.
 CORS allows the Tauri webview origins, plus `http://localhost:1420` when run from source.
@@ -156,12 +156,12 @@ Add more origins with `HSM_ALLOWED_ORIGINS` (comma-separated).
 
 ## You rarely run these directly
 
-| Command | When |
-|---------|------|
+| Command                 | When                                                                                   |
+| ----------------------- | -------------------------------------------------------------------------------------- |
 | `npm run build:backend` | Once before the first `dev`, and after backend code changes. `build:local` runs it too |
-| `npm run version:sync` | Copies `package.json`'s version everywhere; runs on bump and every build |
-| `npm run version:check` | Fails if any version field disagrees (CI runs it on every release tag) |
-| `npm run dev:vite` | Started automatically by Tauri during `dev` |
+| `npm run version:sync`  | Copies `package.json`'s version everywhere; runs on bump and every build               |
+| `npm run version:check` | Fails if any version field disagrees (CI runs it on every release tag)                 |
+| `npm run dev:vite`      | Started automatically by Tauri during `dev`                                            |
 
 ## Legacy script names
 
@@ -173,15 +173,15 @@ Old names still work: `tauri:dev`, `version:bump:patch`, etc.
 
 These need files that are not in this repo, so they fail for other contributors. Ignore them unless you maintain the addon.
 
-| Command | Needs |
-|---------|-------|
+| Command                                          | Needs                                                                                                           |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
 | `npm run dev:addon` / `npm run tauri:dev:addons` | `scripts/tauri-dev-addons.js` (gitignored) and the private sibling repo `../hytale-server-manager-experimental` |
-| `npm run hsm -- addon build` / `addon test` | The same sibling repo (override the path with `HSM_EXPERIMENTAL_ADDON_REPO`) |
+| `npm run hsm -- addon build` / `addon test`      | The same sibling repo (override the path with `HSM_EXPERIMENTAL_ADDON_REPO`)                                    |
 
 `scripts/hsm.mjs` also has `website` and `remote` commands that expect sibling checkouts (`../hytale-manager-website`, `../hytale-remote`).
 
 ## Related repos
 
-| Repo | `hsm` shortcuts |
-|------|-----------------|
+| Repo                    | `hsm` shortcuts    |
+| ----------------------- | ------------------ |
 | hytale-remote (private) | `hsm remote build` |

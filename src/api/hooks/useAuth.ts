@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../client";
-import type { AuthStatus, AuthHealth } from "../types";
+import type { AuthHealth, AuthStatus } from "../types";
 
 export function useAuthStatus() {
   return useQuery<AuthStatus>({

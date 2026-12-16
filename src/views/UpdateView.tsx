@@ -1,35 +1,35 @@
-import { useState, useCallback, useRef, useEffect } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
+import { useQueryClient } from "@tanstack/react-query";
+import { Download, Loader2, Package, RefreshCw, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { useAggregatedPendingUpdates } from "@/api/hooks/useAggregatedUpdates";
+import { useAppInfo } from "@/api/hooks/useInfo";
+import { useAllNitradoUpdateStatus } from "@/api/hooks/useMods";
+import { useServerStatus } from "@/api/hooks/useServer";
+import { useSettings } from "@/api/hooks/useSettings";
+import { useUpdateFlow, useUpdateRefresh } from "@/api/hooks/useUpdateFlow";
+import { useAllInstancesUpdateStatus, useUpdaterLocalStatus } from "@/api/hooks/useUpdater";
+import type { ViewName } from "@/components/AppSidebar";
+import { useAppUpdate } from "@/components/AppUpdateProvider";
 import { InstallServerDialog } from "@/components/InstallServerDialog";
+import { ManagerUpdateItem } from "@/components/ManagerUpdateItem";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
-  DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogHeader,
+  DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { useUpdaterLocalStatus, useAllInstancesUpdateStatus } from "@/api/hooks/useUpdater";
-import { useSettings } from "@/api/hooks/useSettings";
-import { useServerStatus } from "@/api/hooks/useServer";
-import { useAppInfo } from "@/api/hooks/useInfo";
-import { ManagerUpdateItem } from "@/components/ManagerUpdateItem";
-import { useAppUpdate } from "@/components/AppUpdateProvider";
-import { useAllNitradoUpdateStatus } from "@/api/hooks/useMods";
-import { useAggregatedPendingUpdates } from "@/api/hooks/useAggregatedUpdates";
-import { useQueryClient } from "@tanstack/react-query";
-import { useUpdateFlow, useUpdateRefresh } from "@/api/hooks/useUpdateFlow";
-import type { ViewName } from "@/components/AppSidebar";
-import { Download, Loader2, RefreshCw, Package, Sparkles } from "lucide-react";
+import { Progress } from "@/components/ui/progress";
 import {
   ACTION_HIGHLIGHT_CLASS,
   ACTION_HIGHLIGHT_MS,
   setPendingActionHighlight,
 } from "@/lib/pendingActionHighlight";
-import { toast } from "sonner";
 
 export interface UpdateViewProps {
   onNavigate?: (view: ViewName) => void;
@@ -55,14 +55,19 @@ export function UpdateView({ onNavigate }: UpdateViewProps = {}) {
   } = useUpdateFlow(refreshOnUpdateComplete);
   const [installOpen, setInstallOpen] = useState(false);
   const { data: localStatus } = useUpdaterLocalStatus();
-  const { data: allUpdateStatus, isLoading: checkingUpdates, refetch: refetchUpdates } = useAllInstancesUpdateStatus();
+  const {
+    data: allUpdateStatus,
+    isLoading: checkingUpdates,
+    refetch: refetchUpdates,
+  } = useAllInstancesUpdateStatus();
   const { data: appInfo } = useAppInfo();
   const { checkNow: checkAppUpdate } = useAppUpdate();
   const { refetch: refetchNitradoAll } = useAllNitradoUpdateStatus();
   const aggregated = useAggregatedPendingUpdates();
 
   const activeInstance = settings?.active_instance || "None";
-  const activeStatus = activeInstance !== "None" ? allUpdateStatus?.instances?.[activeInstance] : undefined;
+  const activeStatus =
+    activeInstance !== "None" ? allUpdateStatus?.instances?.[activeInstance] : undefined;
   const rr = allUpdateStatus?.remote_release ?? null;
   const rp = allUpdateStatus?.remote_prerelease ?? null;
   const updateAvailable = activeStatus?.update_available ?? false;
@@ -73,15 +78,13 @@ export function UpdateView({ onNavigate }: UpdateViewProps = {}) {
     : [];
 
   const { data: serverStatus } = useServerStatus();
-  const runningInstanceNames = new Set(
-    serverStatus?.running_instances?.map((r) => r.name) ?? []
-  );
+  const runningInstanceNames = new Set(serverStatus?.running_instances?.map((r) => r.name) ?? []);
   /** True if the active instance (being updated) is running */
   const activeInstanceRunning =
     activeInstance !== "None" && runningInstanceNames.has(activeInstance);
   /** Instances with updates that are currently running (for Update all dialog) */
   const instancesToUpdateRunning = instancesWithUpdates.filter(([name]) =>
-    runningInstanceNames.has(name)
+    runningInstanceNames.has(name),
   );
   const runningCountForUpdateAll = instancesToUpdateRunning.length;
   const backgroundUpdateInProgress = !!serverStatus?.update_in_progress;
@@ -90,12 +93,17 @@ export function UpdateView({ onNavigate }: UpdateViewProps = {}) {
   const [updateLeaveWarningOpen, setUpdateLeaveWarningOpen] = useState(false);
   const [updateLeaveDontShow, setUpdateLeaveDontShow] = useState(false);
   const [updateCurrentChoiceOpen, setUpdateCurrentChoiceOpen] = useState(false);
-  const [pendingUpdateCurrentPatchline, setPendingUpdateCurrentPatchline] = useState<string>("release");
-  const [pendingUpdate, setPendingUpdate] = useState<{
-    type: "current";
-    patchline: string;
-    graceful?: boolean;
-  } | { type: "all"; graceful?: boolean } | null>(null);
+  const [pendingUpdateCurrentPatchline, setPendingUpdateCurrentPatchline] =
+    useState<string>("release");
+  const [pendingUpdate, setPendingUpdate] = useState<
+    | {
+        type: "current";
+        patchline: string;
+        graceful?: boolean;
+      }
+    | { type: "all"; graceful?: boolean }
+    | null
+  >(null);
 
   const SKIP_UPDATE_LEAVE_KEY = "hytale-manager:skipUpdateLeaveWarning";
 
@@ -128,8 +136,11 @@ export function UpdateView({ onNavigate }: UpdateViewProps = {}) {
 
   const scrollToUpdateActions = useCallback(() => {
     updateActionsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    const actionToHighlight =
-      updateAvailable ? "current" : instancesWithUpdates.length > 0 ? "all" : null;
+    const actionToHighlight = updateAvailable
+      ? "current"
+      : instancesWithUpdates.length > 0
+        ? "all"
+        : null;
     if (actionToHighlight) {
       flashUpdateAction(actionToHighlight);
     }
@@ -144,7 +155,11 @@ export function UpdateView({ onNavigate }: UpdateViewProps = {}) {
   }, []);
 
   const confirmAndRunUpdate = useCallback(
-    (update: { type: "current"; patchline: string; graceful?: boolean } | { type: "all"; graceful?: boolean }) => {
+    (
+      update:
+        | { type: "current"; patchline: string; graceful?: boolean }
+        | { type: "all"; graceful?: boolean },
+    ) => {
       if (typeof localStorage !== "undefined" && localStorage.getItem(SKIP_UPDATE_LEAVE_KEY)) {
         if (update.type === "current") {
           doUpdateActual(update.patchline, { graceful: update.graceful ?? false });
@@ -157,7 +172,7 @@ export function UpdateView({ onNavigate }: UpdateViewProps = {}) {
       setPendingUpdate(update);
       setUpdateLeaveWarningOpen(true);
     },
-    [doUpdateActual, runUpdateAll]
+    [doUpdateActual, runUpdateAll],
   );
 
   const handleUpdateLeaveContinue = useCallback(() => {
@@ -191,7 +206,7 @@ export function UpdateView({ onNavigate }: UpdateViewProps = {}) {
       setShutdownConfirmOpen(false);
       confirmAndRunUpdate({ type: "all", graceful });
     },
-    [confirmAndRunUpdate]
+    [confirmAndRunUpdate],
   );
 
   const handleUpdateCurrentChoice = useCallback(
@@ -199,7 +214,7 @@ export function UpdateView({ onNavigate }: UpdateViewProps = {}) {
       setUpdateCurrentChoiceOpen(false);
       confirmAndRunUpdate({ type: "current", patchline, graceful });
     },
-    [confirmAndRunUpdate]
+    [confirmAndRunUpdate],
   );
 
   const iv = localStatus?.installed_version ?? "...";
@@ -210,548 +225,553 @@ export function UpdateView({ onNavigate }: UpdateViewProps = {}) {
     <div className="flex h-full flex-col">
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-4xl space-y-6 px-6 py-8">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-bold">Updates</h2>
-        <Button
-          onClick={handleRefresh}
-          disabled={checkingUpdates || updating}
-        >
-          {checkingUpdates ? "Checking..." : "Refresh all"}
-        </Button>
-      </div>
-
-      <Card className="border-border/80">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">Everything in one place</CardTitle>
-          <p className="text-sm text-muted-foreground">
-            Check all available updates for your manager, server, plugins, and addon in one place.
-            Use <span className="font-medium text-foreground">Refresh all</span> to check again.
-          </p>
-        </CardHeader>
-        <CardContent className="space-y-4 pt-0">
-          {aggregated.pendingCount === 0 && (
-            <p className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-100">
-              Everything is up to date right now.
-            </p>
-          )}
-          <ul className="space-y-3 text-sm">
-            <ManagerUpdateItem />
-            {appInfo?.experimental_addon_installed && (
-              <li className="rounded-lg border border-border/60 bg-muted/20 p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 font-medium">
-                    <Sparkles className="h-4 w-4 shrink-0 text-muted-foreground" />
-                    Experimental addon
-                  </div>
-                  {appInfo.experimental_addon_update_error ? (
-                    <span className="text-destructive">Update check failed</span>
-                  ) : appInfo.experimental_addon_update_available ? (
-                    <span className="text-amber-400">
-                      Update available
-                      {appInfo.experimental_addon_latest_version
-                        ? ` → v${appInfo.experimental_addon_latest_version}`
-                        : ""}
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground">
-                      Up to date
-                      {appInfo.experimental_addon_installed_version
-                        ? ` (v${appInfo.experimental_addon_installed_version})`
-                        : ""}
-                    </span>
-                  )}
-                </div>
-                {appInfo.experimental_addon_update_error && (
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    {appInfo.experimental_addon_update_error}
-                  </p>
-                )}
-                <div className="mt-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    type="button"
-                    onClick={() => {
-                      setPendingActionHighlight("experimental-addon-update");
-                      onNavigate?.("experimental");
-                    }}
-                  >
-                    Open addon settings
-                  </Button>
-                </div>
-              </li>
-            )}
-            <li className="rounded-lg border border-border/60 bg-muted/20 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-medium">Hytale game server (per instance)</span>
-                {aggregated.gameInstances.length > 0 ? (
-                  <span className="text-amber-400">{aggregated.gameInstances.length} with updates</span>
-                ) : (
-                  <span className="text-muted-foreground">Up to date</span>
-                )}
-              </div>
-              {aggregated.gameInstances.length > 0 && (
-                <>
-                  <ul className="mt-2 space-y-1 border-t border-border/40 pt-2 text-muted-foreground">
-                    {aggregated.gameInstances.map(([name, info]) => (
-                      <li key={name}>
-                        <span className="font-medium text-foreground">{name}</span>
-                        {": "}
-                        {info.installed_version} →{" "}
-                        {info.installed_patchline === "release"
-                          ? allUpdateStatus?.remote_release ?? "?"
-                          : allUpdateStatus?.remote_prerelease ?? "?"}
-                        <span className="text-xs"> ({info.installed_patchline})</span>
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="mt-2">
-                    <Button size="sm" variant="outline" type="button" onClick={scrollToUpdateActions}>
-                      Go to update actions
-                    </Button>
-                  </div>
-                </>
-              )}
-            </li>
-            <li className="rounded-lg border border-border/60 bg-muted/20 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 font-medium">
-                  <Package className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  Required server plugins (Nitrado WebServer + Query)
-                </div>
-                {aggregated.nitradoInstances.length > 0 ? (
-                  <span className="text-amber-400">{aggregated.nitradoInstances.length} instance(s)</span>
-                ) : (
-                  <span className="text-muted-foreground">Up to date</span>
-                )}
-              </div>
-              {aggregated.nitradoInstances.length > 0 && (
-                <ul className="mt-2 space-y-1 border-t border-border/40 pt-2 text-muted-foreground">
-                  {aggregated.nitradoInstances.map(([name, row]) => (
-                    <li key={name}>
-                      <span className="font-medium text-foreground">{name}</span>
-                      {": WebServer "}
-                      {row.webserver.installed ?? "—"} → {row.webserver.latest ?? "?"}
-                      {", Query "}
-                      {row.query.installed ?? "—"} → {row.query.latest ?? "?"}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {aggregated.nitradoInstances.length > 0 && (
-                <div className="mt-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    type="button"
-                    onClick={() => {
-                      setPendingActionHighlight("mods-update-plugins");
-                      onNavigate?.("mods");
-                    }}
-                  >
-                    Open Mods to update plugins
-                  </Button>
-                </div>
-              )}
-            </li>
-          </ul>
-        </CardContent>
-      </Card>
-
-      <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-        Game server version and channel
-      </h3>
-
-      {/* Not installed: offer Install Server */}
-      {notInstalled && activeInstance !== "None" && (
-        <Card>
-          <CardContent className="pt-6 space-y-4">
-            <p className="text-sm text-muted-foreground">
-              No server is installed for this instance. Install the Hytale
-              server to check for updates.
-            </p>
-            <Button
-              onClick={() => setInstallOpen(true)}
-              className="gap-2"
-            >
-              <Download className="h-4 w-4" />
-              Install Server
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-bold">Updates</h2>
+            <Button onClick={handleRefresh} disabled={checkingUpdates || updating}>
+              {checkingUpdates ? "Checking..." : "Refresh all"}
             </Button>
-          </CardContent>
-        </Card>
-      )}
+          </div>
 
-      <InstallServerDialog
-        open={installOpen}
-        onOpenChange={setInstallOpen}
-        onSuccess={() => {
-          queryClient.invalidateQueries({ queryKey: ["instances"] });
-          queryClient.invalidateQueries({ queryKey: ["server", "status"] });
-          queryClient.invalidateQueries({ queryKey: ["updater", "local-status"] });
-          queryClient.invalidateQueries({ queryKey: ["updater", "all-instances"] });
-        }}
-      />
-
-      {/* Version info and update actions - only when server is installed */}
-      {!notInstalled && (
-        <>
-      {/* Version info card intentionally hidden for now (can be restored later). */}
-
-      {/* Action card - update on current channel */}
-      {hasStatus && !updating && !updateDone && !backgroundUpdateInProgress && (
-        <div ref={updateActionsRef}>
-          <Card
-            className={
-              !updateAvailable && instancesWithUpdates.length === 0
-                ? "border-emerald-500/50 bg-emerald-500/10"
-                : undefined
-            }
-          >
-            <CardContent className="pt-6 space-y-4">
-            {updateAvailable ? (
-              <>
-                <div>
-                  <p className="font-semibold">
-                    New {ip === "release" ? "Release" : "Pre-release"} version available
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    {iv} → {ip === "release" ? rr : rp}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    ref={updateCurrentActionRef}
-                    onClick={() => {
-                      if (activeInstanceRunning) {
-                        setPendingUpdateCurrentPatchline(ip);
-                        setUpdateCurrentChoiceOpen(true);
-                      } else {
-                        confirmAndRunUpdate({ type: "current", patchline: ip });
-                      }
-                    }}
-                    disabled={updating}
-                    className={
-                      highlightedAction === "current" ? ACTION_HIGHLIGHT_CLASS : undefined
-                    }
-                  >
-                    Update this server
-                  </Button>
-                  {instancesWithUpdates.length > 0 && (
-                    <>
+          <Card className="border-border/80">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Everything in one place</CardTitle>
+              <p className="text-sm text-muted-foreground">
+                Check all available updates for your manager, server, plugins, and addon in one
+                place. Use <span className="font-medium text-foreground">Refresh all</span> to check
+                again.
+              </p>
+            </CardHeader>
+            <CardContent className="space-y-4 pt-0">
+              {aggregated.pendingCount === 0 && (
+                <p className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-100">
+                  Everything is up to date right now.
+                </p>
+              )}
+              <ul className="space-y-3 text-sm">
+                <ManagerUpdateItem />
+                {appInfo?.experimental_addon_installed && (
+                  <li className="rounded-lg border border-border/60 bg-muted/20 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 font-medium">
+                        <Sparkles className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        Experimental addon
+                      </div>
+                      {appInfo.experimental_addon_update_error ? (
+                        <span className="text-destructive">Update check failed</span>
+                      ) : appInfo.experimental_addon_update_available ? (
+                        <span className="text-amber-400">
+                          Update available
+                          {appInfo.experimental_addon_latest_version
+                            ? ` → v${appInfo.experimental_addon_latest_version}`
+                            : ""}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">
+                          Up to date
+                          {appInfo.experimental_addon_installed_version
+                            ? ` (v${appInfo.experimental_addon_installed_version})`
+                            : ""}
+                        </span>
+                      )}
+                    </div>
+                    {appInfo.experimental_addon_update_error && (
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        {appInfo.experimental_addon_update_error}
+                      </p>
+                    )}
+                    <div className="mt-2">
                       <Button
-                        ref={updateAllActionRef}
+                        size="sm"
                         variant="outline"
-                        onClick={doUpdateAll}
-                        disabled={checkingUpdates || updating}
-                        className={`gap-2 ${
-                          highlightedAction === "all" ? ACTION_HIGHLIGHT_CLASS : ""
-                        }`}
+                        type="button"
+                        onClick={() => {
+                          setPendingActionHighlight("experimental-addon-update");
+                          onNavigate?.("experimental");
+                        }}
                       >
-                        <RefreshCw className="h-4 w-4" />
-                        Update all servers ({instancesWithUpdates.length})
+                        Open addon settings
                       </Button>
-                      <ul className="w-full space-y-2 rounded-lg border border-border/50 bg-muted/20 p-3 text-sm">
-                        {instancesWithUpdates.map(([name, info]) => {
-                          const targetVer =
-                            info.installed_patchline === "release" ? rr : rp;
-                          const channel =
-                            info.installed_patchline === "release"
-                              ? "Release"
-                              : "Pre-release";
-                          return (
-                            <li key={name} className="flex flex-col gap-0.5">
-                              <span className="font-medium">{name}</span>
-                              <span className="text-muted-foreground">
-                                {channel}: {info.installed_version} → {targetVer ?? "?"}
-                              </span>
-                            </li>
-                          );
-                        })}
+                    </div>
+                  </li>
+                )}
+                <li className="rounded-lg border border-border/60 bg-muted/20 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium">Hytale game server (per instance)</span>
+                    {aggregated.gameInstances.length > 0 ? (
+                      <span className="text-amber-400">
+                        {aggregated.gameInstances.length} with updates
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">Up to date</span>
+                    )}
+                  </div>
+                  {aggregated.gameInstances.length > 0 && (
+                    <>
+                      <ul className="mt-2 space-y-1 border-t border-border/40 pt-2 text-muted-foreground">
+                        {aggregated.gameInstances.map(([name, info]) => (
+                          <li key={name}>
+                            <span className="font-medium text-foreground">{name}</span>
+                            {": "}
+                            {info.installed_version} →{" "}
+                            {info.installed_patchline === "release"
+                              ? (allUpdateStatus?.remote_release ?? "?")
+                              : (allUpdateStatus?.remote_prerelease ?? "?")}
+                            <span className="text-xs"> ({info.installed_patchline})</span>
+                          </li>
+                        ))}
                       </ul>
+                      <div className="mt-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          type="button"
+                          onClick={scrollToUpdateActions}
+                        >
+                          Go to update actions
+                        </Button>
+                      </div>
                     </>
                   )}
-                </div>
-              </>
-            ) : instancesWithUpdates.length > 0 ? (
-              <div className="space-y-3">
-                <p className="font-semibold">
-                  {instancesWithUpdates.length} instance(s) have updates available
-                </p>
-                <ul className="space-y-2 rounded-lg border border-border/50 bg-muted/20 p-3">
-                  {instancesWithUpdates.map(([name, info]) => {
-                    const targetVer =
-                      info.installed_patchline === "release" ? rr : rp;
-                    const channel =
-                      info.installed_patchline === "release"
-                        ? "Release"
-                        : "Pre-release";
-                    return (
-                      <li
-                        key={name}
-                        className="flex flex-col gap-0.5 text-sm"
+                </li>
+                <li className="rounded-lg border border-border/60 bg-muted/20 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-medium">
+                      <Package className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      Required server plugins (Nitrado WebServer + Query)
+                    </div>
+                    {aggregated.nitradoInstances.length > 0 ? (
+                      <span className="text-amber-400">
+                        {aggregated.nitradoInstances.length} instance(s)
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">Up to date</span>
+                    )}
+                  </div>
+                  {aggregated.nitradoInstances.length > 0 && (
+                    <ul className="mt-2 space-y-1 border-t border-border/40 pt-2 text-muted-foreground">
+                      {aggregated.nitradoInstances.map(([name, row]) => (
+                        <li key={name}>
+                          <span className="font-medium text-foreground">{name}</span>
+                          {": WebServer "}
+                          {row.webserver.installed ?? "—"} → {row.webserver.latest ?? "?"}
+                          {", Query "}
+                          {row.query.installed ?? "—"} → {row.query.latest ?? "?"}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {aggregated.nitradoInstances.length > 0 && (
+                    <div className="mt-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        type="button"
+                        onClick={() => {
+                          setPendingActionHighlight("mods-update-plugins");
+                          onNavigate?.("mods");
+                        }}
                       >
-                        <span className="font-medium">{name}</span>
-                        <span className="text-muted-foreground">
-                          {channel}: {info.installed_version} → {targetVer ?? "?"}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-                <Button
-                  ref={updateAllActionRef}
-                  onClick={doUpdateAll}
-                  disabled={checkingUpdates || updating}
-                  className={`gap-2 ${
-                    highlightedAction === "all" ? ACTION_HIGHLIGHT_CLASS : ""
-                  }`}
-                >
-                  <RefreshCw className="h-4 w-4" />
-                  Update all servers ({instancesWithUpdates.length})
-                </Button>
-              </div>
-            ) : (
-              <p className="text-sm font-semibold text-emerald-400">
-                All servers are up to date.
-              </p>
-            )}
+                        Open Mods to update plugins
+                      </Button>
+                    </div>
+                  )}
+                </li>
+              </ul>
             </CardContent>
           </Card>
-        </div>
-      )}
 
-      {/* Leave-page warning before starting update */}
-      <Dialog
-        open={updateLeaveWarningOpen}
-        onOpenChange={(open) => {
-          setUpdateLeaveWarningOpen(open);
-          if (!open) {
-            setPendingUpdate(null);
-            setUpdateLeaveDontShow(false);
-          }
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Starting update</DialogTitle>
-            <DialogDescription asChild>
-              <p className="text-sm text-muted-foreground">
-                You can leave this page during the download and install. You&apos;ll get a
-                notification when it completes. It&apos;s recommended not to make any changes to your
-                servers until the process finishes.
-              </p>
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex items-start gap-3 py-2">
-            <input
-              id="update-leave-dont-show"
-              type="checkbox"
-              checked={updateLeaveDontShow}
-              onChange={(e) => setUpdateLeaveDontShow(e.target.checked)}
-              className="mt-1 h-4 w-4 rounded border-2 border-white/70 bg-transparent accent-white focus:ring-2 focus:ring-white/60 focus:ring-offset-2 focus:ring-offset-background"
-            />
-            <Label htmlFor="update-leave-dont-show" className="cursor-pointer text-sm">
-              Don&apos;t show this again
-            </Label>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setUpdateLeaveWarningOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleUpdateLeaveContinue}>Continue</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+            Game server version and channel
+          </h3>
 
-      {/* Shutdown confirmation when servers running - update all */}
-      <Dialog open={shutdownConfirmOpen} onOpenChange={setShutdownConfirmOpen}>
-        <DialogContent className="w-fit max-w-[min(32rem,90vw)]">
-          <DialogHeader>
-            <DialogTitle>Servers are running</DialogTitle>
-            <DialogDescription asChild>
-              <div className="space-y-2">
-                <p>
-                  {runningCountForUpdateAll} {runningCountForUpdateAll === 1 ? "server is" : "servers are"} currently running. How would
-                  you like to proceed?
+          {/* Not installed: offer Install Server */}
+          {notInstalled && activeInstance !== "None" && (
+            <Card>
+              <CardContent className="pt-6 space-y-4">
+                <p className="text-sm text-muted-foreground">
+                  No server is installed for this instance. Install the Hytale server to check for
+                  updates.
                 </p>
-                <p className="text-xs">
-                  <strong>Graceful:</strong> Notifies players in-game (1 min, 30s, 10s warnings), then shuts down—giving them time to save and disconnect safely.
-                </p>
-                <p className="text-xs">
-                  <strong>Update now:</strong> Stops immediately. Use only when no players are online.
-                </p>
-              </div>
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="flex flex-col items-stretch gap-3 pt-2 sm:flex-col">
-            <div className="flex flex-nowrap gap-2">
-              <Button variant="outline" onClick={() => handleUpdateChoice(false)}>
-                Update now (stop immediately)
-              </Button>
-              <Button onClick={() => handleUpdateChoice(true)}>
-                Graceful update (1 min warning)
-              </Button>
-            </div>
-            <div className="flex justify-end">
-              <Button variant="outline" onClick={() => setShutdownConfirmOpen(false)}>
-                Cancel
-              </Button>
-            </div>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+                <Button onClick={() => setInstallOpen(true)} className="gap-2">
+                  <Download className="h-4 w-4" />
+                  Install Server
+                </Button>
+              </CardContent>
+            </Card>
+          )}
 
-      {/* Backup failed during update */}
-      <Dialog open={backupFailureDialogOpen} onOpenChange={setBackupFailureDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Pre-update backup failed</DialogTitle>
-            <DialogDescription asChild>
-              <div className="space-y-2 text-sm text-muted-foreground">
-                <p>
-                  {backupFailureMessage ||
-                    "The update stopped because the automatic pre-update backup failed."}
-                </p>
-                <p>
-                  You can try again, or continue without backup. Skipping backup is riskier.
-                </p>
-                <p className="font-medium text-amber-400">
-                  If you skip backup, make a manual backup as soon as the update finishes.
-                </p>
-              </div>
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setBackupFailureDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                if (!lastUpdateAttempt) return;
-                setBackupFailureDialogOpen(false);
-                doUpdateActual(lastUpdateAttempt.patchline, {
-                  graceful: lastUpdateAttempt.graceful,
-                  skipBackup: false,
-                });
-              }}
-              disabled={!lastUpdateAttempt}
-            >
-              Try again
-            </Button>
-            <Button
-              onClick={() => {
-                if (!lastUpdateAttempt) return;
-                setBackupFailureDialogOpen(false);
-                toast.warning(
-                  "Continuing without pre-update backup. Please make a manual backup after the update."
-                );
-                doUpdateActual(lastUpdateAttempt.patchline, {
-                  graceful: lastUpdateAttempt.graceful,
-                  skipBackup: true,
-                });
-              }}
-              disabled={!lastUpdateAttempt}
-            >
-              Skip backup and continue
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          <InstallServerDialog
+            open={installOpen}
+            onOpenChange={setInstallOpen}
+            onSuccess={() => {
+              queryClient.invalidateQueries({ queryKey: ["instances"] });
+              queryClient.invalidateQueries({ queryKey: ["server", "status"] });
+              queryClient.invalidateQueries({ queryKey: ["updater", "local-status"] });
+              queryClient.invalidateQueries({ queryKey: ["updater", "all-instances"] });
+            }}
+          />
 
-      {/* Update current choice when server running */}
-      <Dialog
-        open={updateCurrentChoiceOpen}
-        onOpenChange={(open) => {
-          setUpdateCurrentChoiceOpen(open);
-          if (!open) setPendingUpdateCurrentPatchline("release");
-        }}
-      >
-        <DialogContent className="w-fit max-w-[min(32rem,90vw)]">
-          <DialogHeader>
-            <DialogTitle>Server is running</DialogTitle>
-            <DialogDescription asChild>
-              <div className="space-y-2">
-                <p>The current server is running. How would you like to proceed?</p>
-                <p className="text-xs">
-                  <strong>Graceful:</strong> Notifies players in-game (1 min, 30s, 10s warnings), then shuts down—giving them time to save and disconnect safely.
-                </p>
-                <p className="text-xs">
-                  <strong>Update now:</strong> Stops immediately. Use only when no players are online.
-                </p>
-              </div>
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="flex flex-col items-stretch gap-3 pt-2 sm:flex-col">
-            <div className="flex flex-nowrap gap-2">
-              <Button
-                variant="outline"
-                onClick={() => handleUpdateCurrentChoice(pendingUpdateCurrentPatchline, false)}
-              >
-                Update now (stop immediately)
-              </Button>
-              <Button
-                onClick={() => handleUpdateCurrentChoice(pendingUpdateCurrentPatchline, true)}
-              >
-                Graceful update (1 min warning)
-              </Button>
-            </div>
-            <div className="flex justify-end">
-              <Button variant="outline" onClick={() => setUpdateCurrentChoiceOpen(false)}>
-                Cancel
-              </Button>
-            </div>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          {/* Version info and update actions - only when server is installed */}
+          {!notInstalled && (
+            <>
+              {/* Version info card intentionally hidden for now (can be restored later). */}
 
-      {/* Progress card */}
-      {(updating || updateDone || backgroundUpdateInProgress) && (
-        <Card>
-          <CardContent className="pt-6 space-y-3">
-            <p className="font-medium">
-              {updateDone
-                ? updateDone.message
-                : backgroundUpdateInProgress && !updating
-                  ? `Update in progress${serverStatus?.update_in_progress && serverStatus.update_in_progress !== "__update_all__" ? ` (${serverStatus.update_in_progress})` : ""}… (running in background)`
-                  : progressStatus || "Preparing download..."}
-            </p>
-            {!updateDone && progressDetail && updating && (
-              <p className="text-sm text-muted-foreground">{progressDetail}</p>
-            )}
-            <div className="flex items-center gap-3">
-              {backgroundUpdateInProgress && !updating ? (
-                <div className="flex flex-1 items-center gap-2">
-                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" />
-                  <div className="flex-1 h-3 rounded-full bg-primary/20 overflow-hidden">
-                    <div className="h-full w-1/3 animate-pulse bg-primary/50 rounded-full" />
-                  </div>
+              {/* Action card - update on current channel */}
+              {hasStatus && !updating && !updateDone && !backgroundUpdateInProgress && (
+                <div ref={updateActionsRef}>
+                  <Card
+                    className={
+                      !updateAvailable && instancesWithUpdates.length === 0
+                        ? "border-emerald-500/50 bg-emerald-500/10"
+                        : undefined
+                    }
+                  >
+                    <CardContent className="pt-6 space-y-4">
+                      {updateAvailable ? (
+                        <>
+                          <div>
+                            <p className="font-semibold">
+                              New {ip === "release" ? "Release" : "Pre-release"} version available
+                            </p>
+                            <p className="text-sm text-muted-foreground">
+                              {iv} → {ip === "release" ? rr : rp}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              ref={updateCurrentActionRef}
+                              onClick={() => {
+                                if (activeInstanceRunning) {
+                                  setPendingUpdateCurrentPatchline(ip);
+                                  setUpdateCurrentChoiceOpen(true);
+                                } else {
+                                  confirmAndRunUpdate({ type: "current", patchline: ip });
+                                }
+                              }}
+                              disabled={updating}
+                              className={
+                                highlightedAction === "current" ? ACTION_HIGHLIGHT_CLASS : undefined
+                              }
+                            >
+                              Update this server
+                            </Button>
+                            {instancesWithUpdates.length > 0 && (
+                              <>
+                                <Button
+                                  ref={updateAllActionRef}
+                                  variant="outline"
+                                  onClick={doUpdateAll}
+                                  disabled={checkingUpdates || updating}
+                                  className={`gap-2 ${
+                                    highlightedAction === "all" ? ACTION_HIGHLIGHT_CLASS : ""
+                                  }`}
+                                >
+                                  <RefreshCw className="h-4 w-4" />
+                                  Update all servers ({instancesWithUpdates.length})
+                                </Button>
+                                <ul className="w-full space-y-2 rounded-lg border border-border/50 bg-muted/20 p-3 text-sm">
+                                  {instancesWithUpdates.map(([name, info]) => {
+                                    const targetVer =
+                                      info.installed_patchline === "release" ? rr : rp;
+                                    const channel =
+                                      info.installed_patchline === "release"
+                                        ? "Release"
+                                        : "Pre-release";
+                                    return (
+                                      <li key={name} className="flex flex-col gap-0.5">
+                                        <span className="font-medium">{name}</span>
+                                        <span className="text-muted-foreground">
+                                          {channel}: {info.installed_version} → {targetVer ?? "?"}
+                                        </span>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              </>
+                            )}
+                          </div>
+                        </>
+                      ) : instancesWithUpdates.length > 0 ? (
+                        <div className="space-y-3">
+                          <p className="font-semibold">
+                            {instancesWithUpdates.length} instance(s) have updates available
+                          </p>
+                          <ul className="space-y-2 rounded-lg border border-border/50 bg-muted/20 p-3">
+                            {instancesWithUpdates.map(([name, info]) => {
+                              const targetVer = info.installed_patchline === "release" ? rr : rp;
+                              const channel =
+                                info.installed_patchline === "release" ? "Release" : "Pre-release";
+                              return (
+                                <li key={name} className="flex flex-col gap-0.5 text-sm">
+                                  <span className="font-medium">{name}</span>
+                                  <span className="text-muted-foreground">
+                                    {channel}: {info.installed_version} → {targetVer ?? "?"}
+                                  </span>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                          <Button
+                            ref={updateAllActionRef}
+                            onClick={doUpdateAll}
+                            disabled={checkingUpdates || updating}
+                            className={`gap-2 ${
+                              highlightedAction === "all" ? ACTION_HIGHLIGHT_CLASS : ""
+                            }`}
+                          >
+                            <RefreshCw className="h-4 w-4" />
+                            Update all servers ({instancesWithUpdates.length})
+                          </Button>
+                        </div>
+                      ) : (
+                        <p className="text-sm font-semibold text-emerald-400">
+                          All servers are up to date.
+                        </p>
+                      )}
+                    </CardContent>
+                  </Card>
                 </div>
-              ) : (
-                <>
-                  <Progress
-                    value={progress}
-                    className={`flex-1 h-3 ${
-                      updateDone
-                        ? updateDone.ok
-                          ? "[&>div]:bg-emerald-500"
-                          : "[&>div]:bg-red-500"
-                        : ""
-                    }`}
-                  />
-                  <span className="text-sm font-medium w-12 text-right">
-                    {Math.round(progress)}%
-                  </span>
-                </>
               )}
-            </div>
-          </CardContent>
-        </Card>
-      )}
 
-        </>
-      )}
+              {/* Leave-page warning before starting update */}
+              <Dialog
+                open={updateLeaveWarningOpen}
+                onOpenChange={(open) => {
+                  setUpdateLeaveWarningOpen(open);
+                  if (!open) {
+                    setPendingUpdate(null);
+                    setUpdateLeaveDontShow(false);
+                  }
+                }}
+              >
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>Starting update</DialogTitle>
+                    <DialogDescription asChild>
+                      <p className="text-sm text-muted-foreground">
+                        You can leave this page during the download and install. You&apos;ll get a
+                        notification when it completes. It&apos;s recommended not to make any
+                        changes to your servers until the process finishes.
+                      </p>
+                    </DialogDescription>
+                  </DialogHeader>
+                  <div className="flex items-start gap-3 py-2">
+                    <input
+                      id="update-leave-dont-show"
+                      type="checkbox"
+                      checked={updateLeaveDontShow}
+                      onChange={(e) => setUpdateLeaveDontShow(e.target.checked)}
+                      className="mt-1 h-4 w-4 rounded border-2 border-white/70 bg-transparent accent-white focus:ring-2 focus:ring-white/60 focus:ring-offset-2 focus:ring-offset-background"
+                    />
+                    <Label htmlFor="update-leave-dont-show" className="cursor-pointer text-sm">
+                      Don&apos;t show this again
+                    </Label>
+                  </div>
+                  <DialogFooter>
+                    <Button variant="outline" onClick={() => setUpdateLeaveWarningOpen(false)}>
+                      Cancel
+                    </Button>
+                    <Button onClick={handleUpdateLeaveContinue}>Continue</Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
 
+              {/* Shutdown confirmation when servers running - update all */}
+              <Dialog open={shutdownConfirmOpen} onOpenChange={setShutdownConfirmOpen}>
+                <DialogContent className="w-fit max-w-[min(32rem,90vw)]">
+                  <DialogHeader>
+                    <DialogTitle>Servers are running</DialogTitle>
+                    <DialogDescription asChild>
+                      <div className="space-y-2">
+                        <p>
+                          {runningCountForUpdateAll}{" "}
+                          {runningCountForUpdateAll === 1 ? "server is" : "servers are"} currently
+                          running. How would you like to proceed?
+                        </p>
+                        <p className="text-xs">
+                          <strong>Graceful:</strong> Notifies players in-game (1 min, 30s, 10s
+                          warnings), then shuts down—giving them time to save and disconnect safely.
+                        </p>
+                        <p className="text-xs">
+                          <strong>Update now:</strong> Stops immediately. Use only when no players
+                          are online.
+                        </p>
+                      </div>
+                    </DialogDescription>
+                  </DialogHeader>
+                  <DialogFooter className="flex flex-col items-stretch gap-3 pt-2 sm:flex-col">
+                    <div className="flex flex-nowrap gap-2">
+                      <Button variant="outline" onClick={() => handleUpdateChoice(false)}>
+                        Update now (stop immediately)
+                      </Button>
+                      <Button onClick={() => handleUpdateChoice(true)}>
+                        Graceful update (1 min warning)
+                      </Button>
+                    </div>
+                    <div className="flex justify-end">
+                      <Button variant="outline" onClick={() => setShutdownConfirmOpen(false)}>
+                        Cancel
+                      </Button>
+                    </div>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+
+              {/* Backup failed during update */}
+              <Dialog open={backupFailureDialogOpen} onOpenChange={setBackupFailureDialogOpen}>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>Pre-update backup failed</DialogTitle>
+                    <DialogDescription asChild>
+                      <div className="space-y-2 text-sm text-muted-foreground">
+                        <p>
+                          {backupFailureMessage ||
+                            "The update stopped because the automatic pre-update backup failed."}
+                        </p>
+                        <p>
+                          You can try again, or continue without backup. Skipping backup is riskier.
+                        </p>
+                        <p className="font-medium text-amber-400">
+                          If you skip backup, make a manual backup as soon as the update finishes.
+                        </p>
+                      </div>
+                    </DialogDescription>
+                  </DialogHeader>
+                  <DialogFooter>
+                    <Button variant="outline" onClick={() => setBackupFailureDialogOpen(false)}>
+                      Cancel
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        if (!lastUpdateAttempt) return;
+                        setBackupFailureDialogOpen(false);
+                        doUpdateActual(lastUpdateAttempt.patchline, {
+                          graceful: lastUpdateAttempt.graceful,
+                          skipBackup: false,
+                        });
+                      }}
+                      disabled={!lastUpdateAttempt}
+                    >
+                      Try again
+                    </Button>
+                    <Button
+                      onClick={() => {
+                        if (!lastUpdateAttempt) return;
+                        setBackupFailureDialogOpen(false);
+                        toast.warning(
+                          "Continuing without pre-update backup. Please make a manual backup after the update.",
+                        );
+                        doUpdateActual(lastUpdateAttempt.patchline, {
+                          graceful: lastUpdateAttempt.graceful,
+                          skipBackup: true,
+                        });
+                      }}
+                      disabled={!lastUpdateAttempt}
+                    >
+                      Skip backup and continue
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+
+              {/* Update current choice when server running */}
+              <Dialog
+                open={updateCurrentChoiceOpen}
+                onOpenChange={(open) => {
+                  setUpdateCurrentChoiceOpen(open);
+                  if (!open) setPendingUpdateCurrentPatchline("release");
+                }}
+              >
+                <DialogContent className="w-fit max-w-[min(32rem,90vw)]">
+                  <DialogHeader>
+                    <DialogTitle>Server is running</DialogTitle>
+                    <DialogDescription asChild>
+                      <div className="space-y-2">
+                        <p>The current server is running. How would you like to proceed?</p>
+                        <p className="text-xs">
+                          <strong>Graceful:</strong> Notifies players in-game (1 min, 30s, 10s
+                          warnings), then shuts down—giving them time to save and disconnect safely.
+                        </p>
+                        <p className="text-xs">
+                          <strong>Update now:</strong> Stops immediately. Use only when no players
+                          are online.
+                        </p>
+                      </div>
+                    </DialogDescription>
+                  </DialogHeader>
+                  <DialogFooter className="flex flex-col items-stretch gap-3 pt-2 sm:flex-col">
+                    <div className="flex flex-nowrap gap-2">
+                      <Button
+                        variant="outline"
+                        onClick={() =>
+                          handleUpdateCurrentChoice(pendingUpdateCurrentPatchline, false)
+                        }
+                      >
+                        Update now (stop immediately)
+                      </Button>
+                      <Button
+                        onClick={() =>
+                          handleUpdateCurrentChoice(pendingUpdateCurrentPatchline, true)
+                        }
+                      >
+                        Graceful update (1 min warning)
+                      </Button>
+                    </div>
+                    <div className="flex justify-end">
+                      <Button variant="outline" onClick={() => setUpdateCurrentChoiceOpen(false)}>
+                        Cancel
+                      </Button>
+                    </div>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+
+              {/* Progress card */}
+              {(updating || updateDone || backgroundUpdateInProgress) && (
+                <Card>
+                  <CardContent className="pt-6 space-y-3">
+                    <p className="font-medium">
+                      {updateDone
+                        ? updateDone.message
+                        : backgroundUpdateInProgress && !updating
+                          ? `Update in progress${serverStatus?.update_in_progress && serverStatus.update_in_progress !== "__update_all__" ? ` (${serverStatus.update_in_progress})` : ""}… (running in background)`
+                          : progressStatus || "Preparing download..."}
+                    </p>
+                    {!updateDone && progressDetail && updating && (
+                      <p className="text-sm text-muted-foreground">{progressDetail}</p>
+                    )}
+                    <div className="flex items-center gap-3">
+                      {backgroundUpdateInProgress && !updating ? (
+                        <div className="flex flex-1 items-center gap-2">
+                          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" />
+                          <div className="flex-1 h-3 rounded-full bg-primary/20 overflow-hidden">
+                            <div className="h-full w-1/3 animate-pulse bg-primary/50 rounded-full" />
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <Progress
+                            value={progress}
+                            className={`flex-1 h-3 ${
+                              updateDone
+                                ? updateDone.ok
+                                  ? "[&>div]:bg-emerald-500"
+                                  : "[&>div]:bg-red-500"
+                                : ""
+                            }`}
+                          />
+                          <span className="text-sm font-medium w-12 text-right">
+                            {Math.round(progress)}%
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+            </>
+          )}
         </div>
       </div>
     </div>

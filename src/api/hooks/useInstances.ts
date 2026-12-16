@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/api/client";
 import type { Instance } from "@/api/types";
@@ -122,10 +122,9 @@ export function useDeleteInstance() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ name, deleteFiles }: { name: string; deleteFiles: boolean }) =>
-      api(
-        `/api/instances/${encodeURIComponent(name)}?delete_files=${deleteFiles}`,
-        { method: "DELETE" }
-      ),
+      api(`/api/instances/${encodeURIComponent(name)}?delete_files=${deleteFiles}`, {
+        method: "DELETE",
+      }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["instances"] });
       qc.invalidateQueries({ queryKey: ["settings"] });

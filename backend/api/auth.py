@@ -39,14 +39,10 @@ async def refresh_auth():
         loop = asyncio.get_running_loop()
 
         def on_output(line: str):
-            loop.call_soon_threadsafe(
-                queue.put_nowait, ("output", {"line": line})
-            )
+            loop.call_soon_threadsafe(queue.put_nowait, ("output", {"line": line}))
 
         def on_done(rc: int):
-            loop.call_soon_threadsafe(
-                queue.put_nowait, ("done", {"code": rc})
-            )
+            loop.call_soon_threadsafe(queue.put_nowait, ("done", {"code": rc}))
 
         auth_svc.refresh_auth(on_output=on_output, on_done=on_done)
 

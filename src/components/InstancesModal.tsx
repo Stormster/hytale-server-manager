@@ -1,26 +1,16 @@
+import { FolderInput, FolderOpen, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { useInstances, useRenameInstance, useSetActiveInstance } from "@/api/hooks/useInstances";
+import { useSettings } from "@/api/hooks/useSettings";
+import { DeleteInstanceDialog } from "@/components/DeleteInstanceDialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogFooter,
 } from "@/components/ui/dialog";
-import {
-  FolderOpen,
-  Pencil,
-  Trash2,
-  Plus,
-  FolderInput,
-} from "lucide-react";
-import {
-  useInstances,
-  useSetActiveInstance,
-  useRenameInstance,
-} from "@/api/hooks/useInstances";
-import { useSettings } from "@/api/hooks/useSettings";
-import { DeleteInstanceDialog } from "@/components/DeleteInstanceDialog";
 import { Label } from "@/components/ui/label";
 
 interface InstancesModalProps {
@@ -72,7 +62,7 @@ export function InstancesModal({
           setInstanceToRename(null);
           setRenameValue("");
         },
-      }
+      },
     );
   };
 
@@ -97,88 +87,74 @@ export function InstancesModal({
           </DialogHeader>
           {instances && instances.length > 0 ? (
             <div className="rounded-md border">
-                  <table className="w-full">
-                    <thead>
-                      <tr className="border-b bg-muted/50">
-                        <th className="px-4 py-3 text-left text-sm font-medium">
-                          Name
-                        </th>
-                        <th className="px-4 py-3 text-left text-sm font-medium">
-                          Version
-                        </th>
-                        <th className="px-4 py-3 text-left text-sm font-medium">
-                          Channel
-                        </th>
-                        <th className="px-4 py-3 text-right text-sm font-medium">
-                          Actions
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {instances.map((inst) => (
-                        <tr
-                          key={inst.name}
-                          className={`border-b transition-colors last:border-0 ${
-                            inst.name === activeInstance
-                              ? "bg-accent/30"
-                              : "hover:bg-muted/30"
-                          }`}
+              <table className="w-full">
+                <thead>
+                  <tr className="border-b bg-muted/50">
+                    <th className="px-4 py-3 text-left text-sm font-medium">Name</th>
+                    <th className="px-4 py-3 text-left text-sm font-medium">Version</th>
+                    <th className="px-4 py-3 text-left text-sm font-medium">Channel</th>
+                    <th className="px-4 py-3 text-right text-sm font-medium">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {instances.map((inst) => (
+                    <tr
+                      key={inst.name}
+                      className={`border-b transition-colors last:border-0 ${
+                        inst.name === activeInstance ? "bg-accent/30" : "hover:bg-muted/30"
+                      }`}
+                    >
+                      <td className="px-4 py-3">
+                        <button
+                          onClick={() => setActive.mutate(inst.name)}
+                          className="text-left font-medium hover:underline"
                         >
-                          <td className="px-4 py-3">
-                            <button
-                              onClick={() => setActive.mutate(inst.name)}
-                              className="text-left font-medium hover:underline"
-                            >
-                              {inst.name}
-                            </button>
-                          </td>
-                          <td className="px-4 py-3 text-sm text-muted-foreground">
-                            {inst.installed
-                              ? `v${inst.version}`
-                              : "Not installed"}
-                          </td>
-                          <td className="px-4 py-3 text-sm text-muted-foreground">
-                            {inst.patchline}
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <div className="flex justify-end gap-1">
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8"
-                                onClick={() => handleOpenFolder(inst.name)}
-                                title="Open folder"
-                              >
-                                <FolderOpen className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8"
-                                onClick={() => handleRenameClick(inst.name)}
-                                title="Rename"
-                              >
-                                <Pencil className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                onClick={() => {
-                                  setInstanceToDelete(inst.name);
-                                  setDeleteDialogOpen(true);
-                                }}
-                                title="Remove"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                </table>
-              </div>
+                          {inst.name}
+                        </button>
+                      </td>
+                      <td className="px-4 py-3 text-sm text-muted-foreground">
+                        {inst.installed ? `v${inst.version}` : "Not installed"}
+                      </td>
+                      <td className="px-4 py-3 text-sm text-muted-foreground">{inst.patchline}</td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="flex justify-end gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            onClick={() => handleOpenFolder(inst.name)}
+                            title="Open folder"
+                          >
+                            <FolderOpen className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            onClick={() => handleRenameClick(inst.name)}
+                            title="Rename"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            onClick={() => {
+                              setInstanceToDelete(inst.name);
+                              setDeleteDialogOpen(true);
+                            }}
+                            title="Remove"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : (
             <div className="py-8 text-center space-y-3">
               <p className="text-muted-foreground">
@@ -189,11 +165,7 @@ export function InstancesModal({
                   <Plus className="mr-2 h-4 w-4" />
                   Add Server
                 </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleImportFromEmpty}
-                >
+                <Button variant="outline" size="sm" onClick={handleImportFromEmpty}>
                   <FolderInput className="mr-2 h-4 w-4" />
                   Import Existing
                 </Button>
@@ -221,22 +193,15 @@ export function InstancesModal({
               />
             </div>
             {renameInstance.isError && (
-              <p className="text-sm text-red-500">
-                {(renameInstance.error as Error).message}
-              </p>
+              <p className="text-sm text-red-500">{(renameInstance.error as Error).message}</p>
             )}
             <DialogFooter>
-              <Button
-                variant="outline"
-                onClick={() => setRenameDialogOpen(false)}
-              >
+              <Button variant="outline" onClick={() => setRenameDialogOpen(false)}>
                 Cancel
               </Button>
               <Button
                 onClick={handleRenameSubmit}
-                disabled={
-                  !renameValue.trim() || renameInstance.isPending
-                }
+                disabled={!renameValue.trim() || renameInstance.isPending}
               >
                 {renameInstance.isPending ? "Renaming…" : "Rename"}
               </Button>

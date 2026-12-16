@@ -1,10 +1,10 @@
+import { ChevronDown, ChevronUp, Copy, ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { LogConsole } from "@/components/LogConsole";
+import { Button } from "@/components/ui/button";
 import { buildSignInUrl, formatAuthCode, parseAuthOutput } from "@/lib/authOutput";
 import { openExternalUrl } from "@/lib/openUrl";
-import { ExternalLink, Copy, ChevronDown, ChevronUp } from "lucide-react";
 
 interface AuthFlowDisplayProps {
   lines: string[];
@@ -115,9 +115,7 @@ export function AuthFlowDisplay({ lines, className }: AuthFlowDisplayProps) {
           )}
           {showConsole ? "Hide" : "Show"} console
         </Button>
-        {showConsole && (
-          <LogConsole lines={lines} className="h-[140px]" />
-        )}
+        {showConsole && <LogConsole lines={lines} className="h-[140px]" />}
       </div>
     </div>
   );

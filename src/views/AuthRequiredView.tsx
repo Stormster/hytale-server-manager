@@ -1,13 +1,13 @@
-import { useState, useCallback, useRef } from "react";
+import { LogIn } from "lucide-react";
+import { useCallback, useRef, useState } from "react";
+import { subscribeSSE } from "@/api/client";
+import { useInvalidateAuth } from "@/api/hooks/useAuth";
 import { AppFooter } from "@/components/AppFooter";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { AuthFlowDisplay } from "@/components/AuthFlowDisplay";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { buildSignInUrl, parseAuthOutput } from "@/lib/authOutput";
 import { openExternalUrl } from "@/lib/openUrl";
-import { useInvalidateAuth } from "@/api/hooks/useAuth";
-import { subscribeSSE } from "@/api/client";
-import { LogIn } from "lucide-react";
 
 export function AuthRequiredView() {
   const invalidateAuth = useInvalidateAuth();
@@ -43,10 +43,7 @@ export function AuthRequiredView() {
           } else if (event === "done") {
             const code = d.code as number;
             if (code === 0) {
-              setAuthLines((prev) => [
-                ...prev,
-                "Authentication successful.",
-              ]);
+              setAuthLines((prev) => [...prev, "Authentication successful."]);
               invalidateAuth();
             } else {
               setAuthLines((prev) => [
@@ -62,7 +59,7 @@ export function AuthRequiredView() {
           setAuthRunning(false);
         },
       },
-      { method: "POST" }
+      { method: "POST" },
     );
   }, [invalidateAuth]);
 
@@ -73,28 +70,22 @@ export function AuthRequiredView() {
         <div className="hytale-bg-overlay" />
       </div>
       <div className="relative z-0 flex flex-1 items-center justify-center p-6">
-      <Card className="w-full max-w-lg">
-        <CardHeader className="text-center">
-          <CardTitle className="text-2xl">Sign in with Hytale</CardTitle>
-          <p className="text-sm text-muted-foreground mt-2">
-            You need to authenticate with your Hytale account to download server
-            files and manage your servers.
-          </p>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <Button
-            onClick={handleSignIn}
-            disabled={authRunning}
-            className="w-full gap-2"
-          >
-            <LogIn className="h-4 w-4" />
-            {authRunning ? "Authenticating…" : "Sign in with Hytale"}
-          </Button>
-          {authLines.length > 0 && (
-            <AuthFlowDisplay lines={authLines} className="space-y-3" />
-          )}
-        </CardContent>
-      </Card>
+        <Card className="w-full max-w-lg">
+          <CardHeader className="text-center">
+            <CardTitle className="text-2xl">Sign in with Hytale</CardTitle>
+            <p className="text-sm text-muted-foreground mt-2">
+              You need to authenticate with your Hytale account to download server files and manage
+              your servers.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <Button onClick={handleSignIn} disabled={authRunning} className="w-full gap-2">
+              <LogIn className="h-4 w-4" />
+              {authRunning ? "Authenticating…" : "Sign in with Hytale"}
+            </Button>
+            {authLines.length > 0 && <AuthFlowDisplay lines={authLines} className="space-y-3" />}
+          </CardContent>
+        </Card>
       </div>
       <AppFooter />
     </div>

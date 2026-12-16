@@ -52,6 +52,7 @@ def _app(*routers_with_prefix):
 
 # -- /api/server/start ---------------------------------------------------------
 
+
 @pytest.fixture
 def fake_start(monkeypatch, root_env):
     calls = []
@@ -109,6 +110,7 @@ def test_concurrent_starts_still_get_already_running(fake_start):
 
 # -- uploads -------------------------------------------------------------------
 
+
 def test_mod_upload_copies_off_the_loop(monkeypatch, root_env):
     monkeypatch.setattr(mods_api.server_svc, "is_instance_running", lambda name: False)
     seen = []
@@ -129,7 +131,9 @@ def test_mod_upload_copies_off_the_loop(monkeypatch, root_env):
     assert r.status_code == 200, r.text
     assert r.json()["uploaded"] == ["cool-mod.jar"]
     assert seen == [False]
-    assert (root_env / "Alpha" / "Server" / "mods" / "cool-mod.jar").read_bytes() == b"PK\x03\x04jar"
+    assert (
+        root_env / "Alpha" / "Server" / "mods" / "cool-mod.jar"
+    ).read_bytes() == b"PK\x03\x04jar"
 
 
 def test_addon_install_writes_off_the_loop(monkeypatch, tmp_path):
@@ -158,8 +162,9 @@ def test_addon_install_writes_off_the_loop(monkeypatch, tmp_path):
 
 # -- SSE streams bind to the running loop ---------------------------------------
 
+
 def _sse_events(text: str) -> list[str]:
-    return [line[len("event: "):] for line in text.splitlines() if line.startswith("event: ")]
+    return [line[len("event: ") :] for line in text.splitlines() if line.startswith("event: ")]
 
 
 def test_auth_refresh_stream_delivers_events(monkeypatch):

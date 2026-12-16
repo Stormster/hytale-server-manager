@@ -31,25 +31,25 @@ Copy `.env.example` to `.env` if you need optional local overrides.
 
 See `.env.example` and [DEVELOPMENT.md](DEVELOPMENT.md). Key vars:
 
-| Variable | Purpose |
-|----------|---------|
-| `HSM_ENABLE_REMOTE` | Set to `1` for Remote UI (or use `npm run dev:remote`) |
-| `HYTALE_ROOT_DIR` | Default server data root (optional) |
-| `HYTALE_BACKEND_TOKEN` | Backend auth token (set by Tauri in production) |
+| Variable               | Purpose                                                |
+| ---------------------- | ------------------------------------------------------ |
+| `HSM_ENABLE_REMOTE`    | Set to `1` for Remote UI (or use `npm run dev:remote`) |
+| `HYTALE_ROOT_DIR`      | Default server data root (optional)                    |
+| `HYTALE_BACKEND_TOKEN` | Backend auth token (set by Tauri in production)        |
 
 ## Scripts
 
-| Command | Description |
-|---------|-------------|
-| `npm run dev` | Desktop app (Tauri + backend) |
-| `npm run build:local` | Unsigned installer build on this machine (Windows installer or Linux package) |
-| `npm test` | Everything: backend pytest, Vitest and script tests |
-| `npm run test:backend` | Backend pytest |
-| `npm run test:web` | Frontend unit tests (Vitest, jsdom) |
-| `npm run test:scripts` | Tests for the release/version scripts |
-| `npm run lint` | Biome lint and format check (what CI runs); `npm run lint:fix` / `npm run format` fix it |
-| `npm run typecheck` | `tsc -b` |
-| `npm run check:secrets` | Scan for accidental secrets |
+| Command                 | Description                                                                              |
+| ----------------------- | ---------------------------------------------------------------------------------------- |
+| `npm run dev`           | Desktop app (Tauri + backend)                                                            |
+| `npm run build:local`   | Unsigned installer build on this machine (Windows installer or Linux package)            |
+| `npm test`              | Everything: backend pytest, Vitest and script tests                                      |
+| `npm run test:backend`  | Backend pytest                                                                           |
+| `npm run test:web`      | Frontend unit tests (Vitest, jsdom)                                                      |
+| `npm run test:scripts`  | Tests for the release/version scripts                                                    |
+| `npm run lint`          | Biome lint and format check (what CI runs); `npm run lint:fix` / `npm run format` fix it |
+| `npm run typecheck`     | `tsc -b`                                                                                 |
+| `npm run check:secrets` | Scan for accidental secrets                                                              |
 
 ## Project layout
 

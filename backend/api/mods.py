@@ -34,6 +34,7 @@ async def watch_mods():
             return
         try:
             from watchfiles import awatch
+
             # Initial event so client knows we're ready
             yield f"event: ready\ndata: {_json.dumps({})}\n\n"
             async for _ in awatch(mods_dir):
@@ -57,8 +58,13 @@ def nitrado_update_status():
     """Check if Nitrado WebServer/Query plugins have updates available."""
     server_dir = resolve_instance(SERVER_DIR)
     if not server_dir or not os.path.isdir(server_dir):
-        return {"update_available": False, "webserver": {"installed": None, "latest": None}, "query": {"installed": None, "latest": None}}
+        return {
+            "update_available": False,
+            "webserver": {"installed": None, "latest": None},
+            "query": {"installed": None, "latest": None},
+        }
     from services import nitrado_plugins as nitrado
+
     return nitrado.get_nitrado_update_status(server_dir)
 
 
@@ -108,6 +114,7 @@ def ensure_query_permissions():
     if not os.path.isdir(server_dir):
         return JSONResponse({"ok": False, "error": "Server not installed."}, status_code=400)
     from services.nitrado_plugins import _ensure_query_permissions
+
     _ensure_query_permissions(server_dir)
     return {"ok": True}
 
@@ -123,6 +130,7 @@ def ensure_webserver_port():
         return JSONResponse({"ok": False, "error": "Server not installed."}, status_code=400)
     from services.nitrado_plugins import _ensure_webserver_config
     from services.settings import get_active_instance, get_instance_port
+
     inst = get_active_instance()
     game_port, _ = get_instance_port(inst) if inst else (None, None)
     _ensure_webserver_config(server_dir, force_unique=True, game_port=game_port)
@@ -177,6 +185,7 @@ def upload_mods(files: list[UploadFile] = File(...)):
 def install_required_mods():
     """Download and install Nitrado WebServer + Query plugins. Requires active instance stopped."""
     from services.settings import get_active_instance
+
     inst = get_active_instance()
     if inst and server_svc.is_instance_running(inst):
         return JSONResponse(
@@ -190,6 +199,7 @@ def install_required_mods():
             status_code=400,
         )
     from services import nitrado_plugins as nitrado
+
     ok = nitrado.install_nitrado_plugins(server_dir)
     return {"ok": ok}
 
@@ -202,10 +212,14 @@ class ToggleRequest(BaseModel):
 @router.put("/toggle")
 def toggle_mod(body: ToggleRequest):
     from services.settings import get_active_instance
+
     inst = get_active_instance()
     if inst and server_svc.is_instance_running(inst):
         return JSONResponse(
-            {"ok": False, "error": "Stop this instance's server before enabling or disabling mods."},
+            {
+                "ok": False,
+                "error": "Stop this instance's server before enabling or disabling mods.",
+            },
             status_code=409,
         )
     server_dir = resolve_instance(SERVER_DIR)

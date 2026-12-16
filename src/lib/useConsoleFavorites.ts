@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useCallback, useState } from "react";
 
 const STORAGE_KEY = "console-command-favorites";
 
@@ -37,10 +37,7 @@ export function useConsoleFavorites() {
     });
   }, []);
 
-  const isFavorite = useCallback(
-    (command: string) => favorites.has(command),
-    [favorites]
-  );
+  const isFavorite = useCallback((command: string) => favorites.has(command), [favorites]);
 
   return { favorites, toggleFavorite, isFavorite };
 }

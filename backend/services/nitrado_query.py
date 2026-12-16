@@ -83,6 +83,7 @@ def query_players() -> int | None:
         return None
     # Import here to avoid circular dependency
     from services import server as server_svc
+
     if not server_svc.is_running():
         return None
 
@@ -93,8 +94,10 @@ def query_players() -> int | None:
 
     try:
         import requests
+
         if use_https:
             import urllib3
+
             urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
         resp = requests.get(
             url,
@@ -123,4 +126,5 @@ def query_players() -> int | None:
 def is_running() -> bool:
     """Avoid import loop - check via server module lazily."""
     from services import server as server_svc
+
     return server_svc.is_running()

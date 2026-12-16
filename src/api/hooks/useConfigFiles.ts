@@ -1,7 +1,7 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../client";
-import { useSettings } from "./useSettings";
 import type { ConfigFileContent, LatestLog, WorldsList } from "../types";
+import { useSettings } from "./useSettings";
 
 export function useConfigFile(filename: string | null) {
   const { data: settings } = useSettings();

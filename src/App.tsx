@@ -1,34 +1,39 @@
+import { Loader2 } from "lucide-react";
 import { useState } from "react";
+import { clearBackendUrlCache } from "@/api/client";
+import { useAggregatedPendingUpdates } from "@/api/hooks/useAggregatedUpdates";
+import { useAuthStatus } from "@/api/hooks/useAuth";
+import { useAppInfo } from "@/api/hooks/useInfo";
+import { useSettings } from "@/api/hooks/useSettings";
+import { AddServerDialog } from "@/components/AddServerDialog";
+import { AppFooter } from "@/components/AppFooter";
 import { AppSidebar, type ViewName } from "@/components/AppSidebar";
 import { AuthExpiredBanner } from "@/components/AuthExpiredBanner";
 import { DownloaderMissingBanner } from "@/components/DownloaderMissingBanner";
-import { DashboardView } from "@/views/DashboardView";
-import { ServerView } from "@/views/ServerView";
-import { UpdateView } from "@/views/UpdateView";
-import { BackupView } from "@/views/BackupView";
-import { ModsView } from "@/views/ModsView";
-import { ConfigView } from "@/views/ConfigView";
-import { PortForwardingView } from "@/views/PortForwardingView";
-import { SettingsView } from "@/views/SettingsView";
-import { ExperimentalView } from "@/views/ExperimentalView";
-import { RemoteView } from "@/views/RemoteView";
-import { OnboardingView } from "@/views/OnboardingView";
-import { AuthRequiredView } from "@/views/AuthRequiredView";
-import { AddServerDialog } from "@/components/AddServerDialog";
-import { AppFooter } from "@/components/AppFooter";
 import { ImportServerDialog } from "@/components/ImportServerDialog";
 import { InstancesModal } from "@/components/InstancesModal";
-import { Loader2 } from "lucide-react";
-import { useSettings } from "@/api/hooks/useSettings";
-import { useAuthStatus } from "@/api/hooks/useAuth";
-import { clearBackendUrlCache } from "@/api/client";
-import { useAggregatedPendingUpdates } from "@/api/hooks/useAggregatedUpdates";
-import { useAppInfo } from "@/api/hooks/useInfo";
 import { confirmDiscardConfigChanges } from "@/lib/unsavedChanges";
+import { AuthRequiredView } from "@/views/AuthRequiredView";
+import { BackupView } from "@/views/BackupView";
+import { ConfigView } from "@/views/ConfigView";
+import { DashboardView } from "@/views/DashboardView";
+import { ExperimentalView } from "@/views/ExperimentalView";
+import { ModsView } from "@/views/ModsView";
+import { OnboardingView } from "@/views/OnboardingView";
+import { PortForwardingView } from "@/views/PortForwardingView";
+import { RemoteView } from "@/views/RemoteView";
+import { ServerView } from "@/views/ServerView";
+import { SettingsView } from "@/views/SettingsView";
+import { UpdateView } from "@/views/UpdateView";
 
 export default function App() {
   const { data: settings, isLoading, isError, error: settingsError, refetch } = useSettings();
-  const { data: authStatus, isLoading: authLoading, isError: authError, refetch: refetchAuth } = useAuthStatus();
+  const {
+    data: authStatus,
+    isLoading: authLoading,
+    isError: authError,
+    refetch: refetchAuth,
+  } = useAuthStatus();
   const { data: appInfo } = useAppInfo();
   const { pendingCount: updatesPendingCount } = useAggregatedPendingUpdates();
   const [activeView, setActiveView] = useState<ViewName>("dashboard");
@@ -53,16 +58,17 @@ export default function App() {
           <div className="hytale-bg-overlay" />
         </div>
         <div className="relative z-0 flex flex-1 flex-col items-center justify-center gap-4">
-          <p className="text-sm text-destructive">
-            Could not connect to the backend.
-          </p>
+          <p className="text-sm text-destructive">Could not connect to the backend.</p>
           {(settingsError ?? (authError ? new Error("Authentication check failed") : null)) && (
             <p className="text-xs text-muted-foreground max-w-md text-center font-mono">
               {(settingsError as Error)?.message ?? "Authentication check failed"}
             </p>
           )}
           <p className="text-xs text-muted-foreground max-w-md text-center">
-            On Linux, if the window stays blank or the backend can't be reached, try launching with WEBKIT_DISABLE_DMABUF_RENDERER=1 hytale-server-manager first, and on WSL or VMs also LIBGL_ALWAYS_SOFTWARE=1 hytale-server-manager. If the app was running, check backend logs via the install dialog or{" "}
+            On Linux, if the window stays blank or the backend can't be reached, try launching with
+            WEBKIT_DISABLE_DMABUF_RENDERER=1 hytale-server-manager first, and on WSL or VMs also
+            LIBGL_ALWAYS_SOFTWARE=1 hytale-server-manager. If the app was running, check backend
+            logs via the install dialog or{" "}
             <code className="text-[11px]">/api/debug/recent-logs</code>.
           </p>
           <button
@@ -145,44 +151,37 @@ export default function App() {
           remoteEnabled={appInfo?.remote_enabled === true}
         />
         <main className="relative z-0 flex flex-1 flex-col overflow-hidden">
-          <AuthExpiredBanner
-            onNavigateToSettings={() => handleNavigate("settings")}
-          />
-          <DownloaderMissingBanner
-            onNavigateToSettings={() => handleNavigate("settings")}
-          />
+          <AuthExpiredBanner onNavigateToSettings={() => handleNavigate("settings")} />
+          <DownloaderMissingBanner onNavigateToSettings={() => handleNavigate("settings")} />
           <div className="flex-1 overflow-y-auto">
-          {activeView === "dashboard" && (
-            <DashboardView
-              onNavigate={handleNavigate}
-              onAddServer={() => setAddOpen(true)}
-              onImportServer={() => setImportOpen(true)}
-            />
-          )}
-          {activeView === "server" && (
-            <ServerView
-              onNavigate={handleNavigate}
-              onNavigateToCustomCommands={() => handleNavigate("experimental", "custom-commands")}
-            />
-          )}
-          {activeView === "updates" && <UpdateView onNavigate={handleNavigate} />}
-          {activeView === "backups" && <BackupView onNavigate={handleNavigate} />}
-          {activeView === "mods" && <ModsView />}
-          {activeView === "config" && (
-            <ConfigView
-              discardSignal={configDiscardSignal}
-              onDirtyChange={setConfigDirty}
-            />
-          )}
-          {activeView === "port-forwarding" && <PortForwardingView />}
-          {activeView === "experimental" && (
-            <ExperimentalView
-              scrollToSection={experimentalScrollTo}
-              onScrollDone={() => setExperimentalScrollTo(null)}
-            />
-          )}
-          {appInfo?.remote_enabled && activeView === "remote" && <RemoteView />}
-          {activeView === "settings" && <SettingsView />}
+            {activeView === "dashboard" && (
+              <DashboardView
+                onNavigate={handleNavigate}
+                onAddServer={() => setAddOpen(true)}
+                onImportServer={() => setImportOpen(true)}
+              />
+            )}
+            {activeView === "server" && (
+              <ServerView
+                onNavigate={handleNavigate}
+                onNavigateToCustomCommands={() => handleNavigate("experimental", "custom-commands")}
+              />
+            )}
+            {activeView === "updates" && <UpdateView onNavigate={handleNavigate} />}
+            {activeView === "backups" && <BackupView onNavigate={handleNavigate} />}
+            {activeView === "mods" && <ModsView />}
+            {activeView === "config" && (
+              <ConfigView discardSignal={configDiscardSignal} onDirtyChange={setConfigDirty} />
+            )}
+            {activeView === "port-forwarding" && <PortForwardingView />}
+            {activeView === "experimental" && (
+              <ExperimentalView
+                scrollToSection={experimentalScrollTo}
+                onScrollDone={() => setExperimentalScrollTo(null)}
+              />
+            )}
+            {appInfo?.remote_enabled && activeView === "remote" && <RemoteView />}
+            {activeView === "settings" && <SettingsView />}
           </div>
         </main>
       </div>

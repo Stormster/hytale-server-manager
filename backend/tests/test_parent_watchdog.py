@@ -38,6 +38,7 @@ def _import_main():
 
 # -- the liveness check (all platforms) ----------------------------------------
 
+
 def test_gone_check_tracks_app_process():
     main = _import_main()
     app = _sleeper()
@@ -182,6 +183,7 @@ def test_pdeathsig_delivers_sigterm_when_parent_is_killed(tmp_path):
 
 
 # -- review follow-ups -------------------------------------------------------------
+
 
 def test_wall_clock_step_does_not_read_as_app_gone(monkeypatch):
     # psutil derives create_time from the wall-clock boot time on some versions:

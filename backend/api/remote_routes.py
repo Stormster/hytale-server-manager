@@ -109,7 +109,9 @@ def delete_connection(connection_id: str):
 def remote_info(connection_id: str):
     conn = _get_connection(connection_id)
     try:
-        r = requests.get(f"{_base_url(conn)}/info", headers=_headers(conn), timeout=15, verify=False)
+        r = requests.get(
+            f"{_base_url(conn)}/info", headers=_headers(conn), timeout=15, verify=False
+        )
         r.raise_for_status()
         return r.json()
     except requests.RequestException as e:

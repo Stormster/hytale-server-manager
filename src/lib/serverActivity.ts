@@ -33,7 +33,12 @@ export interface ServerActivity {
   updating: string | null;
 }
 
-export const IDLE: ServerActivity = Object.freeze({ running: 0, stopping: 0, starting: false, updating: null });
+export const IDLE: ServerActivity = Object.freeze({
+  running: 0,
+  stopping: 0,
+  starting: false,
+  updating: null,
+});
 
 /** A listed server that is shutting down. */
 export interface StoppingServer {
@@ -87,20 +92,28 @@ export function countRunningFromStatus(status: ServerStatus | null | undefined):
 export function describeActivity(a: ServerActivity): string {
   const parts: string[] = [];
   if (a.running > 0 && a.stopping >= a.running) {
-    parts.push(`${a.running} ${a.running === 1 ? "server is" : "servers are"} stopping (saving the world)`);
+    parts.push(
+      `${a.running} ${a.running === 1 ? "server is" : "servers are"} stopping (saving the world)`,
+    );
   } else if (a.running > 0) {
     const stopping = a.stopping > 0 ? `, ${a.stopping} stopping` : "";
     parts.push(`${a.running} ${a.running === 1 ? "server is" : "servers are"} running${stopping}`);
   } else if (a.starting) parts.push("a server is starting");
   if (a.updating !== null) {
-    parts.push(a.updating ? `a game server update is in progress (${a.updating})` : "a game server update is in progress");
+    parts.push(
+      a.updating
+        ? `a game server update is in progress (${a.updating})`
+        : "a game server update is in progress",
+    );
   }
   const text = parts.join(" and ");
   return text ? text[0].toUpperCase() + text.slice(1) : "";
 }
 
 /** Listed servers that are stopping, with how long they have been at it. */
-export function stoppingServersFromStatus(status: ServerStatus | null | undefined): StoppingServer[] {
+export function stoppingServersFromStatus(
+  status: ServerStatus | null | undefined,
+): StoppingServer[] {
   const list = status?.running_instances;
   if (!Array.isArray(list)) return [];
   return list
@@ -129,7 +142,8 @@ export function remainingStopBudgetMs(status: ServerStatus | null | undefined): 
 }
 
 function remainingGraceSeconds(r: RunningInstanceInfo): number {
-  const elapsed = r?.stopping === true && typeof r.stop_elapsed_seconds === "number" ? r.stop_elapsed_seconds : 0;
+  const elapsed =
+    r?.stopping === true && typeof r.stop_elapsed_seconds === "number" ? r.stop_elapsed_seconds : 0;
   return Math.max(0, stopTimeoutOf(r) - elapsed);
 }
 
@@ -143,7 +157,9 @@ function remainingGraceSeconds(r: RunningInstanceInfo): number {
  * shows up later, e.g. one that was starting, gets its own), so a process
  * that never dies can't push the deadline out forever.
  */
-export function createStopDeadline(startedAt: number): (status: ServerStatus | null | undefined, now: number) => number {
+export function createStopDeadline(
+  startedAt: number,
+): (status: ServerStatus | null | undefined, now: number) => number {
   let base: number | null = null;
   const ends = new Map<string, number>();
   const extra = (KILL_GRACE_SECONDS + STOP_WAIT_SLACK_SECONDS) * 1000;

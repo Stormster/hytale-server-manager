@@ -74,7 +74,9 @@ def dev_no_auth_allowed(environ=None, frozen: bool | None = None) -> bool:
     return (environ.get(DEV_NO_AUTH_ENV) or "").strip() == "1"
 
 
-def resolve_startup_token(cli_token: str | None, environ=None, frozen: bool | None = None) -> str | None:
+def resolve_startup_token(
+    cli_token: str | None, environ=None, frozen: bool | None = None
+) -> str | None:
     """Pick the auth token at startup (--auth-token, then HYTALE_BACKEND_TOKEN).
 
     Returns the token, or None when running without auth is explicitly allowed

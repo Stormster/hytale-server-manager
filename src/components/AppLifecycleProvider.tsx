@@ -1,13 +1,15 @@
+import { useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
+  type ReactNode,
   useCallback,
   useContext,
   useEffect,
   useRef,
   useState,
-  type ReactNode,
 } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useServerStatus } from "@/api/hooks/useServer";
+import type { ServerStatus } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -17,22 +19,20 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useServerStatus } from "@/api/hooks/useServer";
-import type { ServerStatus } from "@/api/types";
 import {
   canExitAfter,
   finishLifecycleAction,
   forceStopAllServers,
   getServerActivity,
-  performLifecycleAction,
   type LifecycleAction,
+  performLifecycleAction,
   type StopOutcome,
   type StopProgress,
 } from "@/lib/appLifecycle";
 import {
-  IDLE,
   activityFromStatus,
   describeActivity,
+  IDLE,
   isBusy,
   mergeActivity,
   type ServerActivity,
@@ -100,7 +100,7 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
   dialogOpenRef.current = dialog != null;
   activityRef.current = mergeActivity(
     activityFromStatus(serverStatus),
-    cachedActivity(queryClient)
+    cachedActivity(queryClient),
   );
 
   const closeDialog = useCallback(() => {
@@ -111,50 +111,56 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /** `serversSeen`: servers were known to be up (the dialog showed them, or this is a retry). */
-  const runAction = useCallback(async (action: LifecycleAction, serversSeen = false) => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
-    setPhase("stopping");
-    setProgress(null);
-    const ctrl = new AbortController();
-    waitAbortRef.current = ctrl;
-    let outcome: StopOutcome = { kind: "aborted" };
-    try {
-      outcome = await performLifecycleAction(action, {
-        signal: ctrl.signal,
-        assumeServers: serversSeen,
-        onProgress: (p) => {
-          setProgress(p);
-          // Opened straight from an idle check: show the wait once servers turn up.
-          setDialog((d) => d ?? { action, activity: IDLE });
-        },
-      });
-    } finally {
-      waitAbortRef.current = null;
-      busyRef.current = false;
-      setBusy(false);
-    }
-    if (canExitAfter(outcome) || outcome.kind === "aborted" || outcome.kind === "stopped") {
-      closeDialog();
-      return;
-    }
-    // Servers not confirmed stopped: stay open and let the user decide.
-    setDialog((d) => d ?? { action, activity: IDLE });
-    setPhase(outcome.kind === "timed_out" ? "timed_out" : "unreachable");
-  }, [closeDialog]);
+  const runAction = useCallback(
+    async (action: LifecycleAction, serversSeen = false) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
+      setBusy(true);
+      setPhase("stopping");
+      setProgress(null);
+      const ctrl = new AbortController();
+      waitAbortRef.current = ctrl;
+      let outcome: StopOutcome = { kind: "aborted" };
+      try {
+        outcome = await performLifecycleAction(action, {
+          signal: ctrl.signal,
+          assumeServers: serversSeen,
+          onProgress: (p) => {
+            setProgress(p);
+            // Opened straight from an idle check: show the wait once servers turn up.
+            setDialog((d) => d ?? { action, activity: IDLE });
+          },
+        });
+      } finally {
+        waitAbortRef.current = null;
+        busyRef.current = false;
+        setBusy(false);
+      }
+      if (canExitAfter(outcome) || outcome.kind === "aborted" || outcome.kind === "stopped") {
+        closeDialog();
+        return;
+      }
+      // Servers not confirmed stopped: stay open and let the user decide.
+      setDialog((d) => d ?? { action, activity: IDLE });
+      setPhase(outcome.kind === "timed_out" ? "timed_out" : "unreachable");
+    },
+    [closeDialog],
+  );
 
-  const forceStop = useCallback(async (action: LifecycleAction) => {
-    setForcing(true);
-    try {
-      await forceStopAllServers().catch(() => undefined);
-    } finally {
-      setForcing(false);
-    }
-    // A wait still running sees the servers go and finishes the action;
-    // otherwise start a new wait to confirm they are gone first.
-    if (!busyRef.current) await runAction(action, true);
-  }, [runAction]);
+  const forceStop = useCallback(
+    async (action: LifecycleAction) => {
+      setForcing(true);
+      try {
+        await forceStopAllServers().catch(() => undefined);
+      } finally {
+        setForcing(false);
+      }
+      // A wait still running sees the servers go and finishes the action;
+      // otherwise start a new wait to confirm they are gone first.
+      if (!busyRef.current) await runAction(action, true);
+    },
+    [runAction],
+  );
 
   const requestWithServerCheck = useCallback(
     async (action: LifecycleAction) => {
@@ -175,7 +181,7 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
       }
       await runAction(action);
     },
-    [runAction]
+    [runAction],
   );
 
   const requestRestart = useCallback(async () => {
@@ -236,7 +242,11 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
   const actionVerb =
     dialog?.action === "update" ? "Update" : dialog?.action === "restart" ? "Restart" : "Close";
   const actionGerund =
-    dialog?.action === "update" ? "Updating" : dialog?.action === "restart" ? "Restarting" : "Closing";
+    dialog?.action === "update"
+      ? "Updating"
+      : dialog?.action === "restart"
+        ? "Restarting"
+        : "Closing";
   const activity = dialog?.activity ?? IDLE;
   const isUpdate = dialog?.action === "update";
   const lifecycleAction: LifecycleAction | null =
@@ -268,8 +278,8 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
                     {phase === "stopping" ? (
                       <p>
                         Waiting for your servers to save their worlds and shut down. The manager{" "}
-                        {lifecycleAction === "restart" ? "restarts" : "closes"} as soon as they have stopped.
-                        If you keep the manager open, they still finish stopping.
+                        {lifecycleAction === "restart" ? "restarts" : "closes"} as soon as they have
+                        stopped. If you keep the manager open, they still finish stopping.
                       </p>
                     ) : phase === "timed_out" ? (
                       <p>
@@ -278,8 +288,8 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
                       </p>
                     ) : (
                       <p>
-                        The manager can't confirm that your servers have stopped. {actionGerund} anyway
-                        may cut a world save short.
+                        The manager can't confirm that your servers have stopped. {actionGerund}{" "}
+                        anyway may cut a world save short.
                       </p>
                     )}
                     <StopProgressList progress={progress} />
@@ -293,7 +303,11 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
               </DialogHeader>
               <DialogFooter>
                 {phase === "stopping" ? (
-                  <Button variant="outline" onClick={() => waitAbortRef.current?.abort()} disabled={forcing}>
+                  <Button
+                    variant="outline"
+                    onClick={() => waitAbortRef.current?.abort()}
+                    disabled={forcing}
+                  >
                     Keep manager open
                   </Button>
                 ) : (
@@ -301,7 +315,11 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
                     <Button variant="outline" onClick={closeDialog} disabled={forcing}>
                       Cancel
                     </Button>
-                    <Button variant="outline" onClick={() => void runAction(lifecycleAction, true)} disabled={forcing}>
+                    <Button
+                      variant="outline"
+                      onClick={() => void runAction(lifecycleAction, true)}
+                      disabled={forcing}
+                    >
                       {phase === "timed_out" ? "Keep waiting" : "Try again"}
                     </Button>
                   </>
@@ -356,7 +374,8 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
                     ) : null}
                     <p className="text-xs">
                       Players will be disconnected when the server stops. Each server gets time to
-                      save its world first. You can cancel and stop servers yourself first if you prefer.
+                      save its world first. You can cancel and stop servers yourself first if you
+                      prefer.
                     </p>
                   </div>
                 </DialogDescription>
@@ -397,7 +416,9 @@ function StopProgressList({ progress }: { progress: StopProgress | null }) {
         );
       })}
       {progress.starting ? (
-        <li className="text-xs text-muted-foreground">A server is still starting; it will be stopped once it is up.</li>
+        <li className="text-xs text-muted-foreground">
+          A server is still starting; it will be stopped once it is up.
+        </li>
       ) : null}
       <li className="pt-1 text-xs text-muted-foreground">Waited {progress.waitedSeconds} s</li>
     </ul>

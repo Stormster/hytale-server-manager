@@ -1,8 +1,8 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "../client";
-import { useSettings } from "./useSettings";
-import type { ServerStatus } from "../types";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { api } from "../client";
+import type { ServerStatus } from "../types";
+import { useSettings } from "./useSettings";
 
 export function useServerStatus() {
   const { data: settings } = useSettings();

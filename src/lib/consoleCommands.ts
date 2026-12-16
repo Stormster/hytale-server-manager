@@ -141,7 +141,10 @@ function flattenCommands(items: ConsoleCommand[]): FlatCommand[] {
   const out: FlatCommand[] = [];
   for (const item of items) {
     if (item.subCommands?.length) {
-      out.push({ command: item.command + (item.command.endsWith(" ") ? "" : " "), hint: undefined });
+      out.push({
+        command: item.command + (item.command.endsWith(" ") ? "" : " "),
+        hint: undefined,
+      });
       for (const sub of item.subCommands) {
         out.push({ command: sub.command, hint: sub.hint });
       }

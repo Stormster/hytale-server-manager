@@ -1,22 +1,21 @@
+import { CheckCircle2, Copy, ExternalLink, Loader2 } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { toast } from "sonner";
+import { api } from "@/api/client";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
-  DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogHeader,
+  DialogTitle,
 } from "@/components/ui/dialog";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { ExternalLink, Copy, Loader2, CheckCircle2 } from "lucide-react";
-import { api } from "@/api/client";
 import { buildSignInUrl, formatAuthCode, parseAuthOutput } from "@/lib/authOutput";
 import { openExternalUrl } from "@/lib/openUrl";
 
 const AUTH_SUCCESS = /authentication successful/i;
-const PERSISTENCE_DONE =
-  /credential storage changed to:\s*\w+|swapped credential store to:\s*\w+/i;
+const PERSISTENCE_DONE = /credential storage changed to:\s*\w+|swapped credential store to:\s*\w+/i;
 
 interface ServerAuthModalProps {
   open: boolean;
@@ -25,12 +24,7 @@ interface ServerAuthModalProps {
   running: boolean;
 }
 
-export function ServerAuthModal({
-  open,
-  onOpenChange,
-  lines,
-  running,
-}: ServerAuthModalProps) {
+export function ServerAuthModal({ open, onOpenChange, lines, running }: ServerAuthModalProps) {
   const sentLoginRef = useRef(false);
   const sentPersistenceRef = useRef(false);
 
@@ -121,9 +115,7 @@ export function ServerAuthModal({
             <div className="space-y-4 min-w-0">
               {verificationCode && !authSuccess && (
                 <div className="space-y-2">
-                  <p className="text-sm font-medium">
-                    Verification code (must match the browser):
-                  </p>
+                  <p className="text-sm font-medium">Verification code (must match the browser):</p>
                   <div className="flex items-center gap-2">
                     <code className="flex-1 rounded-md border border-input bg-background px-3 py-2.5 text-center text-xl font-mono tracking-widest text-foreground">
                       {verificationCode}
@@ -197,9 +189,7 @@ export function ServerAuthModal({
         </div>
 
         <DialogFooter>
-          <Button onClick={() => onOpenChange(false)}>
-            {persistenceDone ? "Done" : "Close"}
-          </Button>
+          <Button onClick={() => onOpenChange(false)}>{persistenceDone ? "Done" : "Close"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -1,20 +1,20 @@
-import { useState, useRef, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { subscribeSSE } from "@/api/client";
+import { useCreateInstance } from "@/api/hooks/useInstances";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
-  DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogHeader,
+  DialogTitle,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Progress } from "@/components/ui/progress";
-import { useQueryClient } from "@tanstack/react-query";
-import { useCreateInstance } from "@/api/hooks/useInstances";
-import { toast } from "sonner";
-import { subscribeSSE } from "@/api/client";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 
 const STUCK_TIMEOUT_MS = 30_000; // 30 seconds with no progress = show Cancel
 
@@ -84,46 +84,43 @@ export function AddServerDialog({ open, onOpenChange }: Props) {
     }
 
     setStatus("Starting installation...");
-    abortRef.current = subscribeSSE(
-      `/api/updater/setup?patchline=${encodeURIComponent(channel)}`,
-      {
-        onEvent(event, data) {
-          lastActivityRef.current = Date.now();
-          const d = data as Record<string, unknown>;
-          if (event === "status") {
-            const msg = d.message as string;
-            setStatus(msg);
-            setStatusLog((prev) => [...prev, msg]);
-          } else if (event === "progress") {
-            setProgress(d.percent as number);
-            setDetail(d.detail as string);
-          } else if (event === "done") {
-            const ok = d.ok as boolean;
-            setResult({
-              ok,
-              message: d.message as string,
-            });
-            setStep("done");
-            if (ok) {
-              setProgress(100);
-              toast.success("Server installed");
-              queryClient.invalidateQueries({ queryKey: ["instances"] });
-              queryClient.invalidateQueries({ queryKey: ["updater", "all-instances"] });
-              queryClient.invalidateQueries({ queryKey: ["updater", "local-status"] });
-              queryClient.invalidateQueries({ queryKey: ["server", "status"] });
-            } else {
-              toast.error((d.message as string) || "Installation failed");
-            }
-          }
-        },
-        onError(err) {
-          const msg = err?.message || "Connection error";
-          setResult({ ok: false, message: msg });
-          toast.error(msg);
+    abortRef.current = subscribeSSE(`/api/updater/setup?patchline=${encodeURIComponent(channel)}`, {
+      onEvent(event, data) {
+        lastActivityRef.current = Date.now();
+        const d = data as Record<string, unknown>;
+        if (event === "status") {
+          const msg = d.message as string;
+          setStatus(msg);
+          setStatusLog((prev) => [...prev, msg]);
+        } else if (event === "progress") {
+          setProgress(d.percent as number);
+          setDetail(d.detail as string);
+        } else if (event === "done") {
+          const ok = d.ok as boolean;
+          setResult({
+            ok,
+            message: d.message as string,
+          });
           setStep("done");
-        },
-      }
-    );
+          if (ok) {
+            setProgress(100);
+            toast.success("Server installed");
+            queryClient.invalidateQueries({ queryKey: ["instances"] });
+            queryClient.invalidateQueries({ queryKey: ["updater", "all-instances"] });
+            queryClient.invalidateQueries({ queryKey: ["updater", "local-status"] });
+            queryClient.invalidateQueries({ queryKey: ["server", "status"] });
+          } else {
+            toast.error((d.message as string) || "Installation failed");
+          }
+        }
+      },
+      onError(err) {
+        const msg = err?.message || "Connection error";
+        setResult({ ok: false, message: msg });
+        toast.error(msg);
+        setStep("done");
+      },
+    });
   };
 
   const handleCancelInstall = () => {
@@ -157,8 +154,8 @@ export function AddServerDialog({ open, onOpenChange }: Props) {
         <DialogHeader>
           <DialogTitle>Add New Server</DialogTitle>
           <DialogDescription>
-            Create a new server instance. It will be set up in its own folder
-            inside your servers directory.
+            Create a new server instance. It will be set up in its own folder inside your servers
+            directory.
           </DialogDescription>
         </DialogHeader>
 
@@ -181,36 +178,25 @@ export function AddServerDialog({ open, onOpenChange }: Props) {
               <RadioGroup value={channel} onValueChange={setChannel}>
                 <div className="flex items-center space-x-2">
                   <RadioGroupItem value="release" id="add-ch-release" />
-                  <Label htmlFor="add-ch-release">
-                    Release (recommended, stable)
-                  </Label>
+                  <Label htmlFor="add-ch-release">Release (recommended, stable)</Label>
                 </div>
                 <div className="flex items-center space-x-2">
                   <RadioGroupItem value="pre-release" id="add-ch-pre" />
-                  <Label htmlFor="add-ch-pre">
-                    Pre-Release (experimental)
-                  </Label>
+                  <Label htmlFor="add-ch-pre">Pre-Release (experimental)</Label>
                 </div>
               </RadioGroup>
             </div>
 
             {createInstance.isError && (
-              <p className="text-sm text-red-500">
-                {(createInstance.error as Error).message}
-              </p>
+              <p className="text-sm text-red-500">{(createInstance.error as Error).message}</p>
             )}
 
             <DialogFooter>
               <Button variant="outline" onClick={handleClose}>
                 Cancel
               </Button>
-              <Button
-                onClick={handleCreate}
-                disabled={!name.trim() || createInstance.isPending}
-              >
-                {createInstance.isPending
-                  ? "Creating..."
-                  : "Create & Install"}
+              <Button onClick={handleCreate} disabled={!name.trim() || createInstance.isPending}>
+                {createInstance.isPending ? "Creating..." : "Create & Install"}
               </Button>
             </DialogFooter>
           </div>
@@ -221,13 +207,9 @@ export function AddServerDialog({ open, onOpenChange }: Props) {
             <p className="text-sm">{status}</p>
             <div className="flex items-center gap-3">
               <Progress value={progress} className="flex-1 h-3" />
-              <span className="text-sm font-medium w-12 text-right">
-                {Math.round(progress)}%
-              </span>
+              <span className="text-sm font-medium w-12 text-right">{Math.round(progress)}%</span>
             </div>
-            {detail && (
-              <p className="text-xs text-muted-foreground">{detail}</p>
-            )}
+            {detail && <p className="text-xs text-muted-foreground">{detail}</p>}
             <DialogFooter>
               <Button variant="outline" onClick={handleCancelInstall}>
                 Cancel
@@ -252,7 +234,9 @@ export function AddServerDialog({ open, onOpenChange }: Props) {
                         const { api } = await import("@/api/client");
                         const res = await api<{ logs: string }>("/api/debug/recent-logs");
                         const header = `--- Add server stuck, no output ---\nFrontend log: ${statusLog.join(" | ") || "(none)"}\n\nBackend logs:\n`;
-                        await navigator.clipboard.writeText(header + (res?.logs ?? "(failed to fetch)"));
+                        await navigator.clipboard.writeText(
+                          header + (res?.logs ?? "(failed to fetch)"),
+                        );
                         toast.success("Debug info copied");
                       } catch {
                         const header = `--- Add server stuck ---\nFrontend: ${statusLog.join(" | ") || "no output"}\n`;
@@ -293,11 +277,7 @@ export function AddServerDialog({ open, onOpenChange }: Props) {
 
         {step === "done" && result && (
           <div className="space-y-3 py-2">
-            <p
-              className={`text-sm font-medium ${
-                result.ok ? "text-emerald-500" : "text-red-500"
-              }`}
-            >
+            <p className={`text-sm font-medium ${result.ok ? "text-emerald-500" : "text-red-500"}`}>
               {result.message}
             </p>
             {!result.ok && (
@@ -309,10 +289,14 @@ export function AddServerDialog({ open, onOpenChange }: Props) {
                     const { api } = await import("@/api/client");
                     const res = await api<{ logs: string }>("/api/debug/recent-logs");
                     const header = `--- Add server failed ---\nError: ${result.message}\n\nBackend logs:\n`;
-                    await navigator.clipboard.writeText(header + (res?.logs ?? "(failed to fetch)"));
+                    await navigator.clipboard.writeText(
+                      header + (res?.logs ?? "(failed to fetch)"),
+                    );
                     toast.success("Debug info copied");
                   } catch {
-                    await navigator.clipboard.writeText(`--- Add server failed ---\nError: ${result.message}`);
+                    await navigator.clipboard.writeText(
+                      `--- Add server failed ---\nError: ${result.message}`,
+                    );
                     toast.success("Copied");
                   }
                 }}
@@ -321,9 +305,7 @@ export function AddServerDialog({ open, onOpenChange }: Props) {
               </Button>
             )}
             <DialogFooter>
-              <Button onClick={handleClose}>
-                {result.ok ? "Done" : "Close"}
-              </Button>
+              <Button onClick={handleClose}>{result.ok ? "Done" : "Close"}</Button>
             </DialogFooter>
           </div>
         )}

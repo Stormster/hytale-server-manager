@@ -11,13 +11,7 @@ const forbiddenLiteralPatterns = [
   },
 ];
 
-const allowedPlaceholderValues = new Set([
-  "",
-  "YOUR_API_KEY",
-  "REPLACE_ME",
-  "CHANGEME",
-  "EXAMPLE",
-]);
+const allowedPlaceholderValues = new Set(["", "YOUR_API_KEY", "REPLACE_ME", "CHANGEME", "EXAMPLE"]);
 
 function getTrackedFiles() {
   const out = execSync("git ls-files", { encoding: "utf8" });
@@ -68,9 +62,7 @@ function scan() {
     for (const f of failures) {
       console.error(`- ${f.rule} in ${f.file} (${f.valuePreview})`);
     }
-    console.error(
-      "\nUse local .env for real keys and keep tracked files on placeholders only."
-    );
+    console.error("\nUse local .env for real keys and keep tracked files on placeholders only.");
     process.exit(1);
   }
 

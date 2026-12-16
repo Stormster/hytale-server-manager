@@ -1,8 +1,8 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "../client";
-import { useSettings } from "./useSettings";
 import type { Backup, HytaleWorldBackup } from "../types";
+import { useSettings } from "./useSettings";
 
 export function useBackups() {
   const { data: settings } = useSettings();
