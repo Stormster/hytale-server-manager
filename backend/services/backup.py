@@ -449,10 +449,6 @@ def _restore_backup(entry: BackupEntry) -> None:
     from services.server import is_instance_running
     from services.settings import get_active_instance
 
-    # First, so a crash restart can't start the server mid-restore (cancel
-    # waits for a restart that is starting right now; the running check below
-    # then refuses).
-    autorestart.cancel(get_active_instance(), reason="restore")
     if not entry.has_server:
         raise ValueError("Selected backup does not contain a Server folder.")
 
@@ -464,9 +460,15 @@ def _restore_backup(entry: BackupEntry) -> None:
         )
 
     active = get_active_instance()
-    if active and is_instance_running(active):
-        raise ValueError("Stop the server before restoring a backup.")
-    _ensure_not_stopping_elsewhere(active)
+
+    def _check_stopped() -> None:
+        if active and is_instance_running(active):
+            raise ValueError("Stop the server before restoring a backup.")
+        _ensure_not_stopping_elsewhere(active)
+
+    # Cancels and holds a crash restart, so none can start the server
+    # mid-restore, also for a crash reported only after this check.
+    autorestart.hold_checked(active, "restore", _check_stopped)
 
     server_dir = resolve_instance(SERVER_DIR)
 
@@ -654,10 +656,13 @@ def _restore_hytale_world_backup(filename: str) -> None:
     from services.settings import get_active_instance
 
     active = get_active_instance()
-    autorestart.cancel(active, reason="restore")  # before the running check, see restore_backup
-    if active and is_instance_running(active):
-        raise ValueError("Stop the server before restoring a world backup.")
-    _ensure_not_stopping_elsewhere(active)
+
+    def _check_stopped() -> None:
+        if active and is_instance_running(active):
+            raise ValueError("Stop the server before restoring a world backup.")
+        _ensure_not_stopping_elsewhere(active)
+
+    autorestart.hold_checked(active, "restore", _check_stopped)  # see restore_backup
 
     server_dir = resolve_instance(SERVER_DIR)
     backups_root = os.path.join(server_dir, "backups")

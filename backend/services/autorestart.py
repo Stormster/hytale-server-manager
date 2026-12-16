@@ -9,7 +9,8 @@ What counts as a crash (decided in on_server_exit, from services/server.py):
   (SIGINT), no stop was
   requested for it (Stop, stop_all, the updater's stop, or `stop` sent to its
   console; a requested stop that ends in a force-kill is still requested), no
-  update is in progress, and the manager is not shutting down. Exit codes for
+  update of this instance (or of all instances) is in progress, and the manager
+  is not shutting down. Exit codes for
   failures a restart can't fix (2 auth, 5 missing plugin, 6 validation, 7
   missing assets, 10 verify; see EXIT_REASONS) are reported, not restarted.
 
@@ -22,9 +23,18 @@ sequence and than a boot) starts a new series, so a server that crashes now
 and then is always brought back, while a crash loop gives up after 5 tries.
 
 Every guard is checked again when the restart fires, not only when it is
-scheduled. While an update runs, or another manager backend still runs the
-server (stopping_elsewhere), the restart waits. A manual start or stop, a
-restore, a delete or a rename cancels it, and so does "stop restarting".
+scheduled. While an update runs, a manual backup is being copied, or another
+manager backend still runs the server (stopping_elsewhere), the restart waits.
+
+Holds: Stop, Stop All, "stop restarting", a restore, a delete, a rename and a
+mod change cancel a pending restart AND hold the instance, so a crash whose
+exit is only reported afterwards is not restarted either. (The JVM stops
+counting as running before its worker reports the exit, so a Stop or a restore
+can pass its "not running" check in between.) A hold is ordered against runs by
+stamp(): it applies to every run reserved by start() before it, and the next
+accepted start() lifts it. An operation that refuses because the server is
+running releases its hold (release()), so a refused restore never turns off
+crash restarts for that running server.
 On shutdown every pending restart is cancelled before the servers stop.
 
 Per instance the feature can be turned off with
@@ -34,6 +44,8 @@ instance_server_settings[<name>]["auto_restart"] = false (default on).
 from __future__ import annotations
 
 import asyncio
+import itertools
+import os
 import sys
 import threading
 import time
@@ -84,7 +96,8 @@ class _State:
     cancelled: bool = False
     restart_at: Optional[float] = None  # epoch of the pending restart
     postponed_reason: Optional[str] = None
-    generation: int = 0  # bumps on every schedule/cancel; a stale timer does nothing
+    generation: int = 0  # set from _generation on every schedule/cancel; a stale timer does nothing
+    run_stamp: Optional[int] = None  # stamp() of the start that ran the crashed server
     timer: Optional[threading.Timer] = None
     last_exit_code: Optional[int] = None
     last_crash_at: Optional[float] = None
@@ -95,9 +108,27 @@ class _State:
     on_done: DoneCb = None
 
 
+@dataclass(eq=False)
+class Hold:
+    instance: str
+    reason: str
+    stamp: int
+
+
 _lock = threading.RLock()
 _states: dict[str, _State] = {}
 _shutting_down = False
+# Module-wide, so a timer blocked on _lock can never match a state that was
+# forgotten and recreated meanwhile.
+_generation = 0
+# Ordering of starts and holds. next() on itertools.count is atomic under the GIL.
+_stamps = itertools.count(1)
+# Own dict, untouched by forget(): a deleted or renamed instance stays held
+# for an exit reported after it was forgotten.
+_holds: dict[str, list[Hold]] = {}
+_global_hold_stamp = 0  # Stop All: holds every run reserved before it
+# Instances whose files are being copied (manual backup): restarts wait.
+_busy: dict[str, int] = {}
 # Starts the server for a restart; api/server.py installs one that reattaches
 # the console. Returns True when the start was accepted.
 Starter = Callable[[str, OutputCb, DoneCb], bool]
@@ -142,11 +173,46 @@ def set_enabled(instance_name: str, enabled: bool) -> None:
 # ---------------------------------------------------------------------------
 
 
+def stamp() -> int:
+    """A number larger than every earlier stamp. start() takes one when it
+    reserves an instance; every hold takes one."""
+    return next(_stamps)
+
+
+def _next_generation() -> int:
+    global _generation
+    _generation += 1
+    return _generation
+
+
 def _update_in_progress() -> bool:
     from services import updater as updater_svc
 
     # "" (no active instance) and "__update_all__" are in progress too.
     return updater_svc.get_update_in_progress() is not None
+
+
+def _update_covers(instance_name: str) -> bool:
+    """An update that may stop or touch this instance: its own, an update of
+    all instances, or one whose instance is unknown (""). An update of another
+    instance does not make this one's crash a non-crash (it only postpones the
+    restart, see _postpone_reason)."""
+    from services import updater as updater_svc
+
+    value = updater_svc.get_update_in_progress()
+    return value is not None and value in (instance_name, "__update_all__", "")
+
+
+def _held(instance_name: str, run_stamp: Optional[int]) -> Optional[Hold]:
+    """The hold that applies to a run reserved at run_stamp (None: unknown, so
+    any hold applies), or None."""
+    since = run_stamp if run_stamp is not None else 0
+    if _global_hold_stamp > since:
+        return Hold(instance_name, "stopped", _global_hold_stamp)
+    for h in _holds.get(instance_name, ()):
+        if h.stamp > since:
+            return h
+    return None
 
 
 def on_server_exit(
@@ -161,6 +227,7 @@ def on_server_exit(
     log_tail: list[str],
     on_output: OutputCb = None,
     on_done: DoneCb = None,
+    run_stamp: Optional[int] = None,
 ) -> None:
     """Called by the server worker when it ends. Schedules a restart for a crash."""
     now = time.time()
@@ -168,8 +235,9 @@ def on_server_exit(
         if _shutting_down:
             return
         st = _states.setdefault(instance_name, _State())
+        held = _held(instance_name, run_stamp)
         if not launched:
-            if stop_requested:
+            if stop_requested or held is not None:
                 # Stopped while the restart was still starting: a requested
                 # stop, not a failed restart.
                 _clear_pending(st)
@@ -184,7 +252,7 @@ def on_server_exit(
             process_gone
             and exit_code not in NOT_A_CRASH_EXIT_CODES
             and not stop_requested
-            and not _update_in_progress()
+            and not _update_covers(instance_name)
         )
         if not crashed:
             # A clean or requested exit ends the crash series.
@@ -201,11 +269,20 @@ def on_server_exit(
         st.gave_up = st.cancelled = False
         st.last_exit_code = exit_code
         st.last_crash_at = now
+        st.run_stamp = run_stamp
         st.log_tail = list(log_tail)
         st.on_output, st.on_done = on_output, on_done
         enabled = is_enabled(instance_name)
         reason = EXIT_REASONS.get(exit_code)
-        if exit_code in NO_RESTART_EXIT_CODES:
+        if held is not None:
+            # Stopped, restored, deleted, renamed... after the process died but
+            # before its exit was reported here: report it, never restart it.
+            st.cancelled = True
+            st.message = (
+                f"The server crashed (exit code {exit_code}); not restarted because "
+                f"{_HOLD_TEXT.get(held.reason, 'it was put on hold (' + held.reason + ')')}."
+            )
+        elif exit_code in NO_RESTART_EXIT_CODES:
             st.message = (
                 f"The server stopped with exit code {exit_code} ({reason}). Restarting "
                 "would not fix this; check the console."
@@ -229,10 +306,20 @@ def on_server_exit(
     _log(instance_name, st.message or "")
 
 
+_HOLD_TEXT = {
+    "stopped": "it was stopped",
+    "user": "automatic restart was cancelled",
+    "restore": "a backup is being restored",
+    "delete": "the instance was deleted",
+    "rename": "the instance was renamed",
+    "mods": "its mods were changed",
+}
+
+
 def _schedule(st: _State, instance_name: str, delay: float) -> None:
     if st.timer is not None:
         st.timer.cancel()
-    st.generation += 1
+    st.generation = _next_generation()
     st.restart_at = time.time() + delay
     timer = threading.Timer(delay, _fire, args=(instance_name, st.generation))
     timer.daemon = True
@@ -247,7 +334,7 @@ def _clear_pending(st: _State) -> bool:
     if st.timer is not None:
         st.timer.cancel()
     st.timer = None
-    st.generation += 1
+    st.generation = _next_generation()
     st.restart_at = None
     st.postponed_reason = None
     return had
@@ -257,7 +344,9 @@ def _postpone_reason(instance_name: str) -> Optional[str]:
     from services import server as server_svc
 
     if _update_in_progress():
-        return "updating"
+        return "updating"  # any update: it may share the server download and cache
+    if _busy.get(instance_name):
+        return "backing_up"
     if server_svc.is_stopping_elsewhere(instance_name):
         return "stopping_elsewhere"
     return None
@@ -284,6 +373,11 @@ def _fire(instance_name: str, generation: int) -> None:
             st.cancelled = True
             st.message = "Automatic restart was turned off."
             return
+        held = _held(instance_name, st.run_stamp)
+        if held is not None:
+            _clear_pending(st)
+            st.cancelled = True
+            return
         reason = _postpone_reason(instance_name)
         if reason:
             _schedule(st, instance_name, POSTPONE_SECONDS)
@@ -294,8 +388,11 @@ def _fire(instance_name: str, generation: int) -> None:
         st.last_restart_at = time.time()
         publish("restarting", _crash_payload(instance_name, st))
         starter = _starter or _default_starter
-        # Under _lock: a restore/delete/rename calls cancel() first and so waits
+        # Under _lock: a restore/delete/rename/Stop holds first and so waits
         # here until start() has reserved the instance, then sees it running.
+        # The cost: Stop, /status and shutdown wait for start()'s setup (port
+        # assignment, config write, Java detection; a few seconds at most on a
+        # cold Java lookup) whenever they meet a restart that is firing.
         try:
             ok = starter(instance_name, st.on_output, st.on_done)
         except Exception as exc:
@@ -327,29 +424,128 @@ def _give_up(st: _State, instance_name: str, message: str) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _cancel_pending(instance_name: str, reason: str) -> bool:
+    st = _states.get(instance_name)
+    if st is None or not _clear_pending(st):
+        return False
+    st.cancelled = True
+    st.message = {
+        "user": "Automatic restart cancelled.",
+        "stopped": "Automatic restart cancelled: the server was stopped.",
+        "disabled": "Automatic restart was turned off.",
+    }.get(reason, f"Automatic restart cancelled ({reason}).")
+    payload = _crash_payload(instance_name, st)
+    payload["reason"] = reason
+    publish("restart_cancelled", payload)
+    return True
+
+
+def hold(instance_name: str, reason: str) -> Hold:
+    """Cancel a pending restart and hold the instance: no run reserved before
+    now is restarted, even if its crash is reported later. Lifted by the next
+    accepted start(), or by release() when the caller then refuses because the
+    server is running."""
+    with _lock:
+        h = Hold(instance_name, reason, stamp())
+        _holds.setdefault(instance_name, []).append(h)
+        _cancel_pending(instance_name, reason)
+        return h
+
+
+def hold_checked(
+    instance_name: Optional[str], reason: str, check: Callable[[], None]
+) -> Optional[Hold]:
+    """hold(), then run the caller's "is it stopped?" check; if the check
+    raises (the server is running), release the hold and re-raise. Hold first:
+    a restart firing right now finishes reserving the instance before the hold
+    is taken, so the check then sees it running."""
+    if not instance_name:
+        check()
+        return None
+    h = hold(instance_name, reason)
+    try:
+        check()
+    except BaseException:
+        release(h)
+        raise
+    return h
+
+
+def release(h: Hold) -> None:
+    """Undo hold(): the operation did not go ahead (the server was running)."""
+    with _lock:
+        holds = _holds.get(h.instance, [])
+        if h in holds:
+            holds.remove(h)
+        if not holds:
+            _holds.pop(h.instance, None)
+
+
 def cancel(instance_name: Optional[str], reason: str = "user") -> bool:
-    """Cancel a pending crash restart. True when one was pending."""
+    """Cancel a pending crash restart. True when one was pending.
+
+    "stopped" (Stop) also holds the instance (see hold()). "user" ("stop
+    restarting") holds it only while it isn't running: once the restart has
+    happened, the click must not turn off restarts for the running server.
+    "disabled" needs no hold (the setting is checked again at every step)."""
     if not instance_name:
         return False
+    from services import server as server_svc
+
+    want_hold = reason == "stopped" or (
+        reason == "user" and not server_svc.is_instance_running(instance_name)
+    )
     with _lock:
-        st = _states.get(instance_name)
-        if st is None or not _clear_pending(st):
-            return False
-        st.cancelled = True
-        st.message = {
-            "user": "Automatic restart cancelled.",
-            "stopped": "Automatic restart cancelled: the server was stopped.",
-            "disabled": "Automatic restart was turned off.",
-        }.get(reason, f"Automatic restart cancelled ({reason}).")
-        payload = _crash_payload(instance_name, st)
-        payload["reason"] = reason
-        publish("restart_cancelled", payload)
-        return True
+        if want_hold:
+            # The newest Stop/"stop restarting" hold covers every older one.
+            kept = [h for h in _holds.get(instance_name, []) if h.reason not in ("stopped", "user")]
+            _holds[instance_name] = [*kept, Hold(instance_name, reason, stamp())]
+        return _cancel_pending(instance_name, reason)
 
 
-def on_manual_start(instance_name: str) -> None:
-    """Any start that isn't an auto-restart takes over: cancel and reset."""
+def hold_all(reason: str = "stopped") -> None:
+    """Stop All: cancel every pending restart and hold every instance, also one
+    whose crash is not reported yet (it is in no registry at that moment)."""
+    global _global_hold_stamp
     with _lock:
+        _global_hold_stamp = stamp()
+        for name in list(_states):
+            _cancel_pending(name, reason)
+
+
+class postponing:
+    """Context manager: while the instance's files are copied (a manual
+    backup), a restart that comes due waits instead of starting mid-copy."""
+
+    def __init__(self, instance_name: Optional[str]):
+        self.instance = instance_name
+
+    def __enter__(self) -> postponing:
+        if self.instance:
+            with _lock:
+                _busy[self.instance] = _busy.get(self.instance, 0) + 1
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        if self.instance:
+            with _lock:
+                left = _busy.get(self.instance, 0) - 1
+                if left > 0:
+                    _busy[self.instance] = left
+                else:
+                    _busy.pop(self.instance, None)
+
+
+def on_manual_start(instance_name: str, run_stamp: Optional[int] = None) -> None:
+    """Any accepted start that isn't an auto-restart takes over: cancel, reset,
+    and lift the holds set before it."""
+    with _lock:
+        if run_stamp is not None:
+            left = [h for h in _holds.get(instance_name, []) if h.stamp > run_stamp]
+            if left:
+                _holds[instance_name] = left
+            else:
+                _holds.pop(instance_name, None)
         st = _states.get(instance_name)
         if st is None:
             return
@@ -441,19 +637,23 @@ def _log(instance_name: str, message: str) -> None:
 # ---------------------------------------------------------------------------
 
 EVENT_HISTORY = 100
+# Event ids are "<boot>-<seq>": a Last-Event-ID from an earlier backend process
+# has another boot prefix, so the client gets this process's history instead of
+# nothing (its seq would otherwise look newer than every event here).
+_BOOT_ID = os.urandom(4).hex()
 _events_lock = threading.Lock()
-_events: deque[tuple[int, str, dict]] = deque(maxlen=EVENT_HISTORY)
+_events: deque[tuple[str, str, dict]] = deque(maxlen=EVENT_HISTORY)
 _event_seq = 0
 _subscribers: list[tuple[asyncio.AbstractEventLoop, asyncio.Queue]] = []
 
 
-def publish(event_type: str, payload: dict) -> int:
+def publish(event_type: str, payload: dict) -> str:
     global _event_seq
     data = dict(payload)
     data.setdefault("at", _iso(time.time()))
     with _events_lock:
         _event_seq += 1
-        event = (_event_seq, event_type, data)
+        event = (f"{_BOOT_ID}-{_event_seq}", event_type, data)
         _events.append(event)
         subscribers = list(_subscribers)
     for loop, queue in subscribers:
@@ -464,13 +664,27 @@ def publish(event_type: str, payload: dict) -> int:
     return event[0]
 
 
+def _seq_of(event_id: str) -> int:
+    return int(event_id.rsplit("-", 1)[1])
+
+
 def subscribe(
-    loop: asyncio.AbstractEventLoop, last_event_id: Optional[int] = None
-) -> tuple[asyncio.Queue, list[tuple[int, str, dict]]]:
-    """Register an SSE client. Returns its queue and the missed events to replay."""
+    loop: asyncio.AbstractEventLoop, last_event_id: Optional[str] = None
+) -> tuple[asyncio.Queue, list[tuple[str, str, dict]]]:
+    """Register an SSE client. Returns its queue and the missed events to
+    replay: those after last_event_id, all kept ones for an id from an earlier
+    backend process, none for a first connection (None)."""
     queue: asyncio.Queue = asyncio.Queue()
+    last = (last_event_id or "").strip()
     with _events_lock:
-        backlog = [e for e in _events if last_event_id is not None and e[0] > last_event_id]
+        if not last:
+            backlog = []
+        else:
+            boot, _, seq = last.rpartition("-")
+            if boot == _BOOT_ID and seq.isdigit():
+                backlog = [e for e in _events if _seq_of(e[0]) > int(seq)]
+            else:
+                backlog = list(_events)
         _subscribers.append((loop, queue))
     return queue, backlog
 

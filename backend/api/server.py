@@ -331,7 +331,7 @@ def set_auto_restart(body: dict = Body(...)):
 
 
 @router.get("/events")
-async def events(request: Request, last_event_id: int | None = None):
+async def events(request: Request, last_event_id: str | None = None):
     """SSE stream of server lifecycle events for desktop notifications.
 
     Events: `crashed`, `restarting`, `gave_up`, `restart_cancelled`; data is
@@ -339,9 +339,8 @@ async def events(request: Request, last_event_id: int | None = None):
     Each event has an `id:`; a reconnecting EventSource sends Last-Event-ID
     (or pass ?last_event_id=) and gets the events it missed replayed.
     """
-    header_id = request.headers.get("last-event-id")
-    if last_event_id is None and header_id and header_id.strip().isdigit():
-        last_event_id = int(header_id.strip())
+    if last_event_id is None:
+        last_event_id = request.headers.get("last-event-id")
     queue, backlog = autorestart.subscribe(asyncio.get_running_loop(), last_event_id)
 
     def _format(event) -> str:

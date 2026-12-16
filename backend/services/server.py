@@ -761,6 +761,16 @@ def _notify_auto_restart(**kwargs) -> None:
         print(f"[server] Auto-restart hook failed: {exc}", file=sys.stderr, flush=True)
 
 
+def _hold_all_auto_restarts() -> None:
+    """Stop All: no crash restart may bring any server back. Never raises."""
+    try:
+        from services import autorestart
+
+        autorestart.hold_all("stopped")
+    except Exception as exc:
+        print(f"[server] Could not cancel auto-restarts: {exc}", file=sys.stderr, flush=True)
+
+
 def _cancel_auto_restart(instance_name: str, reason: str) -> None:
     """Cancel a pending crash restart of the instance (manual start, stop). Never raises."""
     try:
@@ -790,6 +800,8 @@ def start(
         if on_done:
             on_done(-1)
         return None
+    from services import autorestart
+
     with _server_lock:
         if inst in _starting or (
             inst in _server_processes and _server_processes[inst].process.poll() is None
@@ -812,14 +824,15 @@ def start(
         # two JVMs on the same port/world.
         _starting.add(inst)
         _stop_requested.discard(inst)
+        # Orders this run against auto-restart holds: a Stop, restore, delete...
+        # after this point holds this run; one before it is lifted by it.
+        run_stamp = autorestart.stamp()
     if not auto_restart:
         # Only an accepted start takes over (a refused duplicate must not reset
         # the crash count). Outside _server_lock: autorestart holds its own lock
         # while it calls start(); a restart firing now sees the instance starting.
         try:
-            from services import autorestart
-
-            autorestart.on_manual_start(inst)
+            autorestart.on_manual_start(inst, run_stamp)
         except Exception as exc:
             print(f"[server] Auto-restart reset failed: {exc}", file=sys.stderr, flush=True)
 
@@ -1019,6 +1032,7 @@ def start(
             log_tail=get_recent_output(inst),
             on_output=on_output,
             on_done=on_done,
+            run_stamp=run_stamp,
         )
 
     th = threading.Thread(target=_worker, daemon=True)
@@ -1037,6 +1051,10 @@ def send_command(text: str, instance_name: Optional[str] = None) -> bool:
         if text.strip().lower().lstrip("/") == "stop":
             # A `stop` typed in the console is a requested stop too: the exit
             # that follows is not a crash (and not an exit-code-8 restart).
+            # It stays marked until this run ends. Hytale's /stop always shuts
+            # down (StopCommand -> shutdownServer), so it is only "ignored" by
+            # a hung server, which the user then stops anyway; a crash of that
+            # same run is then not restarted, which is the safe side.
             _stop_requested.add(inst)
     try:
         proc.stdin.write(text)
@@ -1242,7 +1260,9 @@ def _instances_to_stop() -> list[str]:
 
 
 def request_stop_all(timeout: Optional[float] = None, force: bool = False) -> list[str]:
-    """request_stop() for every running or starting server. Returns the names asked to stop."""
+    """request_stop() for every running or starting server. Returns the names
+    asked to stop. Also cancels every pending crash restart, of any server."""
+    _hold_all_auto_restarts()
     return [
         name
         for name in _instances_to_stop()
@@ -1253,7 +1273,9 @@ def request_stop_all(timeout: Optional[float] = None, force: bool = False) -> li
 def stop_all(timeout: Optional[float] = None, force: bool = False) -> bool:
     """Stop all running (and starting) servers in parallel and wait for every
     one of them, so N servers take about one graceful timeout, not N.
-    Returns True when every process is confirmed gone."""
+    Returns True when every process is confirmed gone. Also cancels every
+    pending crash restart, of any server, first."""
+    _hold_all_auto_restarts()
     names = _instances_to_stop()
     if not names:
         return True

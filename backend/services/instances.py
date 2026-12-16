@@ -334,9 +334,9 @@ def delete_instance(name: str, delete_files: bool = True) -> None:
 
     # Refuses while a scheduled backup or restore works on this instance.
     with server_svc.instance_operation(name, "delete"):
-        # Before the running check: no crash restart may start it while it goes.
-        autorestart.cancel(name, reason="delete")
-        _ensure_instance_stopped(name)
+        # No crash restart may start it while it goes, also for a crash
+        # reported only after this check (the hold outlives forget()).
+        autorestart.hold_checked(name, "delete", lambda: _ensure_instance_stopped(name))
 
         if settings.get_active_instance() == name:
             settings.set_active_instance("")
@@ -377,9 +377,8 @@ def rename_instance(old_name: str, new_name: str) -> dict:
 
     # Refuses while a scheduled backup or restore works on this instance.
     with server_svc.instance_operation(old_name, "rename"):
-        # Before the running check: no crash restart may start it mid-rename.
-        autorestart.cancel(old_name, reason="rename")
-        _ensure_instance_stopped(old_name)
+        # No crash restart may start it mid-rename (see delete_instance).
+        autorestart.hold_checked(old_name, "rename", lambda: _ensure_instance_stopped(old_name))
 
         os.rename(old, new_path)
         settings.rename_instance_data(old_name, new_name)
