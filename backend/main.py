@@ -258,18 +258,15 @@ def create_app():
 
     app = FastAPI(title="Hytale Server Manager Backend", lifespan=lifespan)
 
-    # Restrict CORS to trusted local app origins (token auth is still primary).
-    # Dev uses localhost:*; installed Tauri uses tauri.localhost / tauri://localhost.
+    # CORS: Tauri webview origins, the Vite dev origin when run from source, plus
+    # HSM_ALLOWED_ORIGINS (see cors_origins.py). Token auth is still primary.
+    # No credentials: the frontend sends the token in a header, never cookies.
+    from cors_origins import allowed_origins
+
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            "null",
-            "tauri://localhost",
-            "https://tauri.localhost",
-            "http://tauri.localhost",
-        ],
-        allow_origin_regex=r"^https?://(127\.0\.0\.1|localhost|tauri\.localhost)(:\d+)?$",
-        allow_credentials=True,
+        allow_origins=allowed_origins(),
+        allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
     )

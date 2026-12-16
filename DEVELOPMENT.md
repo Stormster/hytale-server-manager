@@ -44,6 +44,8 @@ The backend refuses to start without a token. To run it by hand:
 | Without auth, for `npm run dev:vite` in a browser | `HSM_DEV_NO_AUTH=1 python main.py` |
 
 `HSM_DEV_NO_AUTH=1` works only from source; a built (frozen) backend ignores it.
+CORS allows the Tauri webview origins, plus `http://localhost:1420` when run from source.
+Add more origins with `HSM_ALLOWED_ORIGINS` (comma-separated).
 
 ## You rarely run these directly
 
