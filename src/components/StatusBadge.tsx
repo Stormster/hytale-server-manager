@@ -1,26 +1,27 @@
-import { Badge, type BadgeProps } from "@/components/ui/badge";
-import { cn } from "@/lib/utils";
+import { type ServerState, StatusIndicator } from "@/components/StatusIndicator";
 
 type StatusVariant = "ok" | "warning" | "error" | "info" | "neutral";
 
-const variantMap: Record<StatusVariant, BadgeProps["variant"]> = {
-  ok: "success",
+/** Older call sites pass a colour variant; each maps to a state of the status language. */
+const variantState: Record<StatusVariant, ServerState> = {
+  ok: "running",
   warning: "warning",
-  error: "destructive",
+  error: "crashed",
   info: "info",
-  neutral: "secondary",
+  neutral: "stopped",
 };
 
 interface StatusBadgeProps {
   text: string;
   variant?: StatusVariant;
+  /** Overrides `variant` with an exact state (e.g. "stopping", "restarting"). */
+  state?: ServerState;
   className?: string;
 }
 
-export function StatusBadge({ text, variant = "neutral", className }: StatusBadgeProps) {
+/** Status shape + colour + text (StatusIndicator), with the original text/variant API. */
+export function StatusBadge({ text, variant = "neutral", state, className }: StatusBadgeProps) {
   return (
-    <Badge variant={variantMap[variant]} className={cn("text-xs", className)}>
-      {text}
-    </Badge>
+    <StatusIndicator state={state ?? variantState[variant]} label={text} className={className} />
   );
 }
