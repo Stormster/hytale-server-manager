@@ -790,15 +790,6 @@ def start(
         if on_done:
             on_done(-1)
         return None
-    if not auto_restart:
-        # Before _server_lock: autorestart holds its lock while it calls start().
-        try:
-            from services import autorestart
-
-            autorestart.on_manual_start(inst)
-        except Exception as exc:
-            print(f"[server] Auto-restart reset failed: {exc}", file=sys.stderr, flush=True)
-
     with _server_lock:
         if inst in _starting or (
             inst in _server_processes and _server_processes[inst].process.poll() is None
@@ -821,6 +812,16 @@ def start(
         # two JVMs on the same port/world.
         _starting.add(inst)
         _stop_requested.discard(inst)
+    if not auto_restart:
+        # Only an accepted start takes over (a refused duplicate must not reset
+        # the crash count). Outside _server_lock: autorestart holds its own lock
+        # while it calls start(); a restart firing now sees the instance starting.
+        try:
+            from services import autorestart
+
+            autorestart.on_manual_start(inst)
+        except Exception as exc:
+            print(f"[server] Auto-restart reset failed: {exc}", file=sys.stderr, flush=True)
 
     from services.nitrado_plugins import set_webserver_port_from_game
     from services.ports import assign_port_for_instance

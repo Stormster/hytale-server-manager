@@ -188,15 +188,17 @@ def test_stable_uptime_resets_the_series(env, monkeypatch):
     ar.cancel("A")
 
 
-@pytest.mark.parametrize("code", [0, 8])
+@pytest.mark.parametrize("code", [0, 8, 130])
 def test_clean_exit_and_restart_code_are_not_crashes(env, code):
+    """0 = /stop or an in-game stop, 8 = Hytale's restart for an update (done by
+    the worker itself), 130 = SIGINT (Ctrl-C in a terminal)."""
     env.start("A", crasher(code=code), stays_up())
     if code == 8:
         # Exit code 8 is Hytale's own restart, done by the worker.
         env.wait_ready("A", 2)
         assert server_svc.stop("A", timeout=5)
     else:
-        env.wait(lambda: server_svc._per_instance_exit.get("A", (0, None))[1] == 0, what="exit")
+        env.wait(lambda: server_svc._per_instance_exit.get("A", (0, None))[1] == code, what="exit")
     time.sleep(0.5)
     assert env.types() == []
     assert not server_svc.is_instance_running("A")
@@ -228,6 +230,28 @@ def test_crash_during_update_is_not_restarted(env):
     env.wait(lambda: "A" in server_svc._per_instance_exit, what="exit")
     time.sleep(0.5)
     assert env.types() == []
+
+
+@pytest.mark.parametrize("code,reason", [(5, "missing_plugin"), (10, "verify_error")])
+def test_unfixable_exit_is_reported_not_restarted(env, code, reason):
+    env.start("A", crasher(code=code), stays_up())
+    env.wait(lambda: "crashed" in env.types(), what="crash")
+    time.sleep(0.6)
+    assert env.types() == ["crashed"]
+    st = env.state("A")
+    assert st["crashed"] and not st["restart_pending"] and not st["gave_up"]
+    assert st["last_exit_code"] == code and st["exit_reason"] == reason
+    assert "would not fix" in st["message"]
+    assert st["attempt"] == 0
+    assert not server_svc.is_instance_running("A")
+
+
+def test_crash_payload_names_the_exit_reason(env):
+    env.start("A", crasher(code=1), stays_up())
+    env.wait(lambda: "crashed" in env.types(), what="crash")
+    crash = next(p for t, p in env.events if t == "crashed")
+    assert crash["last_exit_code"] == 1 and crash["exit_reason"] == "crash"
+    env.wait_ready("A", 2)  # /stop --crash (exit 1) is restarted
 
 
 def test_disabled_reports_crash_without_restart(env):
@@ -273,6 +297,70 @@ def test_manual_start_takes_over(env, monkeypatch):
     assert env.lines["A"].count("ready") == 2  # no second start from the timer
     assert "restarting" not in env.types()
     assert env.state("A") is None  # series reset
+
+
+def test_refused_second_start_keeps_the_crash_count(env):
+    """A start refused because the server already runs is not a takeover: it
+    must not reset the crash series (or a crash loop would never give up)."""
+    env.start("A", crasher(), stays_up())
+    env.wait_ready("A", 2)
+    env.wait(lambda: env.state("A") and env.state("A")["attempt"] == 1, what="restarted")
+    assert server_svc.start("A", on_output=env.lines["A"].append) is None
+    st = env.state("A")
+    assert st["attempt"] == 1 and st["last_exit_code"] == 3
+
+
+def test_stop_while_the_restart_is_starting_is_not_a_failed_restart(env, monkeypatch):
+    """Stop pressed while the restart is still on its way up (here: inside the
+    staged-update copy, before the JVM is launched) ends the series quietly."""
+    entered = threading.Event()
+    release = threading.Event()
+    calls = []
+    real_apply = server_svc._apply_staged_update
+
+    def slow_apply(inst, on_output=None):
+        calls.append(inst)
+        if len(calls) == 2:  # the auto-restart's launch
+            entered.set()
+            assert release.wait(10)
+        return real_apply(inst, on_output)
+
+    monkeypatch.setattr(server_svc, "_apply_staged_update", slow_apply)
+    env.start("A", crasher(), stays_up())
+    assert entered.wait(10), env.events
+    results = []
+    t = threading.Thread(target=lambda: results.append(server_svc.stop("A", timeout=5)))
+    t.start()
+    env.wait(lambda: "A" in server_svc._stop_requested, what="stop requested")
+    release.set()
+    t.join(20)
+    assert not t.is_alive() and results == [True]
+    env.wait(lambda: not server_svc.is_instance_running("A"), what="start cancelled")
+    time.sleep(0.4)
+    assert "gave_up" not in env.types()
+    assert env.lines["A"].count("ready") == 1
+    assert env.state("A") is None  # series ended: nothing to show
+
+
+def test_restart_beaten_by_a_manual_start_does_not_give_up(env):
+    """The restart's start() is refused because a manual start reserved the
+    instance first: that start owns it, so no "gave up"."""
+    lines = []
+
+    def manual_first(name, on_output, on_done):
+        assert server_svc.start(name, on_output=lines.append) is not None
+        return (
+            server_svc.start(name, on_output=on_output, on_done=on_done, auto_restart=True)
+            is not None
+        )
+
+    ar.set_starter(manual_first)
+    env.start("A", crasher(), stays_up())
+    env.wait(lambda: lines.count("ready") >= 1, what="manual start")
+    time.sleep(0.3)
+    assert "gave_up" not in env.types()
+    assert env.state("A") is None  # the manual start took over: nothing to show
+    assert server_svc.is_instance_running("A")
 
 
 @pytest.mark.parametrize("busy", ["updating", "stopping_elsewhere"])
@@ -406,3 +494,4 @@ def test_stop_racing_the_restart_always_wins(env, monkeypatch, delay):
     assert not t.is_alive() and results == [True]
     time.sleep(0.5)
     assert not server_svc.is_instance_running("A")
+    assert "gave_up" not in env.types()

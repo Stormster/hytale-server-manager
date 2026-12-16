@@ -4,11 +4,14 @@ desktop notifications.
 
 What counts as a crash (decided in on_server_exit, from services/server.py):
   the process really ran and is really gone, its exit code is not 0 (a clean
-  exit, e.g. `stop` typed in the console or an in-game stop) and not 8 (Hytale's
-  restart-for-update, handled by the server worker itself), no stop was
+  exit, e.g. `stop` typed in the console or an in-game stop), not 8 (Hytale's
+  restart-for-update, handled by the server worker itself) and not 130
+  (SIGINT), no stop was
   requested for it (Stop, stop_all, the updater's stop, or `stop` sent to its
   console; a requested stop that ends in a force-kill is still requested), no
-  update is in progress, and the manager is not shutting down.
+  update is in progress, and the manager is not shutting down. Exit codes for
+  failures a restart can't fix (2 auth, 5 missing plugin, 6 validation, 7
+  missing assets, 10 verify; see EXIT_REASONS) are reported, not restarted.
 
 Backoff: BACKOFF_SECONDS = 10, 30, 60, 120, 300 s, so at most MAX_ATTEMPTS = 5
 restarts per crash series (about 8.7 minutes of trying). The first restart is
@@ -46,6 +49,28 @@ STABLE_UPTIME_SECONDS = 600.0
 # While an update runs or another backend still has the server, check again this often.
 POSTPONE_SECONDS = 15.0
 REQUESTED_RESTART_EXIT_CODE = 8
+
+# Hytale's exit codes (ShutdownReason in HytaleServer.jar 0.5.9). /stop and an
+# in-game stop exit 0; `/stop --crash` exits 1. Codes not listed (a JVM crash, a
+# kill by the OS or Task Manager) are crashes too.
+EXIT_REASONS = {
+    0: "normal",
+    1: "crash",
+    2: "auth_failed",
+    3: "world_gen_error",
+    4: "client_gone",
+    5: "missing_plugin",
+    6: "validation_error",
+    7: "missing_assets",
+    8: "update",
+    9: "mod_error",
+    10: "verify_error",
+    130: "sigint",
+}
+# Deliberate exits: never restarted. 130 = SIGINT (Ctrl-C), someone stopped it.
+NOT_A_CRASH_EXIT_CODES = frozenset({0, REQUESTED_RESTART_EXIT_CODE, 130})
+# Failures a restart can't fix (configuration or files): reported, not restarted.
+NO_RESTART_EXIT_CODES = frozenset({2, 5, 6, 7, 10})
 
 OutputCb = Optional[Callable[[str], None]]
 DoneCb = Optional[Callable[[int], None]]
@@ -144,13 +169,20 @@ def on_server_exit(
             return
         st = _states.setdefault(instance_name, _State())
         if not launched:
-            if was_auto_restart:
+            if stop_requested:
+                # Stopped while the restart was still starting: a requested
+                # stop, not a failed restart.
+                _clear_pending(st)
+                st.attempt = 0
+                st.crashed = st.gave_up = st.cancelled = False
+                st.message = None
+            elif was_auto_restart:
                 # The restart itself could not launch (Java or files missing).
                 _give_up(st, instance_name, "The restart failed: the server could not be launched.")
             return
         crashed = (
             process_gone
-            and exit_code not in (0, REQUESTED_RESTART_EXIT_CODE)
+            and exit_code not in NOT_A_CRASH_EXIT_CODES
             and not stop_requested
             and not _update_in_progress()
         )
@@ -172,7 +204,13 @@ def on_server_exit(
         st.log_tail = list(log_tail)
         st.on_output, st.on_done = on_output, on_done
         enabled = is_enabled(instance_name)
-        if not enabled:
+        reason = EXIT_REASONS.get(exit_code)
+        if exit_code in NO_RESTART_EXIT_CODES:
+            st.message = (
+                f"The server stopped with exit code {exit_code} ({reason}). Restarting "
+                "would not fix this; check the console."
+            )
+        elif not enabled:
             st.message = "The server crashed. Automatic restart is off for this server."
         elif st.attempt >= MAX_ATTEMPTS:
             st.gave_up = True
@@ -266,6 +304,11 @@ def _fire(instance_name: str, generation: int) -> None:
         if ok:
             st.crashed = False
             st.message = f"Restarted after a crash (attempt {st.attempt} of {MAX_ATTEMPTS})."
+        elif server_svc.is_instance_running(instance_name):
+            # Refused because a manual start got there first: that start owns it.
+            _clear_pending(st)
+            st.crashed = False
+            st.message = None
         else:
             _give_up(st, instance_name, "The restart failed: the server could not be started.")
     _log(instance_name, st.message or "")
@@ -356,6 +399,9 @@ def _crash_payload(instance_name: str, st: _State) -> dict[str, Any]:
         "gave_up": st.gave_up,
         "cancelled": st.cancelled,
         "last_exit_code": st.last_exit_code,
+        "exit_reason": EXIT_REASONS.get(st.last_exit_code)
+        if st.last_exit_code is not None
+        else None,
         "last_crash_at": _iso(st.last_crash_at),
         "last_restart_at": _iso(st.last_restart_at),
         "log_tail": list(st.log_tail),
