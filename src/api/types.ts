@@ -5,6 +5,8 @@ export interface InstanceServerSettings {
   startup_args?: string[];
   /** Seconds a stop waits for the world save before the server is killed (backend default if unset). */
   stop_timeout_seconds?: number | null;
+  /** Crash auto-restart switch; unset means on. */
+  auto_restart?: boolean;
 }
 
 export interface AppSettings {
@@ -72,9 +74,34 @@ export interface ServerStatus {
   auto_restart?: Record<string, AutoRestartState>;
 }
 
-/** Fields of /api/server/status `auto_restart[name]` the frontend reads so far. */
+/**
+ * /api/server/status `auto_restart[name]` (backend/services/autorestart.py `_crash_payload` plus
+ * `enabled`). Only present for instances that crashed or are restarting.
+ */
 export interface AutoRestartState {
+  instance?: string;
+  /** Down after a crash: restart pending, postponed, cancelled or given up. */
+  crashed?: boolean;
   restart_pending: boolean;
+  /** ISO UTC time the restart fires. */
+  restart_at?: string | null;
+  restart_in_seconds?: number | null;
+  /** Why a due restart waits: updating, backing_up, restoring, deleting, renaming, stopping_elsewhere. */
+  postponed_reason?: string | null;
+  /** Restarts used in the current crash series. */
+  attempt?: number;
+  max_attempts?: number;
+  gave_up?: boolean;
+  /** The user (or a stop, restore, delete...) cancelled the pending restart. */
+  cancelled?: boolean;
+  last_exit_code?: number | null;
+  exit_reason?: string | null;
+  last_crash_at?: string | null;
+  last_restart_at?: string | null;
+  log_tail?: string[];
+  message?: string | null;
+  /** The per-instance auto-restart switch (default on). */
+  enabled?: boolean;
 }
 
 // ---- Mods ----
@@ -125,7 +152,8 @@ export interface HytaleWorldBackup {
 
 export interface Backup {
   folder_name: string;
-  backup_type: "manual" | "pre-update";
+  /** "scheduled" backups are taken by the backup schedule and are the only ones retention deletes. */
+  backup_type: "manual" | "pre-update" | "scheduled";
   label: string;
   display_title: string;
   display_detail: string;
@@ -135,6 +163,62 @@ export interface Backup {
   to_patchline: string | null;
   created: string | null;
   has_server: boolean;
+}
+
+// ---- Backup schedule (/api/backup-schedule) ----
+export type BackupScheduleMode = "off" | "interval" | "daily";
+
+export interface BackupScheduleSettings {
+  mode: BackupScheduleMode;
+  /** 1 to 168. */
+  interval_hours: number;
+  /** "HH:MM", local time of the machine running the backend. */
+  daily_time: string;
+  /** 1 to 1000. */
+  keep_last: number;
+  /** 0 to 3650; 0 keeps by count only. */
+  keep_days: number;
+  backup_before_update: boolean;
+}
+
+/** Body of PUT /api/backup-schedule/{instance}: a null field means "leave unchanged". */
+export type BackupScheduleUpdate = {
+  [K in keyof BackupScheduleSettings]: BackupScheduleSettings[K] | null;
+};
+
+export interface BackupScheduleResult {
+  /** "ok" | "failed" | "skipped" */
+  status: string;
+  message?: string | null;
+  kind?: "world_snapshot" | "full" | null;
+  backup?: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  deleted?: string[];
+  retention_error?: string;
+}
+
+export interface BackupScheduleStatus {
+  instance: string;
+  settings: BackupScheduleSettings;
+  enabled: boolean;
+  /** ISO UTC. */
+  next_run_at: string | null;
+  next_run_in_seconds: number | null;
+  last_run_at: string | null;
+  last_success_at: string | null;
+  last_result: BackupScheduleResult | null;
+  /** "world_snapshot" | "full" while a run is in progress. */
+  in_progress: string | null;
+  /** Why the run is waiting, e.g. "updating", "starting", "stopping", "restoring". */
+  deferred_reason: string | null;
+  running_backup_method: "world_snapshot" | "unavailable";
+  world_backup_dir: string | null;
+}
+
+export interface BackupScheduleList {
+  scheduler_running: boolean;
+  instances: Record<string, BackupScheduleStatus>;
 }
 
 // ---- Config Files ----

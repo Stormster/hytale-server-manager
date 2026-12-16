@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useAppInfo, useManagerUpdate } from "@/api/hooks/useInfo";
 import { useAppUpdate } from "@/components/AppUpdateProvider";
 import { Button } from "@/components/ui/button";
+import { UpdateRow, UpdateStatus } from "@/components/updates/UpdateRow";
 import { needsSystemPassword, releasePageUrl } from "@/lib/appUpdater";
 
 /**
@@ -23,37 +24,23 @@ export function ManagerUpdateItem() {
 
   let status: ReactNode;
   if (app.update) {
-    status = (
-      <span className="text-amber-400">
-        v{current} → v{app.update.version}
-      </span>
-    );
+    status = <UpdateStatus kind="available" text={`v${current} → v${app.update.version}`} />;
   } else if (fallbackAvailable) {
     status = (
-      <span className="text-amber-400">
-        v{current} → v{managerUpdate?.latest_version}
-      </span>
+      <UpdateStatus kind="available" text={`v${current} → v${managerUpdate?.latest_version}`} />
     );
   } else if (managerUpdate?.check_failed && !app.lastChecked) {
-    status = <span className="text-destructive">Could not check for updates</span>;
+    status = <UpdateStatus kind="error" text="Could not check for updates" />;
   } else {
-    status = <span className="text-muted-foreground">Up to date (v{current})</span>;
+    status = <UpdateStatus kind="current" text={`Up to date (v${current})`} />;
   }
 
   return (
-    <li className="rounded-lg border border-border/60 bg-muted/20 p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 font-medium">
-          <AppWindow className="h-4 w-4 shrink-0 text-muted-foreground" />
-          Hytale Server Manager (this app)
-        </div>
-        {status}
-      </div>
-
+    <UpdateRow icon={AppWindow} title="Hytale Server Manager (this app)" status={status}>
       {app.update && (
-        <div className="mt-2 space-y-2">
+        <div className="space-y-2">
           {app.update.notes?.trim() && (
-            <div className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-md border border-border/60 bg-background/40 p-2 text-xs text-muted-foreground">
+            <div className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-md border border-border bg-background/40 p-2 text-xs text-muted-foreground">
               {app.update.notes.trim()}
             </div>
           )}
@@ -85,7 +72,7 @@ export function ManagerUpdateItem() {
       )}
 
       {fallbackAvailable && (
-        <div className="mt-2 flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" asChild>
             <a
               href={`https://github.com/${repo}/releases/latest`}
@@ -99,13 +86,13 @@ export function ManagerUpdateItem() {
       )}
 
       {!app.supported && managerUpdate?.check_failed && (
-        <p className="mt-2 text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {managerUpdate.error ?? "GitHub release check failed. Try again later."}
         </p>
       )}
 
       {app.supported && (
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <Button
             size="sm"
             variant="ghost"
@@ -124,13 +111,13 @@ export function ManagerUpdateItem() {
             <span>Last checked {app.lastChecked.toLocaleTimeString()}</span>
           )}
           {app.checkError && (
-            <span className="text-destructive">
+            <span className="inline-flex items-center gap-1 text-destructive">
               Could not check for updates: {app.checkError}.{" "}
               <a
                 href={releasePageUrl()}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-blue-400 hover:underline"
+                className="text-status-update hover:underline"
               >
                 Open the releases page
               </a>
@@ -138,6 +125,6 @@ export function ManagerUpdateItem() {
           )}
         </div>
       )}
-    </li>
+    </UpdateRow>
   );
 }

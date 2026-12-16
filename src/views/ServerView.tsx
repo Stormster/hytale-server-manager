@@ -10,10 +10,11 @@ import type { ViewName } from "@/components/AppSidebar";
 import { ServerListPane } from "@/components/console/ServerListPane";
 import { ServerAuthModal } from "@/components/ServerAuthModal";
 import { ServerConsole } from "@/components/ServerConsole";
-import { StatusBadge } from "@/components/StatusBadge";
+import { StatusIndicator } from "@/components/StatusIndicator";
 import { Button } from "@/components/ui/button";
 import { AuthLineTracker } from "@/lib/authOutput";
 import { ConsoleStore } from "@/lib/consoleBuffer";
+import { instanceStatusFromServerStatus } from "@/lib/instanceStatus";
 import { formatUptime } from "@/lib/timeAgo";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 
@@ -25,9 +26,15 @@ const MEDIUM_QUERY = "(min-width: 960px)";
 export interface ServerViewProps {
   onNavigate?: (view: ViewName) => void;
   onNavigateToCustomCommands?: () => void;
+  /** Asked before the server list switches instance; false keeps the current one. */
+  onBeforeInstanceChange?: () => boolean;
 }
 
-export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerViewProps = {}) {
+export function ServerView({
+  onNavigate,
+  onNavigateToCustomCommands,
+  onBeforeInstanceChange,
+}: ServerViewProps = {}) {
   const { data: settings } = useSettings();
   const { data: status } = useServerStatus();
   const startServer = useStartServer();
@@ -241,6 +248,7 @@ export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerVie
     }
   };
 
+  const activeStatus = instanceStatusFromServerStatus(status, activeInstance);
   const instanceLabel = activeInstance || "No instance";
   const uptime = displayRunInfo?.uptime_seconds ?? status?.uptime_seconds ?? null;
 
@@ -254,7 +262,11 @@ export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerVie
             {instanceLabel}
           </span>
         </h2>
-        <StatusBadge text={running ? "Running" : "Stopped"} variant={running ? "ok" : "neutral"} />
+        <StatusIndicator
+          state={activeStatus.state}
+          countdownSeconds={activeStatus.countdownSeconds}
+          size="md"
+        />
         <span className="text-sm text-muted-foreground">
           {gamePort ? `Port ${gamePort}` : null}
           {running && uptime !== null ? ` · up ${formatUptime(uptime)}` : null}
@@ -354,7 +366,7 @@ export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerVie
 
       {/* Servers | log | charts and commands */}
       <div className="flex min-h-0 flex-1 border-t">
-        {medium && <ServerListPane />}
+        {medium && <ServerListPane onBeforeInstanceChange={onBeforeInstanceChange} />}
         <ServerConsole
           store={store}
           instance={activeInstance}

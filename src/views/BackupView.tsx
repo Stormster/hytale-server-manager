@@ -1,4 +1,13 @@
-import { ChevronDown, ChevronUp, FolderOpen, Info, Pencil } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  FolderOpen,
+  Info,
+  Pencil,
+  RotateCcw,
+  Save,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "@/api/client";
 import {
@@ -14,7 +23,8 @@ import { useServerStatus } from "@/api/hooks/useServer";
 import { useSettings } from "@/api/hooks/useSettings";
 import type { Backup, HytaleWorldBackup } from "@/api/types";
 import type { ViewName } from "@/components/AppSidebar";
-import { Badge } from "@/components/ui/badge";
+import { SchedulePanel } from "@/components/backup/SchedulePanel";
+import { TriggerTag } from "@/components/backup/TriggerTag";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -25,7 +35,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 interface BackupViewProps {
   onNavigate?: (view: ViewName) => void;
@@ -116,40 +126,56 @@ export function BackupView({ onNavigate }: BackupViewProps) {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   };
 
+  const worldCount = worldSnapshots?.length ?? 0;
+  const serverCount = backups?.length ?? 0;
+  const iconBtn = "h-8 w-8 text-muted-foreground hover:text-foreground";
+  const th =
+    "px-3 py-2 text-left text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-faint";
+  const td = "border-t border-border px-3 py-1.5 align-middle";
+
+  const emptyRow = (children: React.ReactNode) => (
+    <div className="px-4 py-8 text-center">{children}</div>
+  );
+
   return (
     <div className="flex h-full flex-col">
       <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-4xl space-y-6 px-6 py-8">
+        <div className="space-y-4 px-6 py-5">
           {/* Header */}
-          <div className="mb-4 flex items-start justify-between gap-4">
-            <div>
-              <h2 className="text-xl font-bold">Backups</h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Server snapshots and Hytale world backups. Create full backups or use automatic
-                universe snapshots.
-              </p>
-            </div>
-            <div className="flex flex-col items-end gap-2">
+          <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
+            <h2 className="text-[22px] font-extrabold tracking-tight">Backups</h2>
+            <span className="mb-0.5 text-sm text-muted-foreground tabular-nums">
+              {activeInstance || "No instance"} · {worldCount + serverCount} snapshots
+            </span>
+            <div className="ml-auto flex items-center gap-2">
+              <Button variant="outline" onClick={handleOpenWorldSnapshotsFolder}>
+                <FolderOpen />
+                Open folder
+              </Button>
               <Button
                 onClick={() => createBackup.mutate(undefined)}
                 disabled={createBackup.isPending}
               >
-                {createBackup.isPending ? "Creating..." : "Create Backup"}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-auto gap-1.5 py-1 px-0 text-muted-foreground hover:text-foreground"
-                onClick={() => setShowExplainer((v) => !v)}
-              >
-                {showExplainer ? (
-                  <ChevronUp className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                )}
-                Why are there two types of backups?
+                <Save />
+                {createBackup.isPending ? "Creating..." : "Backup now"}
               </Button>
             </div>
+          </div>
+
+          <div>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-auto gap-1.5 px-0 py-1 text-muted-foreground hover:bg-transparent hover:text-foreground"
+              onClick={() => setShowExplainer((v) => !v)}
+            >
+              {showExplainer ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+              Why are there two types of backups?
+            </Button>
           </div>
 
           {showExplainer && (
@@ -165,9 +191,9 @@ export function BackupView({ onNavigate }: BackupViewProps) {
                     <li className="flex items-start gap-2">
                       <span>
                         <strong className="text-foreground">Server snapshots</strong> — Full
-                        instance backups (Server folder, Assets.zip, config). Use &quot;Create
-                        Backup&quot; or created automatically before updates. Stored in{" "}
-                        <code className="text-xs">instance/backups/</code>.
+                        instance backups (Server folder, Assets.zip, config). Use &quot;Backup
+                        now&quot;, or they are created by the backup schedule and before updates.
+                        Stored in <code className="text-xs">instance/backups/</code>.
                       </span>
                     </li>
                     <li className="flex items-start gap-2">
@@ -187,174 +213,214 @@ export function BackupView({ onNavigate }: BackupViewProps) {
             </Card>
           )}
 
-          {/* World Snapshots */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-medium">World Snapshots</h3>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-8 gap-1.5"
-                onClick={handleOpenWorldSnapshotsFolder}
-              >
-                <FolderOpen className="h-3.5 w-3.5" />
-                Open folder
-              </Button>
-            </div>
-            {worldLoading ? (
-              <p className="text-xs text-muted-foreground">Loading...</p>
-            ) : worldSnapshots && worldSnapshots.length > 0 ? (
-              <div className="space-y-3">
-                {worldSnapshots.slice(0, 15).map((s) => (
-                  <Card key={s.path}>
-                    <CardContent className="py-4 px-5">
-                      <div className="flex items-start justify-between gap-4">
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 mb-1">
-                            <Badge variant="secondary" className="text-[10px]">
-                              {s.archived ? "ARCHIVED" : "WORLDS"}
-                            </Badge>
-                            <span className="text-sm font-semibold font-mono">{s.filename}</span>
-                          </div>
-                          <p className="text-xs text-muted-foreground mt-1">
-                            {s.created ? formatDate(s.created) : "—"} · {formatSize(s.size_bytes)}
-                          </p>
-                        </div>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={isServerRunning || restoreWorldSnapshot.isPending}
-                          onClick={() => setWorldRestoreDialog(s)}
-                          title={isServerRunning ? "Stop the server before restoring" : undefined}
-                        >
-                          Restore
-                        </Button>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
-                {worldSnapshots.length > 15 && (
-                  <p className="text-xs text-muted-foreground px-1">
-                    +{worldSnapshots.length - 15} more
-                  </p>
-                )}
-              </div>
-            ) : (
-              <Card className="border-dashed">
-                <CardContent className="py-6 text-center">
-                  <p className="text-sm font-medium text-foreground">No world snapshots</p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {hytaleBackupEnabled ? (
-                      <>
-                        Snapshots are created automatically (every 30 min by default) or use{" "}
-                        <code className="rounded bg-muted px-1 font-mono text-xs">/backup</code> in
-                        the console.
-                      </>
-                    ) : (
-                      <>
-                        Enable in{" "}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onNavigate?.("config");
-                            setTimeout(
-                              () =>
-                                document
-                                  .getElementById("backup-settings")
-                                  ?.scrollIntoView({ behavior: "smooth", block: "start" }),
-                              400,
-                            );
-                          }}
-                          className="text-blue-400 hover:text-blue-300 hover:underline font-medium"
-                        >
-                          Configuration
-                        </button>{" "}
-                        and set{" "}
-                        <code className="rounded bg-muted px-1 font-mono text-xs">
-                          --backup-dir
-                        </code>
-                        .
-                      </>
-                    )}
-                  </p>
-                </CardContent>
-              </Card>
-            )}
-          </div>
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+            <div className="overflow-hidden rounded-md border border-border bg-card">
+              <Tabs defaultValue="world">
+                <TabsList className="h-auto w-full justify-start gap-0.5 rounded-none border-0 border-b border-border bg-transparent px-2.5 pt-2">
+                  <TabsTrigger
+                    value="world"
+                    className="-mb-px rounded-none border-b-2 border-transparent px-3 py-1.5 data-[state=active]:border-foreground data-[state=active]:bg-transparent"
+                  >
+                    World snapshots
+                    <small className="ml-1.5 font-normal text-faint tabular-nums">
+                      {worldCount}
+                    </small>
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="server"
+                    className="-mb-px rounded-none border-b-2 border-transparent px-3 py-1.5 data-[state=active]:border-foreground data-[state=active]:bg-transparent"
+                  >
+                    Server snapshots
+                    <small className="ml-1.5 font-normal text-faint tabular-nums">
+                      {serverCount}
+                    </small>
+                  </TabsTrigger>
+                </TabsList>
 
-          {/* Server Snapshots */}
-          <div className="space-y-2">
-            <h3 className="text-sm font-medium">Server Snapshots</h3>
-          </div>
-          <ScrollArea className="flex-1 min-h-0">
-            <div className="space-y-3 pr-4">
-              {isLoading ? (
-                <p className="text-xs text-muted-foreground">Loading...</p>
-              ) : !backups || backups.length === 0 ? (
-                <Card className="border-dashed">
-                  <CardContent className="py-6 text-center">
-                    <p className="text-sm font-medium text-foreground">No server snapshots</p>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      Create one to get started using the Create Backup button above.
-                    </p>
-                  </CardContent>
-                </Card>
-              ) : (
-                backups.map((backup) => (
-                  <Card key={backup.folder_name}>
-                    <CardContent className="py-4 px-5">
-                      <div className="flex items-start justify-between gap-4">
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 mb-1">
-                            <Badge
-                              variant={backup.backup_type === "pre-update" ? "warning" : "info"}
-                              className="text-[10px]"
-                            >
-                              {backup.backup_type === "pre-update" ? "UPDATE" : "MANUAL"}
-                            </Badge>
-                            <span className="text-sm font-semibold">{backup.display_title}</span>
-                          </div>
-                          {backup.display_detail && (
-                            <p className="text-sm text-muted-foreground">{backup.display_detail}</p>
+                <TabsContent value="world" className="mt-0">
+                  {worldLoading ? (
+                    emptyRow(<p className="text-xs text-muted-foreground">Loading...</p>)
+                  ) : worldSnapshots && worldSnapshots.length > 0 ? (
+                    <table className="w-full border-collapse text-[13px]">
+                      <thead>
+                        <tr>
+                          <th className={th}>Created</th>
+                          <th className={th}>Trigger</th>
+                          <th className={th}>File</th>
+                          <th className={`${th} text-right`}>Size</th>
+                          <th className={th}>
+                            <span className="sr-only">Actions</span>
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {worldSnapshots.map((s) => (
+                          <tr key={s.path} className="hover:bg-accent/40">
+                            <td className={`${td} font-bold tabular-nums`}>
+                              {s.created ? formatDate(s.created) : "—"}
+                            </td>
+                            <td className={td}>
+                              <TriggerTag trigger={s.archived ? "archived" : "world"} />
+                            </td>
+                            <td className={`${td} font-mono text-[11.5px] text-faint`}>
+                              {s.filename}
+                            </td>
+                            <td className={`${td} text-right tabular-nums`}>
+                              {formatSize(s.size_bytes)}
+                            </td>
+                            <td className={`${td} whitespace-nowrap text-right`}>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className={iconBtn}
+                                disabled={isServerRunning || restoreWorldSnapshot.isPending}
+                                onClick={() => setWorldRestoreDialog(s)}
+                                title={
+                                  isServerRunning ? "Stop the server before restoring" : "Restore"
+                                }
+                                aria-label={`Restore ${s.filename}`}
+                              >
+                                <RotateCcw />
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  ) : (
+                    emptyRow(
+                      <>
+                        <p className="text-sm font-medium text-foreground">No world snapshots</p>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          {hytaleBackupEnabled ? (
+                            <>
+                              Snapshots are created automatically (every 30 min by default) or use{" "}
+                              <code className="rounded bg-muted px-1 font-mono text-xs">
+                                /backup
+                              </code>{" "}
+                              in the console.
+                            </>
+                          ) : (
+                            <>
+                              Enable in{" "}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onNavigate?.("config");
+                                  setTimeout(
+                                    () =>
+                                      document
+                                        .getElementById("backup-settings")
+                                        ?.scrollIntoView({ behavior: "smooth", block: "start" }),
+                                    400,
+                                  );
+                                }}
+                                className="font-medium text-status-update hover:underline"
+                              >
+                                Configuration
+                              </button>{" "}
+                              and set{" "}
+                              <code className="rounded bg-muted px-1 font-mono text-xs">
+                                --backup-dir
+                              </code>
+                              .
+                            </>
                           )}
-                          <p className="text-xs text-muted-foreground mt-1">
-                            {formatDate(backup.created)}
-                          </p>
-                        </div>
-                        <div className="flex gap-2 shrink-0">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-8 w-8 p-0"
-                            onClick={() => setRenameDialog({ backup, value: backup.display_title })}
-                            title="Rename"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={isServerRunning || restoreBackup.isPending}
-                            onClick={() => setConfirmDialog({ type: "restore", backup })}
-                            title={isServerRunning ? "Stop the server before restoring" : undefined}
-                          >
-                            Restore
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="destructive"
-                            onClick={() => setConfirmDialog({ type: "delete", backup })}
-                          >
-                            Delete
-                          </Button>
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))
-              )}
+                        </p>
+                      </>,
+                    )
+                  )}
+                </TabsContent>
+
+                <TabsContent value="server" className="mt-0">
+                  {isLoading ? (
+                    emptyRow(<p className="text-xs text-muted-foreground">Loading...</p>)
+                  ) : !backups || backups.length === 0 ? (
+                    emptyRow(
+                      <>
+                        <p className="text-sm font-medium text-foreground">No server snapshots</p>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          Create one to get started using the Backup now button above.
+                        </p>
+                      </>,
+                    )
+                  ) : (
+                    <table className="w-full border-collapse text-[13px]">
+                      <thead>
+                        <tr>
+                          <th className={th}>Created</th>
+                          <th className={th}>Trigger</th>
+                          <th className={th}>File</th>
+                          <th className={`${th} text-right`}>Size</th>
+                          <th className={th}>
+                            <span className="sr-only">Actions</span>
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {backups.map((backup) => (
+                          <tr key={backup.folder_name} className="hover:bg-accent/40">
+                            <td className={`${td} font-bold tabular-nums`}>
+                              {formatDate(backup.created)}
+                            </td>
+                            <td className={td}>
+                              <TriggerTag trigger={backup.backup_type} />
+                            </td>
+                            <td className={td}>
+                              <div className="font-semibold">{backup.display_title}</div>
+                              <div className="font-mono text-[11.5px] text-faint">
+                                {backup.display_detail || backup.folder_name}
+                              </div>
+                            </td>
+                            <td className={`${td} text-right text-faint`}>—</td>
+                            <td className={`${td} whitespace-nowrap text-right`}>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className={iconBtn}
+                                disabled={isServerRunning || restoreBackup.isPending}
+                                onClick={() => setConfirmDialog({ type: "restore", backup })}
+                                title={
+                                  isServerRunning ? "Stop the server before restoring" : "Restore"
+                                }
+                                aria-label={`Restore ${backup.display_title}`}
+                              >
+                                <RotateCcw />
+                              </Button>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className={iconBtn}
+                                onClick={() =>
+                                  setRenameDialog({ backup, value: backup.display_title })
+                                }
+                                title="Rename"
+                                aria-label={`Rename ${backup.display_title}`}
+                              >
+                                <Pencil />
+                              </Button>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className={`${iconBtn} hover:text-status-crashed`}
+                                onClick={() => setConfirmDialog({ type: "delete", backup })}
+                                title="Delete"
+                                aria-label={`Delete ${backup.display_title}`}
+                              >
+                                <Trash2 />
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </TabsContent>
+              </Tabs>
             </div>
-          </ScrollArea>
+
+            <SchedulePanel instance={activeInstance} />
+          </div>
 
           {/* Rename dialog */}
           <Dialog open={!!renameDialog} onOpenChange={(open) => !open && setRenameDialog(null)}>
