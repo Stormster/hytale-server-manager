@@ -8,6 +8,13 @@ name: Release
 #   - workflow_dispatch, dry_run=true  -> build + verify, upload Actions artifacts only
 #   - workflow_dispatch, dry_run=false on a vX.Y.Z tag -> same as a tag push (retry)
 #
+# Signing key: TAURI_SIGNING_PRIVATE_KEY(_PASSWORD) exist only as secrets of the
+# GitHub environment `release`, whose deployment policy admits only v*.*.* tags.
+# Only the `build` job enters that environment. A dry run (`build-dry-run`)
+# never sees the real key: it signs with a throwaway key made in the job and
+# verifies against that. scripts/tests/release-workflow.test.mjs checks these
+# rules, the SHA pins on third-party actions and `set -euo pipefail`.
+#
 # See DEVELOPMENT.md "Releasing".
 
 on:
@@ -20,8 +27,9 @@ on:
         type: boolean
         default: true
 
+# Read-only by default; jobs that write the draft release ask for more.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref_name }}
@@ -39,9 +47,11 @@ jobs:
       tag: ${{ steps.mode.outputs.tag }}
       publish: ${{ steps.mode.outputs.publish }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
 
@@ -53,6 +63,7 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
+          set -euo pipefail
           version="$(node -p "require('./package.json').version")"
           if [ "$EVENT" = "workflow_dispatch" ] && [ "$DRY_RUN" = "true" ]; then
             publish=false
@@ -84,6 +95,8 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       release_id: ${{ steps.draft.outputs.release_id }}
       notes: ${{ steps.draft.outputs.notes }}
@@ -97,8 +110,15 @@ jobs:
           TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          existing="$(gh api --paginate "repos/$REPO/releases?per_page=100" \
-            --jq ".[] | select(.tag_name == \"$TAG\") | \"\(.id) \(.draft)\"" | head -n1)"
+          set -euo pipefail
+          # No `| head`: under pipefail a closed pipe could fail the lookup, and a
+          # failed lookup must stop the job rather than create a second draft.
+          matches="$(gh api --paginate "repos/$REPO/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$TAG\") | \"\(.id) \(.draft)\"")"
+          existing="${matches%%$'\n'*}"
+          if [ "$existing" != "$matches" ]; then
+            echo "::warning::More than one release for $TAG; using the first ($existing)."
+          fi
           if [ -n "$existing" ]; then
             id="${existing% *}"; draft="${existing#* }"
             if [ "$draft" != "true" ]; then
@@ -114,6 +134,10 @@ jobs:
               --jq .id)"
             echo "Created draft release $id for $TAG"
           fi
+          if ! [[ "$id" =~ ^[0-9]+$ ]]; then
+            echo "::error::Could not get a release id for $TAG (got '$id')."
+            exit 1
+          fi
           echo "release_id=$id" >> "$GITHUB_OUTPUT"
           # The generated notes also go into latest.json (shown in the app).
           delim="NOTES_$(openssl rand -hex 8)"
@@ -123,12 +147,78 @@ jobs:
             echo "$delim"
           } >> "$GITHUB_OUTPUT"
 
+  # Dry run (workflow_dispatch with dry_run): no `release` environment, so no
+  # access to the real signing key. Signs with a throwaway key instead.
+  build-dry-run:
+    name: Dry-run build (${{ matrix.platform }})
+    needs: prepare
+    if: needs.prepare.outputs.publish == 'false'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+            bundles: nsis
+          - os: ubuntu-22.04 # oldest supported glibc
+            platform: linux
+            bundles: appimage,deb
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/build-setup
+        with:
+          platform: ${{ matrix.platform }}
+          cache-key: release-${{ matrix.os }}
+
+      - name: Throwaway updater signing key (never the real one)
+        id: key
+        shell: bash
+        run: node scripts/throwaway-signing-key.mjs "$RUNNER_TEMP/throwaway-key"
+
+      - name: Build and sign with the throwaway key
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ steps.key.outputs.key }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ steps.key.outputs.password }}
+        with:
+          # No releaseId: tauri-action builds and uploads nothing.
+          args: --bundles ${{ matrix.bundles }} --config ${{ steps.key.outputs.config }}
+
+      - name: Verify updater signatures against the throwaway public key
+        shell: bash
+        env:
+          PUBKEY: ${{ steps.key.outputs.pubkey }}
+        run: node scripts/verify-updater.mjs signatures src-tauri/target/release/bundle --expect ${{ matrix.bundles }} --pubkey "$PUBKEY"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ matrix.platform }}-bundle-dry-run
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/nsis/*.sig
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/appimage/*.sig
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/deb/*.sig
+          if-no-files-found: error
+
+  # Real release: the only job in the `release` environment, which holds the
+  # signing key and admits only v*.*.* tags.
   build:
-    name: Build (${{ matrix.platform }})
+    name: Build and sign (${{ matrix.platform }})
     needs: [prepare, create-release]
-    if: >-
-      !cancelled() && needs.prepare.result == 'success' &&
-      (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
+    if: needs.prepare.outputs.publish == 'true' && needs.create-release.result == 'success'
+    environment: release
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       # One at a time: tauri-action rewrites latest.json by read-merge-replace,
@@ -144,67 +234,33 @@ jobs:
             bundles: appimage,deb
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          node-version: "22"
-          cache: "npm"
+          persist-credentials: false
 
-      - uses: actions/setup-python@v6
+      - uses: ./.github/actions/build-setup
         with:
-          python-version: "3.12"
-
-      - name: Install Linux dependencies
-        if: matrix.platform == 'linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
-            xdg-utils \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-          key: release-${{ matrix.os }}
-
-      - name: Install npm dependencies
-        run: npm ci
-
-      - name: Install Python dependencies
-        run: python -m pip install -r backend/requirements.txt
-
-      - name: Build backend sidecar
-        run: npm run build:backend
+          platform: ${{ matrix.platform }}
+          cache-key: release-${{ matrix.os }}
 
       - name: Build, sign and upload to the draft
-        uses: tauri-apps/tauri-action@v1
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          # Empty on a dry run: tauri-action then builds without uploading anything.
           releaseId: ${{ needs.create-release.outputs.release_id }}
           releaseBody: ${{ needs.create-release.outputs.notes }}
           args: --bundles ${{ matrix.bundles }}
           retryAttempts: 1
 
       - name: Verify updater signatures against the app's public key
+        shell: bash
         run: node scripts/verify-updater.mjs signatures src-tauri/target/release/bundle --expect ${{ matrix.bundles }}
 
       - name: Upload workflow artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.platform }}-bundle
           path: |
@@ -221,10 +277,15 @@ jobs:
     needs: [prepare, create-release, build]
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    # Drafts are only visible to tokens that can write releases.
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
 
@@ -233,6 +294,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
         run: |
+          set -euo pipefail
           mkdir -p assets
           gh api --paginate "repos/$REPO/releases/$RELEASE_ID/assets?per_page=100" \
             --jq '.[] | {id, name}' | jq -s . > assets/assets.json
@@ -245,6 +307,7 @@ jobs:
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
+          set -euo pipefail
           names="$(jq -r '.[].name' assets/assets.json | sort)"
           echo "$names"
           # The Windows name is what README/website links and users expect; keep it stable.
@@ -273,6 +336,8 @@ jobs:
     needs: [prepare, create-release, verify-release]
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       # Optional repo secret. Without it every step below is skipped and the job passes.
       VT_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
@@ -281,10 +346,12 @@ jobs:
         if: env.VT_KEY == ''
         run: echo "::notice::VIRUSTOTAL_API_KEY is not set; skipping the VirusTotal scan."
 
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         if: env.VT_KEY != ''
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         if: env.VT_KEY != ''
         with:
           node-version: "22"
@@ -295,6 +362,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
         run: |
+          set -euo pipefail
           mkdir -p vt
           gh api --paginate "repos/$REPO/releases/$RELEASE_ID/assets?per_page=100" \
             --jq '.[] | select(.name | test("(-setup\\.exe|\\.AppImage|\\.deb)$")) | "\(.id)\t\(.name)"' |
@@ -324,6 +392,7 @@ jobs:
           RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
+          set -euo pipefail
           gh api "repos/$REPO/releases/$RELEASE_ID" --jq .body > body.md
           # Replace an earlier scan section (re-run) instead of stacking them.
           sed -i '/<!-- virustotal:start -->/,/<!-- virustotal:end -->/d' body.md
