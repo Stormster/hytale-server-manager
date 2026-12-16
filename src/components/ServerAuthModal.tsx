@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { ExternalLink, Copy, Loader2, CheckCircle2 } from "lucide-react";
 import { api } from "@/api/client";
 import { buildSignInUrl, formatAuthCode, parseAuthOutput } from "@/lib/authOutput";
+import { openExternalUrl } from "@/lib/openUrl";
 
 const AUTH_SUCCESS = /authentication successful/i;
 const PERSISTENCE_DONE =
@@ -76,17 +77,7 @@ export function ServerAuthModal({
 
   const handleOpenUrl = async () => {
     if (!oauthUrl) return;
-    try {
-      const { openUrl } = await import("@tauri-apps/plugin-opener");
-      await openUrl(signInUrl!);
-    } catch {
-      try {
-        const { open } = await import("@tauri-apps/plugin-shell");
-        await open(signInUrl!);
-      } catch {
-        window.open(signInUrl!, "_blank", "noopener");
-      }
-    }
+    await openExternalUrl(signInUrl!);
   };
 
   const handleCopyUrl = async () => {

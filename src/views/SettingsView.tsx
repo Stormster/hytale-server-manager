@@ -22,6 +22,7 @@ import { useServerStatus } from "@/api/hooks/useServer";
 import { useQueryClient } from "@tanstack/react-query";
 import { subscribeSSE, api } from "@/api/client";
 import { buildSignInUrl, parseAuthOutput } from "@/lib/authOutput";
+import { openExternalUrl } from "@/lib/openUrl";
 import { toast } from "sonner";
 
 export function SettingsView() {
@@ -85,14 +86,7 @@ export function SettingsView() {
               const { authUrl } = parseAuthOutput(authLinesRef.current);
               if (authUrl) {
                 autoOpenedRef.current = true;
-                import("@tauri-apps/plugin-opener")
-                  .then(({ openUrl }) => openUrl(buildSignInUrl(authUrl)))
-                  .catch(() =>
-                    import("@tauri-apps/plugin-shell").then(({ open }) =>
-                      open(buildSignInUrl(authUrl))
-                    )
-                  )
-                  .catch(() => {});
+                void openExternalUrl(buildSignInUrl(authUrl));
               }
             }
           } else if (event === "done") {

@@ -57,10 +57,5 @@
         }
       }
     }
-  },
-  "plugins": {
-    "shell": {
-      "open": true
-    }
   }
 }

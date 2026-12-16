@@ -3,6 +3,7 @@ import { List, ChevronDown, ChevronRight, Star, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api } from "@/api/client";
 import { parseAnsi } from "@/lib/ansiParser";
+import { openExternalUrl } from "@/lib/openUrl";
 import {
   getMainCommandsList,
   getAllCommandsFlat,
@@ -88,13 +89,7 @@ function parseLineWithLinks(text: string): React.ReactNode[] {
         className="text-blue-400 hover:underline break-all"
         onClick={(e) => {
           e.preventDefault();
-          import("@tauri-apps/plugin-opener")
-            .then(({ openUrl }) => openUrl(url))
-            .catch(() =>
-              import("@tauri-apps/plugin-shell")
-                .then(({ open }) => open(url))
-                .catch(() => window.open(url, "_blank"))
-            );
+          void openExternalUrl(url);
         }}
       >
         {url}

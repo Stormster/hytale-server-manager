@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { api, subscribeSSE } from "@/api/client";
 import { useAuthHealth } from "@/api/hooks/useAuth";
 import { buildSignInUrl, parseAuthOutput } from "@/lib/authOutput";
+import { openExternalUrl } from "@/lib/openUrl";
 import { toast } from "sonner";
 
 export function AuthExpiredBanner({
@@ -50,14 +51,7 @@ export function AuthExpiredBanner({
               const { authUrl } = parseAuthOutput(authLinesRef.current);
               if (authUrl) {
                 autoOpenedRef.current = true;
-                import("@tauri-apps/plugin-opener")
-                  .then(({ openUrl }) => openUrl(buildSignInUrl(authUrl)))
-                  .catch(() =>
-                    import("@tauri-apps/plugin-shell").then(({ open }) =>
-                      open(buildSignInUrl(authUrl))
-                    )
-                  )
-                  .catch(() => {});
+                void openExternalUrl(buildSignInUrl(authUrl));
               }
             }
           } else if (event === "done") {
