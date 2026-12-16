@@ -24,7 +24,7 @@ export function useSetActiveInstance() {
       qc.invalidateQueries({ queryKey: ["instances"] });
       // Refresh all instance-dependent data
       qc.invalidateQueries({ queryKey: ["server", "status"] });
-      qc.invalidateQueries({ queryKey: ["updater-local-status"] });
+      qc.invalidateQueries({ queryKey: ["updater", "local-status"] });
       qc.invalidateQueries({ queryKey: ["backups"] });
     },
   });
@@ -42,7 +42,7 @@ export function useCreateInstance() {
       qc.invalidateQueries({ queryKey: ["instances"] });
       qc.invalidateQueries({ queryKey: ["settings"] });
       qc.invalidateQueries({ queryKey: ["server", "status"] });
-      qc.invalidateQueries({ queryKey: ["updater-local-status"] });
+      qc.invalidateQueries({ queryKey: ["updater", "local-status"] });
       toast.success("Instance created");
     },
     onError: (err) => toast.error((err as Error).message),
@@ -61,7 +61,7 @@ export function useImportInstance() {
       qc.invalidateQueries({ queryKey: ["instances"] });
       qc.invalidateQueries({ queryKey: ["settings"] });
       qc.invalidateQueries({ queryKey: ["server", "status"] });
-      qc.invalidateQueries({ queryKey: ["updater-local-status"] });
+      qc.invalidateQueries({ queryKey: ["updater", "local-status"] });
       toast.success("Instance imported");
     },
     onError: (err) => toast.error((err as Error).message),
@@ -81,7 +81,7 @@ export function useRenameInstance() {
       qc.invalidateQueries({ queryKey: ["instances"] });
       qc.invalidateQueries({ queryKey: ["settings"] });
       qc.invalidateQueries({ queryKey: ["server", "status"] });
-      qc.invalidateQueries({ queryKey: ["updater-local-status"] });
+      qc.invalidateQueries({ queryKey: ["updater", "local-status"] });
       qc.invalidateQueries({ queryKey: ["backups"] });
       toast.success("Instance renamed");
     },
@@ -132,7 +132,7 @@ export function useDeleteInstance() {
       qc.invalidateQueries({ queryKey: ["instances"] });
       qc.invalidateQueries({ queryKey: ["settings"] });
       qc.invalidateQueries({ queryKey: ["server", "status"] });
-      qc.invalidateQueries({ queryKey: ["updater-local-status"] });
+      qc.invalidateQueries({ queryKey: ["updater", "local-status"] });
       qc.invalidateQueries({ queryKey: ["backups"] });
     },
   });

@@ -314,9 +314,8 @@ function ScheduleBody({ instance, status }: { instance: string; status: BackupSc
           <p className="mb-1">{retentionSummary(keepLast, keepDays)}</p>
         )}
         <p>
-          A backup is kept if it is one of the newest N OR is less than D days old. Retention only
-          deletes automatic (scheduled) backups; manual and before-update backups are never deleted
-          automatically.
+          Retention only deletes automatic server snapshots. Manual and before-update backups are
+          never deleted automatically, and neither are Hytale world snapshots.
         </p>
       </div>
 
