@@ -27,21 +27,24 @@
   as <label>, which shifted the layout. These utilities keep the v3 selector and behaviour.
 */
 @utility space-y-* {
-  /* Cancels the built-in margin-bottom, which is still generated next to this utility. */
-  & > :not([hidden]) {
+  /* Zero specificity, like the built-in margin-bottom it cancels, so a child's own utility wins. */
+  :where(&) > :not([hidden]) {
     margin-bottom: 0;
   }
   & > :not([hidden]) ~ :not([hidden]) {
     margin-top: calc(var(--spacing) * --value(number));
+    margin-bottom: 0;
   }
 }
 
 @utility space-x-* {
-  & > :not([hidden]) {
+  /* Zero specificity, like the built-in margin-right it cancels, so a child's own utility wins. */
+  :where(&) > :not([hidden]) {
     margin-right: 0;
   }
   & > :not([hidden]) ~ :not([hidden]) {
     margin-left: calc(var(--spacing) * --value(number));
+    margin-right: 0;
   }
 }
 
