@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from typing import Optional, Any
 
 from services import settings
+from utils.process import child_env
 from utils.secret_redaction import sanitize_settings_for_api
 
 router = APIRouter()
@@ -32,6 +33,7 @@ def _get_firewall_rules_for_ports(port_protocols: list[tuple[int, str]]) -> dict
             text=True,
             timeout=30,
             creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+            env=child_env(),
         )
         if proc.returncode != 0:
             return result
@@ -183,6 +185,7 @@ def add_firewall_rules(body: AddFirewallRulesRequest):
                 text=True,
                 timeout=10,
                 creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+                env=child_env(),
             )
             if proc.returncode == 0:
                 added += 1
