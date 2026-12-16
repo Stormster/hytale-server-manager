@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { useAppLifecycle } from "@/components/AppLifecycleProvider";
 import {
+  AppUpdateCancelled,
   AppUpdateError,
   checkForAppUpdate,
   downloadAndInstallAppUpdate,
@@ -81,8 +82,10 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
   const [progress, setProgress] = useState<DownloadProgress | null>(null);
   const [runError, setRunError] = useState<AppUpdateError | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const checkingRef = useRef(false);
   const updatingRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
 
   const runCheck = useCallback(
     async (manual: boolean) => {
@@ -118,16 +121,36 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
   const run = useCallback(async () => {
     if (updatingRef.current) return;
     updatingRef.current = true;
+    const abort = new AbortController();
+    abortRef.current = abort;
     setRunError(null);
     setProgress(null);
+    setCancelling(false);
     setDialogOpen(true);
     try {
-      await downloadAndInstallAppUpdate({ onPhase: setPhase, onProgress: setProgress });
+      await downloadAndInstallAppUpdate({
+        onPhase: setPhase,
+        onProgress: setProgress,
+        signal: abort.signal,
+      });
     } catch (err) {
-      setRunError(err instanceof AppUpdateError ? err : new AppUpdateError(String(err)));
+      if (err instanceof AppUpdateCancelled) {
+        setDialogOpen(false);
+      } else {
+        setRunError(err instanceof AppUpdateError ? err : new AppUpdateError(String(err)));
+      }
       setPhase(null);
+      setCancelling(false);
       updatingRef.current = false;
+    } finally {
+      if (abortRef.current === abort) abortRef.current = null;
     }
+  }, []);
+
+  /** Only offered while downloading: nothing has been stopped or installed yet. */
+  const cancelDownload = useCallback(() => {
+    setCancelling(true);
+    abortRef.current?.abort();
   }, []);
 
   const startUpdate = useCallback(() => {
@@ -224,6 +247,13 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
               </div>
             </DialogDescription>
           </DialogHeader>
+          {!runError && phase === "downloading" && (
+            <DialogFooter>
+              <Button variant="outline" onClick={cancelDownload} disabled={cancelling}>
+                {cancelling ? "Cancelling…" : "Cancel"}
+              </Button>
+            </DialogFooter>
+          )}
           {runError && (
             <DialogFooter>
               {runError.restartRequired ? (

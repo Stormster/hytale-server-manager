@@ -527,7 +527,7 @@ mod app_update {
     }
 
     /// The update found by the last check, its bytes once downloaded, and the
-    /// cancel signal for a running download (a generation counter).
+    /// id of the last download attempt the frontend cancelled.
     pub struct PendingUpdate {
         state: std::sync::Mutex<Option<Pending>>,
         cancel: tokio::sync::watch::Sender<u64>,
@@ -628,21 +628,29 @@ mod app_update {
         Ok(Some(info))
     }
 
+    /// Resolves once `cancel_app_update(attempt)` has been called, including
+    /// before this started waiting.
+    async fn cancelled(mut rx: tokio::sync::watch::Receiver<u64>, attempt: u64) {
+        if rx.wait_for(|cancelled| *cancelled == attempt).await.is_err() {
+            // Sender gone (app shutting down): never report a cancel.
+            std::future::pending::<()>().await;
+        }
+    }
+
+    /// `attempt` is a frontend-chosen id, unique per download, that
+    /// `cancel_app_update` names; a cancel sent before this command starts
+    /// still counts.
     #[tauri::command]
     pub async fn download_app_update(
         pending: State<'_, PendingUpdate>,
         on_event: Channel<DownloadEvent>,
+        attempt: u64,
     ) -> Result<(), String> {
         let mut update = lock(&pending)?
             .as_ref()
             .map(|p| p.update.clone())
             .ok_or("No update to download. Check for updates first.")?;
         update.timeout = Some(DOWNLOAD_TIMEOUT);
-
-        // Subscribe and mark the current value seen, so only a cancel sent
-        // after this point stops this download.
-        let mut cancel = pending.cancel.subscribe();
-        cancel.borrow_and_update();
 
         let mut started = false;
         let download = update.download(
@@ -658,7 +666,7 @@ mod app_update {
             },
         );
         let mut download = std::pin::pin!(download);
-        let mut cancelled = std::pin::pin!(cancel.changed());
+        let mut cancelled = std::pin::pin!(cancelled(pending.cancel.subscribe(), attempt));
         // Whichever finishes first; dropping the download future aborts the request.
         let outcome = std::future::poll_fn(|cx| {
             if cancelled.as_mut().poll(cx).is_ready() {
@@ -682,11 +690,12 @@ mod app_update {
         }
     }
 
-    /// Stop a running `download_app_update`. Nothing has been stopped or
-    /// installed at that point, so cancelling is always safe.
+    /// Stop the `download_app_update` with this `attempt` id, running or about
+    /// to start. Nothing has been stopped or installed during a download, so
+    /// cancelling is always safe.
     #[tauri::command]
-    pub fn cancel_app_update(pending: State<'_, PendingUpdate>) {
-        pending.cancel.send_modify(|generation| *generation += 1);
+    pub fn cancel_app_update(pending: State<'_, PendingUpdate>, attempt: u64) {
+        pending.cancel.send_replace(attempt);
     }
 
     #[tauri::command]
@@ -754,6 +763,38 @@ mod app_update {
         }
     }
 
+    #[cfg(test)]
+    mod cancel_tests {
+        use super::cancelled;
+        use std::future::Future;
+        use std::task::{Context, Poll, Waker};
+
+        /// Polls once: a watch future that is ready resolves on its first poll.
+        fn finishes(fut: impl Future<Output = ()>) -> bool {
+            let mut fut = std::pin::pin!(fut);
+            let mut cx = Context::from_waker(Waker::noop());
+            matches!(fut.as_mut().poll(&mut cx), Poll::Ready(()))
+        }
+
+        #[test]
+        fn cancel_sent_before_the_download_starts_still_counts() {
+            let (tx, _keep) = tokio::sync::watch::channel(0u64);
+            tx.send_replace(7);
+            assert!(finishes(cancelled(tx.subscribe(), 7)));
+        }
+
+        #[test]
+        fn only_the_named_attempt_is_cancelled() {
+            let (tx, _keep) = tokio::sync::watch::channel(0u64);
+            tx.send_replace(7);
+            assert!(!finishes(cancelled(tx.subscribe(), 8)));
+            let rx = tx.subscribe();
+            let waiter = cancelled(rx, 9);
+            tx.send_replace(9);
+            assert!(finishes(waiter));
+        }
+    }
+
     /// Minimal HTTP/1.0 client for the backend's `GET /api/server/status`
     /// (std only; no HTTP client crate for one local request).
     pub(super) mod backend_status {
@@ -799,8 +840,10 @@ mod app_update {
         /// Why installing now would hurt a server, or None when all is idle.
         /// `running` also covers instances still starting (backend `_starting`).
         pub fn busy_reason(status: &serde_json::Value) -> Option<String> {
-            if let Some(inst) = status.get("update_in_progress").and_then(|v| v.as_str()) {
-                return Some(format!("A game server update is in progress ({inst})"));
+            match status.get("update_in_progress").and_then(|v| v.as_str()) {
+                Some("") => return Some("A game server update is in progress".into()),
+                Some(inst) => return Some(format!("A game server update is in progress ({inst})")),
+                None => {}
             }
             let listed = status
                 .get("running_instances")
@@ -832,6 +875,9 @@ mod app_update {
                 assert!(busy_reason(&two).unwrap().starts_with("2 servers"));
                 let updating = json!({"running": false, "running_instances": [], "update_in_progress": "survival"});
                 assert!(busy_reason(&updating).unwrap().contains("survival"));
+                // The backend sets "" when no instance is active; still busy.
+                let unnamed = json!({"running": false, "running_instances": [], "update_in_progress": ""});
+                assert!(busy_reason(&unnamed).unwrap().contains("update is in progress"));
                 assert!(busy_reason(&json!({})).is_some(), "unknown shape must not read as idle");
             }
 
