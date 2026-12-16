@@ -6,9 +6,10 @@
  *
  *   npm run release -- patch|minor|major [--dry-run]
  *
- * Refuses to run unless the working tree is clean, you are on `main`, and `main`
+ * Refuses to run unless tracked files are unchanged, you are on `main`, and `main`
  * matches `origin/main`. `--dry-run` runs every check and prints the plan without
- * changing anything.
+ * changing anything. If a step fails after the bump, it prints the exact commands
+ * that undo what was done so far (see undoHint).
  */
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -53,6 +54,78 @@ function fail(msg) {
   process.exit(1);
 }
 
+/** The single push: branch and tag by full ref, all or nothing, no other tags. */
+export function pushArgs(branch, tag) {
+  return [
+    "push",
+    "--atomic",
+    "--no-follow-tags",
+    "origin",
+    `refs/heads/${branch}:refs/heads/${branch}`,
+    `refs/tags/${tag}:refs/tags/${tag}`,
+  ];
+}
+
+/**
+ * Commands that return the clone to `base` (the commit release started from)
+ * after a failure at `stage`. Nothing has reached origin before the push, and the
+ * push is atomic, so these are all local.
+ *   bump    version files may be partly rewritten
+ *   commit  files staged; the release commit may or may not exist
+ *   tag     the commit exists; a failed `git tag` creates no tag
+ *   push    commit and tag exist locally only
+ * Plain git commands only, so they paste into PowerShell or bash alike.
+ */
+export function undoHint(stage, { base, tag, files }) {
+  const restore = `git checkout ${base} -- ${files.join(" ")}`;
+  const reset = `git reset --hard ${base}`;
+  const dropTag = `git tag -d ${tag}`;
+  switch (stage) {
+    case "bump":
+      return [restore];
+    case "commit":
+    case "tag":
+      // reset --hard covers "commit made" and "commit refused, files staged".
+      return [reset];
+    case "push":
+      return [dropTag, reset];
+    default:
+      throw new Error(`unknown stage: ${stage}`);
+  }
+}
+
+function failAt(stage, err, ctx) {
+  const why = err?.message ? err.message.split("\n")[0] : String(err);
+  if (stage === "push") {
+    // A push can fail on the way back after origin took it; never advise
+    // deleting a release that is already building.
+    let landed = "";
+    try {
+      landed = git(["ls-remote", "--tags", "origin", `refs/tags/${ctx.tag}`]);
+    } catch {
+      landed = "unknown";
+    }
+    if (landed) {
+      fail(
+        `the push reported an error (${why}), but ` +
+          (landed === "unknown"
+            ? `origin could not be asked whether ${ctx.tag} arrived. Check before undoing anything:\n  git ls-remote origin refs/tags/${ctx.tag}\n`
+            : `${ctx.tag} is on origin, so the release went out. Do not undo it; check the release workflow.\n`) +
+          `If the tag is not on origin, undo with:\n  ${undoHint(stage, ctx).join("\n  ")}\n`
+      );
+    }
+  }
+  const retry =
+    stage === "push"
+      ? `To retry the push instead:\n  git ${pushArgs(BRANCH, ctx.tag).join(" ")}\n`
+      : "";
+  fail(
+    `the ${stage} step failed (${why}). Nothing was pushed.\n` +
+      `To undo everything this run changed:\n  ${undoHint(stage, ctx).join("\n  ")}\n` +
+      retry
+  );
+}
+
 function main(argv) {
   const dryRun = argv.includes("--dry-run");
   const kind = argv.find((a) => !a.startsWith("--"));
@@ -60,9 +133,10 @@ function main(argv) {
     fail("usage: npm run release -- patch|minor|major [--dry-run]");
   }
 
-  // 1. Preconditions.
-  const status = git(["status", "--porcelain"]);
-  if (status) fail(`the working tree is not clean:\n${status}\nCommit or stash first.`);
+  // 1. Preconditions. Untracked files (e.g. .claude/ worktrees) don't matter:
+  // only VERSION_FILES are staged.
+  const status = git(["status", "--porcelain", "--untracked-files=no"]);
+  if (status) fail(`tracked files have changes:\n${status}\nCommit or stash first.`);
   const branch = git(["rev-parse", "--abbrev-ref", "HEAD"]);
   if (branch !== BRANCH) fail(`you are on "${branch}"; switch to ${BRANCH} first.`);
   console.log("Fetching origin...");
@@ -88,25 +162,28 @@ function main(argv) {
     return;
   }
 
-  // 2. Bump, commit, tag.
-  const { changed } = syncVersion(ROOT, next);
-  const after = checkVersions(next);
-  if (after.length) fail(`version bump left mismatches:\n  - ${after.join("\n  - ")}`);
-  console.log(`Updated ${changed.join(", ")}`);
-  git(["add", "--", ...VERSION_FILES]);
-  git(["commit", "-m", `Release ${tag}`], { stdio: ["ignore", "inherit", "inherit"] });
-  git(["tag", "-a", tag, "-m", `Release ${tag}`]);
-
-  // 3. Push both in one atomic push: either the branch and the tag land, or neither.
-  console.log(`\nPushing ${BRANCH} and ${tag}...`);
+  // 2. Bump, commit, tag, push. Each step names how to undo everything so far.
+  const ctx = { base: head, tag, files: VERSION_FILES };
+  let stage = "bump";
   try {
-    git(["push", "--atomic", "origin", BRANCH, tag], { stdio: ["ignore", "inherit", "inherit"] });
-  } catch {
-    fail(
-      `push failed. The release commit and tag exist only locally. Fix the cause, then run:\n` +
-        `  git push --atomic origin ${BRANCH} ${tag}\n` +
-        `or undo them with:\n  git tag -d ${tag} && git reset --hard origin/${BRANCH}`
-    );
+    const { changed } = syncVersion(ROOT, next);
+    const after = checkVersions(next);
+    if (after.length) throw new Error(`version bump left mismatches: ${after.join("; ")}`);
+    console.log(`Updated ${changed.join(", ")}`);
+
+    stage = "commit";
+    git(["add", "--", ...VERSION_FILES]);
+    git(["commit", "-m", `Release ${tag}`], { stdio: ["ignore", "inherit", "inherit"] });
+
+    stage = "tag";
+    git(["tag", "-a", tag, "-m", `Release ${tag}`]);
+
+    // One atomic push: either the branch and the tag land, or neither.
+    stage = "push";
+    console.log(`\nPushing ${BRANCH} and ${tag}...`);
+    git(pushArgs(BRANCH, tag), { stdio: ["ignore", "inherit", "inherit"] });
+  } catch (err) {
+    failAt(stage, err, ctx);
   }
 
   console.log(`\nDone. The release workflow is building ${tag}:`);

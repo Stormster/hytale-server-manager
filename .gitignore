@@ -33,6 +33,7 @@ src-tauri/server-manager-backend-*
 !.vscode/tasks.json
 .idea/
 .cursor/
+.claude/
 *.code-workspace
 
 # ---- Experimental addon (private repo) ----
