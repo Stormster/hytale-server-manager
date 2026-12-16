@@ -182,11 +182,13 @@ def test_java_cmd_asks_for_utf8_stdio_before_jar(installed):
     assert cmd[0] == "java" and cmd[jar + 1] == "HytaleServer.jar"
 
 
-def test_java_cmd_keeps_user_encoding_choice(installed):
+def test_java_cmd_sets_utf8_stdio_even_with_server_args(installed):
+    # startup_args follow -jar, so they are server arguments and can't
+    # change JVM properties; the UTF-8 options must still go before -jar.
     settings.set_instance_server_settings(
         INSTANCE, {"startup_args": ["--bare -Dstdout.encoding=Cp1252"]}
     )
     cmd = server_svc._build_java_cmd(INSTANCE, 5520)
-    assert not any(a.startswith("-Dstdout.encoding=UTF-8") for a in cmd)
-    assert cmd.count("-Dstderr.encoding=UTF-8") == 1
-    assert "-Dstdout.encoding=Cp1252" in cmd
+    jar = cmd.index("-jar")
+    assert cmd[:jar].count("-Dstdout.encoding=UTF-8") == 1
+    assert cmd[:jar].count("-Dstderr.encoding=UTF-8") == 1

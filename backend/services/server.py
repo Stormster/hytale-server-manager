@@ -366,12 +366,9 @@ def _build_java_cmd(instance_name: str, game_port: int) -> Optional[list[str]]:
     # The console reader decodes UTF-8. A piped JVM otherwise writes the
     # native encoding (the ANSI codepage on Windows), so non-ASCII text showed
     # as U+FFFD. Both properties exist since Java 19 (Hytale needs 25).
-    # Not if the user's args already set one (entries are split on whitespace below).
-    user_tokens = [tok for a in startup_args for tok in a.split()]
-    for prop in _UTF8_STDIO_PROPS:
-        key = prop.split("=", 1)[0] + "="
-        if not any(tok.startswith(key) for tok in user_tokens):
-            args.append(prop)
+    # startup_args go after -jar (server arguments, not JVM options), so they
+    # can't set these; always pass them.
+    args.extend(_UTF8_STDIO_PROPS)
     args.extend(["-jar", "HytaleServer.jar"])
     if "--assets" not in startup_args:
         args.extend(["--assets", "../Assets.zip"])
