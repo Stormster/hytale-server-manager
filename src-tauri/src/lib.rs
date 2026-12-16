@@ -552,13 +552,18 @@ pub fn run() {
                             *guard = Some(child);
                         }
                         if let Some(stdout) = stdout {
+                            // Bytes, not lines(): dev Python on Windows writes the
+                            // codepage to a pipe, and lines() stops at the first
+                            // non-UTF-8 line. Keep reading to EOF after READY too,
+                            // so the backend's later stdout writes never hit a
+                            // closed pipe.
                             let reader = BufReader::new(stdout);
-                            for line in reader.lines().map_while(Result::ok) {
+                            for chunk in reader.split(b'\n').map_while(Result::ok) {
+                                let line = String::from_utf8_lossy(&chunk);
                                 if let Some(port_str) = line.trim().strip_prefix("BACKEND_READY:") {
                                     if let Ok(port_num) = port_str.parse::<u16>() {
                                         *port.lock().unwrap() = Some(port_num);
                                         println!("[Tauri] Backend ready on port {port_num}");
-                                        break;
                                     }
                                 }
                             }
