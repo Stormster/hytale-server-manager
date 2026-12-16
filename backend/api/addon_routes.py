@@ -17,6 +17,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from fastapi import APIRouter, File, HTTPException, Header, UploadFile
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 from config import MANAGER_VERSION
 from plugin_loader import get_addons_dir, get_installed_experimental_addon_version
@@ -348,7 +349,8 @@ async def install_experimental_addon(file: UploadFile = File(...)):
     except Exception as e:
         raise HTTPException(400, f"Failed to read file: {e}") from e
     try:
-        dest.write_bytes(contents)
+        # Off the event loop: the wheel can be large and the disk slow.
+        await run_in_threadpool(dest.write_bytes, contents)
     except Exception as e:
         raise HTTPException(500, f"Failed to write addon: {e}") from e
     _invalidate_addon_info_snapshot()

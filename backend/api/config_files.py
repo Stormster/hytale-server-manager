@@ -79,6 +79,31 @@ def save_world_config(world_name: str, body: SaveConfigRequest):
         raise HTTPException(status_code=500, detail=str(exc))
 
 
+# Must stay above the /{filename} routes: Starlette matches in declaration
+# order, so the catch-all would otherwise shadow it (400 "File not allowed").
+@router.get("/latest-log")
+def latest_log():
+    log_dir = os.path.join(resolve_instance(SERVER_DIR), "logs")
+    if not os.path.isdir(log_dir):
+        raise HTTPException(status_code=404, detail="No logs directory found")
+
+    logs = sorted(
+        [f for f in os.listdir(log_dir) if f.endswith(".log")],
+        key=lambda f: os.path.getmtime(os.path.join(log_dir, f)),
+        reverse=True,
+    )
+    if not logs:
+        raise HTTPException(status_code=404, detail="No log files found")
+
+    log_path = os.path.join(log_dir, logs[0])
+    try:
+        with open(log_path, "r", encoding="utf-8", errors="replace") as f:
+            content = f.read()
+        return {"filename": logs[0], "content": content}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
 @router.get("/{filename}")
 def read_config(filename: str):
     if filename not in _ALLOWED_FILES:
@@ -126,28 +151,5 @@ def save_config(filename: str, body: SaveConfigRequest):
         inst = get_active_instance()
         server_running = bool(inst and server_svc.is_instance_running(inst))
         return {"ok": True, "server_running": server_running}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
-
-
-@router.get("/latest-log")
-def latest_log():
-    log_dir = os.path.join(resolve_instance(SERVER_DIR), "logs")
-    if not os.path.isdir(log_dir):
-        raise HTTPException(status_code=404, detail="No logs directory found")
-
-    logs = sorted(
-        [f for f in os.listdir(log_dir) if f.endswith(".log")],
-        key=lambda f: os.path.getmtime(os.path.join(log_dir, f)),
-        reverse=True,
-    )
-    if not logs:
-        raise HTTPException(status_code=404, detail="No log files found")
-
-    log_path = os.path.join(log_dir, logs[0])
-    try:
-        with open(log_path, "r", encoding="utf-8", errors="replace") as f:
-            content = f.read()
-        return {"filename": logs[0], "content": content}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))

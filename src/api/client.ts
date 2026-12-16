@@ -5,6 +5,9 @@ let _portPromise: Promise<string> | null = null;
 let _authToken: string | null = null;
 let _authTokenPromise: Promise<string | null> | null = null;
 
+/** Prefix of the get_backend_port error once the Tauri shell gave up restarting (src-tauri/src/lib.rs). */
+const BACKEND_FAILED_PREFIX = "BACKEND_FAILED: ";
+
 /** Clear cached backend URL so next request re-resolves port (e.g. after backend restart). */
 export function clearBackendUrlCache(): void {
   _baseUrl = null;
@@ -59,14 +62,24 @@ export async function getBaseUrl(): Promise<string> {
       const maxAttempts = 200;
       const delayMs = 300;
       for (let i = 0; i < maxAttempts; i++) {
+        let fatal: string | null = null;
         try {
           const port = await invoke<number>("get_backend_port");
           if (port) {
             _baseUrl = `http://127.0.0.1:${port}`;
             return _baseUrl;
           }
-        } catch {
-          // Backend not ready yet
+        } catch (err) {
+          // "Backend not ready yet" keeps polling. BACKEND_FAILED means the
+          // shell stopped restarting a backend that kept crashing: no point
+          // waiting out the full minute, show the reason now.
+          if (typeof err === "string" && err.startsWith(BACKEND_FAILED_PREFIX)) {
+            fatal = err.slice(BACKEND_FAILED_PREFIX.length);
+          }
+        }
+        if (fatal) {
+          _portPromise = null;
+          throw new Error(fatal);
         }
         await new Promise((r) => setTimeout(r, delayMs));
       }

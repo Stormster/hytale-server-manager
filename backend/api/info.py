@@ -191,7 +191,7 @@ async def fetch_downloader():
 
     async def generate():
         queue = asyncio.Queue()
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
 
         def on_status(msg: str):
             loop.call_soon_threadsafe(queue.put_nowait, ("status", {"message": msg}))
@@ -217,20 +217,83 @@ class OpenPathRequest(BaseModel):
     path: str
 
 
+def _open_path_roots() -> list[str]:
+    """Folders open-path may show: the servers root and the app's own data
+    (settings dir, which holds addons in installed builds, plus the dev addons dir)."""
+    from plugin_loader import get_addons_dir
+    from services import settings as app_settings
+
+    roots = [app_settings.get_root_dir(), app_settings._SETTINGS_DIR]
+    try:
+        roots.append(str(get_addons_dir()))
+    except Exception:
+        pass
+    return [r for r in roots if r]
+
+
+def _resolve(path: str) -> str:
+    """Absolute path with symlinks and junctions resolved."""
+    return os.path.realpath(os.path.abspath(path))
+
+
+def _is_under_known_root(resolved: str) -> bool:
+    """True when *resolved* (from _resolve) is one of the roots or inside one.
+    Links are resolved on both sides first, so a link can't point outside."""
+    path = os.path.normcase(resolved)
+    for root in _open_path_roots():
+        root = os.path.normcase(_resolve(root))
+        try:
+            if os.path.commonpath([path, root]) == root:
+                return True
+        except ValueError:
+            continue  # different drives on Windows
+    return False
+
+
+def _reveal_command(path: str, is_dir: bool, platform: str):
+    """Command that shows *path* in the file manager without running it.
+
+    A directory opens; a file is only selected in its folder (or its folder
+    opens), because opening a file runs its handler, and an .exe would execute.
+    On macOS everything is revealed in Finder, since app bundles are directories.
+    Returns a list (argv) or, for Explorer's /select, a raw command line.
+    """
+    if platform == "win32":
+        if is_dir:
+            # explorer.exe brings the window to the foreground (os.startfile often opens behind)
+            return ["explorer", path]
+        # Explorer parses /select itself; list2cmdline quoting would break it.
+        return f'explorer /select,"{path}"'
+    if platform == "darwin":
+        # Always reveal: .app bundles are directories, and `open <dir>` launches them.
+        return ["open", "-R", path]
+    return ["xdg-open", path if is_dir else os.path.dirname(path)]
+
+
 @router.post("/info/open-path")
 def open_path(body: OpenPathRequest):
-    """Open a folder in the system file manager."""
-    path = os.path.abspath(body.path.strip())
+    """Show a folder (or select a file in its folder) in the system file manager.
+
+    Only paths under the servers root or the app's data folders are accepted,
+    and files are never opened, so this can't be used to launch programs.
+    """
+    raw = body.path.strip()
+    if not raw:
+        return JSONResponse({"ok": False, "error": "Path is required"}, status_code=400)
+    path = _resolve(raw)
+    if not _is_under_known_root(path):
+        return JSONResponse(
+            {"ok": False, "error": "Path is outside the servers folder and app data folders"},
+            status_code=403,
+        )
     if not os.path.exists(path):
         return JSONResponse({"ok": False, "error": "Path does not exist"}, status_code=400)
+    cmd = _reveal_command(path, os.path.isdir(path), sys.platform)
     try:
         if sys.platform == "win32":
-            # Use explorer.exe so the window opens in foreground (os.startfile often opens behind)
-            subprocess.Popen(["explorer", path], shell=False)
-        elif sys.platform == "darwin":
-            subprocess.run(["open", path], check=True)
+            subprocess.Popen(cmd, shell=False)
         else:
-            subprocess.run(["xdg-open", path], check=True)
+            subprocess.run(cmd, check=True)
         return {"ok": True}
     except Exception as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)

@@ -1,8 +1,18 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tauri::Manager;
-use tauri_plugin_shell::process::CommandChild;
+use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 use tokio::sync::Mutex;
+
+/// Env var carrying this app's PID to the backend, which exits when the app is
+/// gone (see `_start_parent_watchdog` in backend/main.py).
+const PARENT_PID_ENV: &str = "HSM_PARENT_PID";
+
+/// Prefix of the `get_backend_port` error once the supervisor has given up;
+/// the frontend stops polling when it sees it (src/api/client.ts).
+const BACKEND_FAILED_PREFIX: &str = "BACKEND_FAILED: ";
 
 /// Shared state holding the backend port and auth token once the backend reports ready.
 /// Port uses std::sync::Mutex so both the async runtime and dev-mode thread can set/read it.
@@ -10,6 +20,12 @@ struct BackendState {
     port: Arc<std::sync::Mutex<Option<u16>>>,
     /// Token required for API requests; only set when backend is started by Tauri.
     auth_token: Mutex<Option<String>>,
+    /// Set once the app starts exiting or restarting, before the backend is
+    /// killed. Supervisors never respawn after it is set, and a child spawned
+    /// concurrently is killed instead of stored.
+    exiting: Arc<AtomicBool>,
+    /// Set when the release supervisor stops retrying; returned by `get_backend_port`.
+    failure: std::sync::Mutex<Option<String>>,
 }
 
 /// In dev (debug build): holds the Python process so we can kill it on exit.
@@ -36,20 +52,35 @@ struct BackendChild {
 }
 
 impl BackendChild {
-    #[cfg(windows)]
-    fn replace(&self, child: CommandChild, job: Option<job::JobGuard>) {
-        if let Ok(mut guard) = self.inner.lock() {
-            let _ = guard.child.take();
+    /// Store a freshly spawned child, or kill it if the app has started exiting.
+    /// The flag is checked under the same lock `kill_backend_child` takes, and
+    /// `begin_shutdown` sets the flag before taking it, so a new child is either
+    /// killed here or stored where the shutdown kill will find it.
+    fn store_unless_exiting(&self, child: CommandChild, exiting: &AtomicBool) -> bool {
+        #[cfg(windows)]
+        let job = {
+            let guard = job::assign_to_kill_on_close_job(child.pid());
+            if guard.is_none() {
+                eprintln!("[Tauri] Warning: could not create kill-on-close job object for backend");
+            }
+            guard
+        };
+        let Ok(mut guard) = self.inner.lock() else {
+            let _ = child.kill();
+            return false;
+        };
+        if exiting.load(Ordering::SeqCst) {
+            drop(guard);
+            let _ = child.kill();
+            return false;
+        }
+        guard.child = Some(child);
+        #[cfg(windows)]
+        {
+            // Replacing the old guard closes the previous (already exited) run's job.
             guard.job = job;
-            guard.child = Some(child);
         }
-    }
-    #[cfg(not(windows))]
-    fn replace(&self, child: CommandChild) {
-        if let Ok(mut guard) = self.inner.lock() {
-            let _ = guard.child.take();
-            guard.child = Some(child);
-        }
+        true
     }
 }
 
@@ -86,6 +117,263 @@ fn kill_backend_child<R: tauri::Runtime>(app: &impl tauri::Manager<R>) {
                 let _ = child.kill();
             }
         }
+    }
+}
+
+/// Mark the app as exiting, then kill the backend. Every exit path (window
+/// close, `Exit`, `restart_app`) goes through here so no supervisor respawns
+/// the backend while the app is going away.
+fn begin_shutdown<R: tauri::Runtime>(app: &impl tauri::Manager<R>) {
+    if let Some(state) = app.try_state::<Arc<BackendState>>() {
+        state.exiting.store(true, Ordering::SeqCst);
+    }
+    kill_backend_child(app);
+}
+
+// ---------------------------------------------------------------------------
+// Release-mode respawn policy
+// ---------------------------------------------------------------------------
+mod respawn {
+    use std::time::Duration;
+
+    pub const INITIAL_BACKOFF: Duration = Duration::from_millis(500);
+    pub const MAX_BACKOFF: Duration = Duration::from_secs(10);
+    /// A run that stayed up this long *after reporting ready* was healthy: its
+    /// exit resets the failure count, so a crash after hours restarts quickly.
+    /// Measured from ready, not spawn, so a slow import (30 s+ with an addon
+    /// wheel) followed by a crash right after ready can't reset the count.
+    pub const HEALTHY_UPTIME: Duration = Duration::from_secs(30);
+    /// Failed runs in a row (spawn errors included) before giving up.
+    pub const MAX_CONSECUTIVE_FAILURES: u32 = 6;
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub enum Decision {
+        RetryAfter(Duration),
+        GiveUp,
+    }
+
+    #[derive(Default)]
+    pub struct Policy {
+        consecutive_failures: u32,
+    }
+
+    impl Policy {
+        /// Decide what to do after a run ends. `up_since_ready` is how long the
+        /// run lasted after reporting ready, or `None` if it never did.
+        pub fn on_exit(&mut self, up_since_ready: Option<Duration>) -> Decision {
+            if up_since_ready.is_some_and(|d| d >= HEALTHY_UPTIME) {
+                self.consecutive_failures = 0;
+            }
+            self.consecutive_failures += 1;
+            if self.consecutive_failures >= MAX_CONSECUTIVE_FAILURES {
+                Decision::GiveUp
+            } else {
+                Decision::RetryAfter(backoff(self.consecutive_failures))
+            }
+        }
+
+        pub fn consecutive_failures(&self) -> u32 {
+            self.consecutive_failures
+        }
+    }
+
+    /// 500 ms, 1 s, 2 s, 4 s, 8 s, then 10 s.
+    pub fn backoff(failures: u32) -> Duration {
+        let shift = failures.saturating_sub(1).min(16);
+        INITIAL_BACKOFF.saturating_mul(1u32 << shift).min(MAX_BACKOFF)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn backoff_doubles_from_500ms_and_caps_at_10s() {
+            let ms: Vec<u128> = (1..=8).map(|n| backoff(n).as_millis()).collect();
+            assert_eq!(ms, vec![500, 1000, 2000, 4000, 8000, 10_000, 10_000, 10_000]);
+            assert_eq!(backoff(u32::MAX), MAX_BACKOFF);
+        }
+
+        #[test]
+        fn rapid_failures_back_off_then_give_up() {
+            let mut p = Policy::default();
+            let mut delays = Vec::new();
+            // Ends on the first GiveUp.
+            while let Decision::RetryAfter(d) = p.on_exit(None) {
+                delays.push(d.as_millis());
+            }
+            assert_eq!(delays, vec![500, 1000, 2000, 4000, 8000]);
+            assert_eq!(p.consecutive_failures(), MAX_CONSECUTIVE_FAILURES);
+        }
+
+        #[test]
+        fn ready_but_short_lived_runs_still_count_as_failures() {
+            let mut p = Policy::default();
+            for _ in 0..MAX_CONSECUTIVE_FAILURES - 1 {
+                assert!(matches!(
+                    p.on_exit(Some(Duration::from_secs(5))),
+                    Decision::RetryAfter(_)
+                ));
+            }
+            assert_eq!(p.on_exit(Some(Duration::from_secs(5))), Decision::GiveUp);
+        }
+
+        #[test]
+        fn healthy_run_resets_the_count() {
+            let mut p = Policy::default();
+            for _ in 0..MAX_CONSECUTIVE_FAILURES - 1 {
+                let _ = p.on_exit(None);
+            }
+            assert_eq!(
+                p.on_exit(Some(HEALTHY_UPTIME)),
+                Decision::RetryAfter(INITIAL_BACKOFF)
+            );
+            assert_eq!(p.consecutive_failures(), 1);
+        }
+
+        #[test]
+        fn never_ready_runs_are_never_healthy() {
+            let mut p = Policy::default();
+            for _ in 0..MAX_CONSECUTIVE_FAILURES - 1 {
+                let _ = p.on_exit(None);
+            }
+            assert_eq!(p.on_exit(None), Decision::GiveUp);
+        }
+
+        #[test]
+        fn slow_start_then_crash_after_ready_still_gives_up() {
+            // 40 s import, then a crash 1 s after ready, every time: total
+            // uptime passes HEALTHY_UPTIME but time since ready never does.
+            let mut p = Policy::default();
+            let mut runs = 0;
+            while let Decision::RetryAfter(_) = p.on_exit(Some(Duration::from_secs(1))) {
+                runs += 1;
+                assert!(runs < 100, "never gave up");
+            }
+            assert_eq!(p.consecutive_failures(), MAX_CONSECUTIVE_FAILURES);
+        }
+    }
+}
+
+/// Sleep without blocking an async worker (the tokio `time` feature isn't enabled).
+async fn sleep(d: Duration) {
+    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
+}
+
+fn spawn_sidecar<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    token: Option<&str>,
+) -> Result<(tauri::async_runtime::Receiver<CommandEvent>, CommandChild), String> {
+    let mut cmd = app
+        .shell()
+        .sidecar("server-manager-backend")
+        .map_err(|e| format!("could not create sidecar command: {e}"))?;
+    if let Some(t) = token {
+        cmd = cmd.env("HYTALE_BACKEND_TOKEN", t);
+    }
+    cmd = cmd.env(PARENT_PID_ENV, std::process::id().to_string());
+    cmd.spawn().map_err(|e| e.to_string())
+}
+
+/// Release: run the bundled sidecar and restart it when it exits, with
+/// exponential backoff. After `MAX_CONSECUTIVE_FAILURES` failed runs in a row
+/// it stops and records why, which `get_backend_port` reports to the UI.
+async fn supervise_sidecar<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: Arc<BackendState>) {
+    use respawn::Decision;
+
+    let mut policy = respawn::Policy::default();
+    let mut delay = Duration::ZERO;
+    loop {
+        if !delay.is_zero() {
+            sleep(delay).await;
+        }
+        if state.exiting.load(Ordering::SeqCst) {
+            return;
+        }
+        let token = state.auth_token.lock().await.clone();
+        let (mut rx, child) = match spawn_sidecar(&app, token.as_deref()) {
+            Ok(pair) => pair,
+            Err(e) => {
+                eprintln!("[Tauri] Failed to spawn backend: {e}");
+                match policy.on_exit(None) {
+                    Decision::RetryAfter(d) => {
+                        delay = d;
+                        continue;
+                    }
+                    Decision::GiveUp => {
+                        record_backend_failure(&state, policy.consecutive_failures());
+                        return;
+                    }
+                }
+            }
+        };
+        let Some(backend) = app.try_state::<BackendChild>() else {
+            let _ = child.kill();
+            return;
+        };
+        if !backend.store_unless_exiting(child, &state.exiting) {
+            return;
+        }
+
+        let mut ready_at: Option<Instant> = None;
+        let mut saw_terminated = false;
+        while let Some(event) = rx.recv().await {
+            match event {
+                CommandEvent::Stdout(line_bytes) => {
+                    let line = String::from_utf8_lossy(&line_bytes);
+                    if let Some(port_str) = line.trim().strip_prefix("BACKEND_READY:") {
+                        if let Ok(port_num) = port_str.parse::<u16>() {
+                            *state.port.lock().unwrap() = Some(port_num);
+                            ready_at.get_or_insert_with(Instant::now);
+                            println!("[Tauri] Backend ready on port {port_num}");
+                        }
+                    }
+                }
+                CommandEvent::Terminated(_) => {
+                    saw_terminated = true;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        if !saw_terminated {
+            // Stream ended without explicit process termination. Keep current port/state.
+            // This avoids false "backend exited" restarts that can cause frontend disconnects.
+            eprintln!(
+                "[Tauri] Backend event stream ended without termination event; not restarting."
+            );
+            return;
+        }
+        *state.port.lock().unwrap() = None;
+        if state.exiting.load(Ordering::SeqCst) {
+            // Our own shutdown kill: the app is exiting, don't bring it back.
+            return;
+        }
+        match policy.on_exit(ready_at.map(|t| t.elapsed())) {
+            Decision::RetryAfter(d) => {
+                eprintln!(
+                    "[Tauri] Backend process exited; restarting in {} ms...",
+                    d.as_millis()
+                );
+                delay = d;
+            }
+            Decision::GiveUp => {
+                record_backend_failure(&state, policy.consecutive_failures());
+                return;
+            }
+        }
+    }
+}
+
+fn record_backend_failure(state: &BackendState, failures: u32) {
+    let msg = format!(
+        "{BACKEND_FAILED_PREFIX}The backend crashed or failed to start {failures} times in a \
+         row, so it was not restarted again. Restart the app; if this keeps happening, \
+         please report it."
+    );
+    eprintln!("[Tauri] {msg}");
+    if let Ok(mut f) = state.failure.lock() {
+        *f = Some(msg);
     }
 }
 
@@ -165,11 +453,13 @@ mod job {
 /// Tauri command: return the backend port (or 0 if not ready yet).
 #[tauri::command]
 async fn get_backend_port(state: tauri::State<'_, Arc<BackendState>>) -> Result<u16, String> {
-    state
-        .port
-        .lock()
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "Backend not ready yet".into())
+    if let Some(port) = *state.port.lock().map_err(|e| e.to_string())? {
+        return Ok(port);
+    }
+    if let Some(msg) = state.failure.lock().map_err(|e| e.to_string())?.clone() {
+        return Err(msg);
+    }
+    Err("Backend not ready yet".into())
 }
 
 /// Tauri command: return the backend auth token (for API requests). Empty when not running under Tauri or auth disabled.
@@ -180,8 +470,11 @@ async fn get_backend_auth_token(state: tauri::State<'_, Arc<BackendState>>) -> R
 }
 
 /// Relaunch the whole app (used after addon install / explicit restart).
+/// Sync commands run on the main thread, where `restart()` skips the
+/// ExitRequested/Exit events, so shut the backend down here first.
 #[tauri::command]
 fn restart_app(app: tauri::AppHandle) {
+    begin_shutdown(&app);
     app.restart();
 }
 
@@ -199,9 +492,12 @@ pub fn run() {
                 bytes.iter().map(|b| format!("{:02x}", b)).collect()
             };
             let port = Arc::new(std::sync::Mutex::new(None));
+            let exiting = Arc::new(AtomicBool::new(false));
             let state = Arc::new(BackendState {
                 port: port.clone(),
                 auth_token: Mutex::new(Some(auth_token.clone())),
+                exiting: exiting.clone(),
+                failure: std::sync::Mutex::new(None),
             });
             app.manage(state.clone());
 
@@ -231,6 +527,9 @@ pub fn run() {
                     use std::io::{BufRead, BufReader};
                     use std::process::{Command, Stdio};
                     loop {
+                        if exiting.load(Ordering::SeqCst) {
+                            break;
+                        }
                         *port.lock().unwrap() = None;
                         let mut cmd = Command::new(if cfg!(windows) { "py" } else { "python3" });
                         cmd.current_dir(&backend_dir)
@@ -246,6 +545,7 @@ pub fn run() {
                             }
                         }
                         cmd.env("HYTALE_BACKEND_TOKEN", &auth);
+                        cmd.env(PARENT_PID_ENV, std::process::id().to_string());
                         if cfg!(windows) {
                             cmd.args(["-3", "main.py"]);
                         } else {
@@ -260,139 +560,70 @@ pub fn run() {
                             }
                         };
                         let stdout = child.stdout.take();
-                        *dev_child.child.lock().unwrap() = Some(child);
+                        {
+                            // Same check-under-lock as BackendChild::store_unless_exiting.
+                            let mut guard = dev_child.child.lock().unwrap();
+                            if exiting.load(Ordering::SeqCst) {
+                                let _ = child.kill();
+                                break;
+                            }
+                            *guard = Some(child);
+                        }
                         if let Some(stdout) = stdout {
+                            // Bytes, not lines(): dev Python on Windows writes the
+                            // codepage to a pipe, and lines() stops at the first
+                            // non-UTF-8 line. Keep reading to EOF after READY too,
+                            // so the backend's later stdout writes never hit a
+                            // closed pipe.
                             let reader = BufReader::new(stdout);
-                            for line in reader.lines().filter_map(Result::ok) {
+                            for chunk in reader.split(b'\n').map_while(Result::ok) {
+                                let line = String::from_utf8_lossy(&chunk);
                                 if let Some(port_str) = line.trim().strip_prefix("BACKEND_READY:") {
                                     if let Ok(port_num) = port_str.parse::<u16>() {
                                         *port.lock().unwrap() = Some(port_num);
                                         println!("[Tauri] Backend ready on port {port_num}");
-                                        break;
                                     }
                                 }
                             }
                         }
-                        let child = dev_child.child.lock().unwrap().take();
-                        if let Some(mut c) = child {
-                            let _ = c.wait();
+                        // Wait for exit while the child stays in DevBackendChild, so
+                        // kill_backend_child can still reach it during shutdown.
+                        loop {
+                            {
+                                let mut guard = dev_child.child.lock().unwrap();
+                                match guard.as_mut().map(|c| c.try_wait()) {
+                                    None => break, // taken and killed by kill_backend_child
+                                    Some(Ok(None)) => {}
+                                    Some(_) => {
+                                        guard.take();
+                                        break;
+                                    }
+                                }
+                            }
+                            std::thread::sleep(Duration::from_millis(250));
+                        }
+                        if exiting.load(Ordering::SeqCst) {
+                            break;
                         }
                         eprintln!("[Tauri] Backend process exited; restarting...");
-                        std::thread::sleep(std::time::Duration::from_millis(500));
+                        std::thread::sleep(Duration::from_millis(500));
                     }
                 });
                 return Ok(());
             }
 
-            // Release: spawn the bundled sidecar backend (restarted automatically if it exits)
-            let shell = app.shell();
-            let sidecar = match shell.sidecar("server-manager-backend") {
-                Ok(s) => s.env("HYTALE_BACKEND_TOKEN", &auth_token),
-                Err(e) => {
-                    eprintln!("[Tauri] Failed to create sidecar command: {e}");
-                    return Ok(());
-                }
-            };
-
-            let (first_rx, child) = match sidecar.spawn() {
-                Ok(pair) => pair,
-                Err(e) => {
-                    eprintln!("[Tauri] Failed to spawn backend: {e}");
-                    return Ok(());
-                }
-            };
-
-            #[cfg(windows)]
-            let job_guard = {
-                let guard = job::assign_to_kill_on_close_job(child.pid());
-                if guard.is_none() {
-                    eprintln!(
-                        "[Tauri] Warning: could not create kill-on-close job object for backend"
-                    );
-                }
-                guard
-            };
-
+            // Release: the bundled sidecar, supervised (restarted with backoff if it exits).
             #[cfg(windows)]
             let inner = BackendChildInner {
-                child: Some(child),
-                job: job_guard,
+                child: None,
+                job: None,
             };
             #[cfg(not(windows))]
-            let inner = BackendChildInner {
-                child: Some(child),
-            };
-
+            let inner = BackendChildInner { child: None };
             app.manage(BackendChild {
                 inner: std::sync::Mutex::new(inner),
             });
-
-            let state_clone = state.clone();
-            let app_handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                use tauri_plugin_shell::process::CommandEvent;
-                let mut rx = first_rx;
-                loop {
-                    let mut saw_terminated = false;
-                    while let Some(event) = rx.recv().await {
-                        match event {
-                            CommandEvent::Stdout(line_bytes) => {
-                                let line = String::from_utf8_lossy(&line_bytes);
-                                if let Some(port_str) = line.trim().strip_prefix("BACKEND_READY:") {
-                                    if let Ok(port_num) = port_str.parse::<u16>() {
-                                        *state_clone.port.lock().unwrap() = Some(port_num);
-                                        println!("[Tauri] Backend ready on port {port_num}");
-                                    }
-                                }
-                            }
-                            CommandEvent::Terminated(_) => {
-                                saw_terminated = true;
-                                break;
-                            }
-                            _ => {}
-                        }
-                    }
-                    if !saw_terminated {
-                        // Stream ended without explicit process termination. Keep current port/state.
-                        // This avoids false "backend exited" restarts that can cause frontend disconnects.
-                        eprintln!(
-                            "[Tauri] Backend event stream ended without termination event; not restarting."
-                        );
-                        break;
-                    }
-                    // Backend process exited (crash or normal) – clear port and restart
-                    *state_clone.port.lock().unwrap() = None;
-                    eprintln!("[Tauri] Backend process exited; restarting...");
-                    let shell = app_handle.shell();
-                    let token = state_clone.auth_token.lock().await.clone();
-                    let mut sidecar = match shell.sidecar("server-manager-backend") {
-                        Ok(s) => s,
-                        Err(e) => {
-                            eprintln!("[Tauri] Failed to create sidecar: {e}");
-                            break;
-                        }
-                    };
-                    if let Some(t) = &token {
-                        sidecar = sidecar.env("HYTALE_BACKEND_TOKEN", t);
-                    }
-                    let (new_rx, new_child) = match sidecar.spawn() {
-                        Ok(pair) => pair,
-                        Err(e) => {
-                            eprintln!("[Tauri] Failed to spawn backend: {e}");
-                            break;
-                        }
-                    };
-                    #[cfg(windows)]
-                    let new_job = job::assign_to_kill_on_close_job(new_child.pid());
-                    if let Some(backend) = app_handle.try_state::<BackendChild>() {
-                        #[cfg(windows)]
-                        backend.replace(new_child, new_job);
-                        #[cfg(not(windows))]
-                        backend.replace(new_child);
-                    }
-                    rx = new_rx;
-                }
-            });
+            tauri::async_runtime::spawn(supervise_sidecar(app.handle().clone(), state.clone()));
 
             Ok(())
         })
@@ -401,13 +632,15 @@ pub fn run() {
             get_backend_auth_token,
             restart_app
         ])
-        // Backend is killed gracefully in ExitRequested, and again in Exit as a
-        // safety net. The Job Object (Windows) handles the truly catastrophic cases.
+        // Backend is killed in ExitRequested, and again in Exit as a safety net;
+        // the exiting flag is set first so the supervisor doesn't respawn it. The
+        // Job Object (Windows) and the backend's parent watchdog (POSIX, see
+        // backend/main.py) handle the catastrophic cases.
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app_handle, event| match event {
             tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
-                kill_backend_child(app_handle);
+                begin_shutdown(app_handle);
             }
             _ => {}
         });
