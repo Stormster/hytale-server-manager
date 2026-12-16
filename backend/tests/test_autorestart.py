@@ -68,6 +68,7 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(ar, "_holds", {})
     monkeypatch.setattr(ar, "_global_hold_stamp", 0)
     monkeypatch.setattr(ar, "_busy", {})
+    monkeypatch.setattr(ar, "_forgotten", set())
     monkeypatch.setattr(ar, "_shutting_down", False)
     monkeypatch.setattr(ar, "_starter", None)
     monkeypatch.setattr(ar, "BACKOFF_SECONDS", (0.2, 0.2, 0.2, 0.2, 0.2))
@@ -243,6 +244,7 @@ def test_console_stop_with_nonzero_exit_is_not_a_crash(env):
 
 def test_crash_during_update_is_not_restarted(env):
     updater._set_update_in_progress("__update_all__")
+    updater._set_update_targets({"A"})
     env.start("A", crasher(after=0.2))
     env.wait(lambda: "A" in server_svc._per_instance_exit, what="exit")
     env.settle()
@@ -588,6 +590,12 @@ def test_crash_reported_after_a_hold_is_not_restarted(env, monkeypatch, how):
         settings.set_active_instance("A")
         assert mods_api._running_or_hold("A") is False
     release.set()
+    if how == "rename":
+        # Renamed away: the old name is forgotten, its late report adds nothing.
+        env.settle()
+        assert env.types() == [] and env.state("A") is None
+        assert not server_svc.is_instance_running("B")
+        return
     env.wait(lambda: "crashed" in env.types(), what="crash report")
     env.settle()
     assert "restarting" not in env.types()
@@ -656,9 +664,9 @@ def test_refused_operation_keeps_crash_restarts_on(env, monkeypatch, how):
 
 
 def test_manual_backup_postpones_a_due_restart(env):
-    env.start("A", crasher(), stays_up())
-    env.wait(lambda: "crashed" in env.types(), what="crash")
-    with ar.postponing("A"):
+    with ar.postponing("A"):  # before the crash: no race with the 0.2 s backoff
+        env.start("A", crasher(), stays_up())
+        env.wait(lambda: "crashed" in env.types(), what="crash")
         env.wait(lambda: env.state("A")["postponed_reason"] == "backing_up", what="postponed")
         gen = ar._states["A"].generation
         env.wait(lambda: ar._states["A"].generation >= gen + 2, what="two more postponements")
@@ -675,13 +683,23 @@ def test_manual_backup_postpones_a_due_restart(env):
 @pytest.mark.parametrize("updating", ["A", "__update_all__", ""])
 def test_crash_during_its_own_update_is_not_restarted(env, updating):
     updater._set_update_in_progress(updating)
+    if updating == "__update_all__":
+        updater._set_update_targets({"A"})  # update-all picked A
     env.start("A", crasher(after=0.2))
     env.settle()
     assert env.types() == []
 
 
-def test_crash_during_another_instances_update_waits_then_restarts(env):
-    updater._set_update_in_progress("B")
+@pytest.mark.parametrize("update", ["B", "update_all_of_B", "update_all_picking"])
+def test_crash_during_another_instances_update_waits_then_restarts(env, update):
+    """A crash of A during an update that doesn't touch A is a crash: reported,
+    and restarted once the update ends."""
+    if update == "B":
+        updater._set_update_in_progress("B")
+    else:
+        updater._set_update_in_progress("__update_all__")
+        if update == "update_all_of_B":
+            updater._set_update_targets({"B"})  # else: targets not picked yet
     env.start("A", crasher(), stays_up())
     env.wait(lambda: "crashed" in env.types(), what="crash")
     env.wait(lambda: env.state("A")["postponed_reason"] == "updating", what="postponed")
@@ -743,3 +761,96 @@ def test_event_ids_from_an_earlier_backend_replay_everything():
             ar.unsubscribe(queue)
     finally:
         loop.close()
+
+
+def test_exit_code_8_relaunch_respects_a_hold(env, monkeypatch):
+    """Exit code 8: between the JVM's exit and the relaunch's reservation the
+    server doesn't count as running, so a mod change (or restore, delete,
+    rename) can pass its check there. The relaunch must then stay down."""
+    from api import mods as mods_api
+
+    marker = env.root / "relaunched"
+    script = f"""
+        import os, sys
+        print("ready", flush=True)
+        if not os.path.exists({str(marker)!r}):
+            open({str(marker)!r}, "w").close()
+            sys.exit(8)
+        for line in sys.stdin:
+            pass
+        """
+    entered, release = threading.Event(), threading.Event()
+    real_write = server_svc._write_running_registry
+
+    def write():
+        # The worker's write after the exit-8 process is unregistered.
+        if marker.exists() and "A" not in server_svc._server_processes and not entered.is_set():
+            entered.set()
+            assert release.wait(10)
+        real_write()
+
+    monkeypatch.setattr(server_svc, "_write_running_registry", write)
+    env.start("A", script, stays_up())
+    assert entered.wait(10)
+    settings.set_active_instance("A")
+    assert mods_api._running_or_hold("A") is False  # passes: A isn't running
+    release.set()
+    env.settle()
+    assert env.lines["A"].count("ready") == 1
+    assert any("Not restarting for the update" in line for line in env.lines["A"])
+    assert not server_svc.is_instance_running("A")
+    assert env.types() == []  # exit code 8: not a crash
+
+
+def test_stop_restarting_as_the_restart_fires_doesnt_hold_the_new_run(env):
+    """ "Stop restarting" clicked while the restart is already starting: it
+    finds the server running, so the restarted server's next crash is still
+    restarted."""
+    entered, gate = threading.Event(), threading.Event()
+
+    def starter(name, out, done):
+        if not entered.is_set():
+            entered.set()
+            assert gate.wait(10)
+        return server_svc.start(name, on_output=out, on_done=done, auto_restart=True) is not None
+
+    ar.set_starter(starter)
+    env.start("A", crasher(), crasher(after=0.3), stays_up())
+    assert entered.wait(10)
+    result = []
+    t = threading.Thread(target=lambda: result.append(ar.cancel("A")))
+    t.start()
+    time.sleep(0.2)  # let it queue on the lock _fire holds (if it ran later: same outcome)
+    gate.set()
+    t.join(10)
+    assert result == [False]
+    env.wait_ready("A", 3)
+    assert env.types().count("restarting") == 2
+    assert ar._holds.get("A", []) == []
+
+
+def test_late_exit_of_a_deleted_instance_leaves_no_state(env):
+    from services import instances as inst_svc
+
+    release = _exit_report_held(env)
+    inst_svc.delete_instance("A", delete_files=True)
+    release.set()
+    env.settle()
+    assert env.types() == [] and env.state("A") is None
+    assert not (env.root / "A").exists()
+
+
+def test_refused_operation_keeps_a_pending_restart(env, monkeypatch):
+    """A restore refused (here: another backend still stops the server) must
+    not cancel the restart that was pending."""
+    monkeypatch.setattr(ar, "BACKOFF_SECONDS", (1.0,) * 5)
+    env.start("A", crasher(), stays_up())
+    env.wait(lambda: env.state("A") and env.state("A")["restart_pending"], what="pending")
+
+    def refuse():
+        raise ValueError("stopping elsewhere")
+
+    with pytest.raises(ValueError):
+        ar.hold_checked("A", "restore", refuse)
+    assert env.state("A")["restart_pending"] and "restart_cancelled" not in env.types()
+    env.wait_ready("A", 2)

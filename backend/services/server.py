@@ -1000,6 +1000,24 @@ def start(
                             # because the JVM used its restart-for-update code.
                             break
                         _starting.add(inst)
+                    # Reserved first, then the hold check (outside _server_lock,
+                    # autorestart's lock comes first): a restore, delete, rename
+                    # or mod change that saw the server not running between the
+                    # exit and this point holds it, and the JVM stays down.
+                    try:
+                        held = autorestart.is_held(inst, run_stamp)
+                    except Exception as exc:
+                        print(f"[server] Hold check failed: {exc}", file=sys.stderr, flush=True)
+                        held = False
+                    if held:
+                        with _server_lock:
+                            _starting.discard(inst)
+                        if on_output:
+                            on_output(
+                                "[Launcher] Not restarting for the update: the server was "
+                                "stopped or its files are being changed."
+                            )
+                        break
                     if on_output:
                         on_output("[Launcher] Server requested restart for update. Restarting...")
                     continue

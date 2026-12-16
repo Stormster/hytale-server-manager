@@ -129,6 +129,9 @@ _holds: dict[str, list[Hold]] = {}
 _global_hold_stamp = 0  # Stop All: holds every run reserved before it
 # Instances whose files are being copied (manual backup): restarts wait.
 _busy: dict[str, int] = {}
+# Deleted or renamed away: a late exit report creates no state (no stale
+# /status entry). A manual start under that name again clears it.
+_forgotten: set[str] = set()
 # Starts the server for a restart; api/server.py installs one that reattaches
 # the console. Returns True when the start was accepted.
 Starter = Callable[[str, OutputCb, DoneCb], bool]
@@ -194,13 +197,18 @@ def _update_in_progress() -> bool:
 
 def _update_covers(instance_name: str) -> bool:
     """An update that may stop or touch this instance: its own, an update of
-    all instances, or one whose instance is unknown (""). An update of another
-    instance does not make this one's crash a non-crash (it only postpones the
-    restart, see _postpone_reason)."""
+    all instances that picked this one, or one whose instance is unknown ("").
+    Any other update does not make this one's crash a non-crash (it only
+    postpones the restart, see _postpone_reason)."""
     from services import updater as updater_svc
 
     value = updater_svc.get_update_in_progress()
-    return value is not None and value in (instance_name, "__update_all__", "")
+    if value is None:
+        return False
+    if value == "__update_all__":
+        targets = updater_svc.get_update_targets()
+        return targets is not None and instance_name in targets
+    return value in (instance_name, "")
 
 
 def _held(instance_name: str, run_stamp: Optional[int]) -> Optional[Hold]:
@@ -232,7 +240,7 @@ def on_server_exit(
     """Called by the server worker when it ends. Schedules a restart for a crash."""
     now = time.time()
     with _lock:
-        if _shutting_down:
+        if _shutting_down or instance_name in _forgotten:
             return
         st = _states.setdefault(instance_name, _State())
         held = _held(instance_name, run_stamp)
@@ -352,6 +360,13 @@ def _postpone_reason(instance_name: str) -> Optional[str]:
     return None
 
 
+def is_held(instance_name: str, run_stamp: Optional[int]) -> bool:
+    """Whether a hold covers the run reserved at run_stamp (the exit-code-8
+    relaunch asks this before it brings the server back)."""
+    with _lock:
+        return _held(instance_name, run_stamp) is not None
+
+
 def _fire(instance_name: str, generation: int) -> None:
     from services import server as server_svc
 
@@ -462,12 +477,19 @@ def hold_checked(
     if not instance_name:
         check()
         return None
-    h = hold(instance_name, reason)
+    with _lock:
+        # Stamp now; cancel the pending restart only once the check passes,
+        # so a refused operation leaves it alone. Meanwhile _fire sees the
+        # hold and won't start the server.
+        h = Hold(instance_name, reason, stamp())
+        _holds.setdefault(instance_name, []).append(h)
     try:
         check()
     except BaseException:
         release(h)
         raise
+    with _lock:
+        _cancel_pending(instance_name, reason)
     return h
 
 
@@ -492,10 +514,14 @@ def cancel(instance_name: Optional[str], reason: str = "user") -> bool:
         return False
     from services import server as server_svc
 
-    want_hold = reason == "stopped" or (
-        reason == "user" and not server_svc.is_instance_running(instance_name)
-    )
     with _lock:
+        # Inside _lock (order: _lock, then _server_lock, as in _fire): a
+        # restart that is firing has reserved the instance by now, so a
+        # "stop restarting" clicked as the countdown ends sees it running and
+        # doesn't hold the restarted server.
+        want_hold = reason == "stopped" or (
+            reason == "user" and not server_svc.is_instance_running(instance_name)
+        )
         if want_hold:
             # The newest Stop/"stop restarting" hold covers every older one.
             kept = [h for h in _holds.get(instance_name, []) if h.reason not in ("stopped", "user")]
@@ -540,6 +566,7 @@ def on_manual_start(instance_name: str, run_stamp: Optional[int] = None) -> None
     """Any accepted start that isn't an auto-restart takes over: cancel, reset,
     and lift the holds set before it."""
     with _lock:
+        _forgotten.discard(instance_name)
         if run_stamp is not None:
             left = [h for h in _holds.get(instance_name, []) if h.stamp > run_stamp]
             if left:
@@ -558,6 +585,7 @@ def on_manual_start(instance_name: str, run_stamp: Optional[int] = None) -> None
 def forget(instance_name: str) -> None:
     """Drop all state of an instance (deleted or renamed)."""
     with _lock:
+        _forgotten.add(instance_name)
         st = _states.pop(instance_name, None)
         if st is not None:
             _clear_pending(st)

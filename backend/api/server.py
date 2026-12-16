@@ -113,6 +113,9 @@ autorestart.set_starter(_auto_restart_start)
 
 @router.get("/status")
 def status():
+    # First: a restart firing during this call then shows as running below
+    # instead of in neither field.
+    auto_restart = autorestart.get_status()
     running_instance = server_svc.get_running_instance()
     running_instances = []
     # Cache resource usage per instance so we don't call get_resource_usage
@@ -187,7 +190,7 @@ def status():
         "stopping_elsewhere": sorted(server_svc.get_servers_stopping_elsewhere()),
         # Crash and auto-restart state per instance (only instances with
         # something to show); see services/autorestart.py.
-        "auto_restart": autorestart.get_status(),
+        "auto_restart": auto_restart,
     }
 
 
