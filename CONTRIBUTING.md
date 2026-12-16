@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- **Node.js** 22.18+ (the script tests import a `.ts` file)
+- **Node.js** 22.22.2+ (the script tests import a `.ts` file, and jsdom 31 needs 22.22.2 or newer)
 - **Rust** (stable) — for Tauri
 - **Python** 3.12+ — for the FastAPI backend
 - On Linux: WebKit/GTK dev packages (see `.github/workflows/build.yml`)

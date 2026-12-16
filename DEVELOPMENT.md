@@ -4,7 +4,7 @@
 
 ## One-time setup
 
-Needs Node 22.18+ (the script tests import a `.ts` file), Python 3.12 and stable Rust.
+Needs Node 22.22.2+ (the script tests import a `.ts` file, and jsdom 31 needs it), Python 3.12 and stable Rust.
 
 ```bash
 cd hytale-server-manager
