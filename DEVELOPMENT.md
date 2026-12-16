@@ -38,10 +38,10 @@ Same tasks via CLI: `.\scripts\hsm.ps1 dev` or `npm run hsm -- dev` (`npm run hs
 
 The backend refuses to start without a token. To run it by hand:
 
-| Goal | Command (from `backend/`) |
-|------|---------|
-| With auth (send `X-Backend-Token`) | `HYTALE_BACKEND_TOKEN=<any string> python main.py` |
-| Without auth, for `npm run dev:vite` in a browser | `HSM_DEV_NO_AUTH=1 python main.py` |
+| Goal | Bash (from `backend/`) | PowerShell (from `backend\`) |
+|------|---------|---------|
+| With auth (send `X-Backend-Token`) | `HYTALE_BACKEND_TOKEN=<any string> python main.py` | `$env:HYTALE_BACKEND_TOKEN='<any string>'; py -3 main.py` |
+| Without auth, for `npm run dev:vite` in a browser | `HSM_DEV_NO_AUTH=1 python main.py` | `$env:HSM_DEV_NO_AUTH='1'; py -3 main.py` |
 
 `HSM_DEV_NO_AUTH=1` works only from source; a built (frozen) backend ignores it.
 CORS allows the Tauri webview origins, plus `http://localhost:1420` when run from source.
