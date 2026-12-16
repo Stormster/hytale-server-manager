@@ -1,0 +1,332 @@
+name: Release
+
+# Builds signed installers + updater artifacts into a DRAFT GitHub release.
+# Nothing reaches users until the owner reviews the draft and clicks Publish:
+# /releases/latest (what the app and old clients read) ignores drafts.
+#
+#   - push of a tag vX.Y.Z (made by `npm run release -- patch|minor|major`) -> draft release
+#   - workflow_dispatch, dry_run=true  -> build + verify, upload Actions artifacts only
+#   - workflow_dispatch, dry_run=false on a vX.Y.Z tag -> same as a tag push (retry)
+#
+# See DEVELOPMENT.md "Releasing".
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: build and verify, upload workflow artifacts, create no release"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  REPO: ${{ github.repository }}
+
+jobs:
+  prepare:
+    name: Check version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.mode.outputs.version }}
+      tag: ${{ steps.mode.outputs.tag }}
+      publish: ${{ steps.mode.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Decide release or dry run
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "$EVENT" = "workflow_dispatch" ] && [ "$DRY_RUN" = "true" ]; then
+            publish=false
+            tag="v$version"
+          else
+            if [ "$REF_TYPE" != "tag" ]; then
+              echo "::error::A real release must run on a vX.Y.Z tag (got $REF_TYPE '$REF_NAME'). Use dry_run, or 'npm run release'."
+              exit 1
+            fi
+            publish=true
+            tag="$REF_NAME"
+          fi
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag '$tag' is not vX.Y.Z."
+            exit 1
+          fi
+          {
+            echo "version=${tag#v}"
+            echo "tag=$tag"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+          echo "Mode: publish=$publish tag=$tag"
+
+      - name: Tag matches package.json, tauri.conf.json, Cargo.toml/lock, config.py
+        run: node scripts/sync-version.js --check "${{ steps.mode.outputs.tag }}"
+
+  create-release:
+    name: Create draft release
+    needs: prepare
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.draft.outputs.release_id }}
+      notes: ${{ steps.draft.outputs.notes }}
+    steps:
+      # One job creates the draft and the builds upload to it by id. Letting each
+      # matrix job create it races and can leave two drafts for one tag.
+      - name: Create or reuse the draft
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          existing="$(gh api --paginate "repos/$REPO/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$TAG\") | \"\(.id) \(.draft)\"" | head -n1)"
+          if [ -n "$existing" ]; then
+            id="${existing% *}"; draft="${existing#* }"
+            if [ "$draft" != "true" ]; then
+              echo "::error::Release $TAG is already published. Bump the version instead of rebuilding a published release."
+              exit 1
+            fi
+            echo "Reusing draft release $id for $TAG"
+          else
+            id="$(gh api -X POST "repos/$REPO/releases" \
+              -f tag_name="$TAG" \
+              -f name="Hytale Server Manager v$VERSION" \
+              -F draft=true -F prerelease=false -F generate_release_notes=true \
+              --jq .id)"
+            echo "Created draft release $id for $TAG"
+          fi
+          echo "release_id=$id" >> "$GITHUB_OUTPUT"
+          # The generated notes also go into latest.json (shown in the app).
+          delim="NOTES_$(openssl rand -hex 8)"
+          {
+            echo "notes<<$delim"
+            gh api "repos/$REPO/releases/$id" --jq .body
+            echo "$delim"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build (${{ matrix.platform }})
+    needs: [prepare, create-release]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
+    strategy:
+      fail-fast: false
+      # One at a time: tauri-action rewrites latest.json by read-merge-replace,
+      # so two jobs finishing together could drop one platform's entries.
+      max-parallel: 1
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+            bundles: nsis
+          - os: ubuntu-22.04 # oldest supported glibc
+            platform: linux
+            bundles: appimage,deb
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            xdg-utils \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: release-${{ matrix.os }}
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Install Python dependencies
+        run: python -m pip install -r backend/requirements.txt
+
+      - name: Build backend sidecar
+        run: npm run build:backend
+
+      - name: Build, sign and upload to the draft
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          # Empty on a dry run: tauri-action then builds without uploading anything.
+          releaseId: ${{ needs.create-release.outputs.release_id }}
+          releaseBody: ${{ needs.create-release.outputs.notes }}
+          args: --bundles ${{ matrix.bundles }}
+          retryAttempts: 1
+
+      - name: Verify updater signatures against the app's public key
+        run: node scripts/verify-updater.mjs signatures src-tauri/target/release/bundle --expect ${{ matrix.bundles }}
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}-bundle
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/nsis/*.sig
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/appimage/*.sig
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/deb/*.sig
+          if-no-files-found: error
+
+  verify-release:
+    name: Verify draft release
+    needs: [prepare, create-release, build]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Download the draft's assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+        run: |
+          mkdir -p assets
+          gh api --paginate "repos/$REPO/releases/$RELEASE_ID/assets?per_page=100" \
+            --jq '.[] | {id, name}' | jq -s . > assets/assets.json
+          jq -r '.[] | "\(.id)\t\(.name)"' assets/assets.json | while IFS=$'\t' read -r id name; do
+            gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$id" > "assets/$name"
+          done
+          ls -la assets
+
+      - name: Expected assets only (NSIS .exe, AppImage, .deb, signatures, latest.json)
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          names="$(jq -r '.[].name' assets/assets.json | sort)"
+          echo "$names"
+          # The Windows name is what README/website links and users expect; keep it stable.
+          for want in "Hytale.Server.Manager_${VERSION}_x64-setup.exe" \
+                      "Hytale.Server.Manager_${VERSION}_x64-setup.exe.sig" latest.json; do
+            grep -qxF "$want" <<< "$names" || { echo "::error::Missing release asset: $want"; exit 1; }
+          done
+          for suffix in "_${VERSION}_amd64.AppImage" "_${VERSION}_amd64.deb"; do
+            for s in "$suffix" "$suffix.sig"; do
+              n="$(awk -v s="$s" 'substr($0, length($0) - length(s) + 1) == s' <<< "$names" | wc -l)"
+              [ "$n" = "1" ] || { echo "::error::Expected exactly one asset ending in $s, found $n"; exit 1; }
+            done
+          done
+          if grep -qi '\.msi' <<< "$names"; then
+            echo "::error::An .msi was uploaded; this project ships NSIS only."
+            exit 1
+          fi
+
+      - name: latest.json covers every platform and verifies
+        run: >-
+          node scripts/verify-updater.mjs latest-json assets/latest.json assets
+          --version "${{ needs.prepare.outputs.version }}"
+
+  virustotal:
+    name: VirusTotal scan
+    needs: [prepare, create-release, verify-release]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    env:
+      # Optional repo secret. Without it every step below is skipped and the job passes.
+      VT_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+    steps:
+      - name: Skip without VIRUSTOTAL_API_KEY
+        if: env.VT_KEY == ''
+        run: echo "::notice::VIRUSTOTAL_API_KEY is not set; skipping the VirusTotal scan."
+
+      - uses: actions/checkout@v5
+        if: env.VT_KEY != ''
+
+      - uses: actions/setup-node@v5
+        if: env.VT_KEY != ''
+        with:
+          node-version: "22"
+
+      - name: Download installers from the draft
+        if: env.VT_KEY != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+        run: |
+          mkdir -p vt
+          gh api --paginate "repos/$REPO/releases/$RELEASE_ID/assets?per_page=100" \
+            --jq '.[] | select(.name | test("(-setup\\.exe|\\.AppImage|\\.deb)$")) | "\(.id)\t\(.name)"' |
+          while IFS=$'\t' read -r id name; do
+            gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$id" > "vt/$name"
+          done
+          ls -la vt
+
+      - name: Scan
+        if: env.VT_KEY != ''
+        env:
+          VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+          # PyInstaller sidecars draw the odd false positive. Report, don't fail:
+          # the counts go into the draft notes for the owner to judge before publishing.
+          VIRUSTOTAL_FAIL_ON_DETECTION: "0"
+        run: node scripts/virustotal-scan.js --dir vt --out vt-links.md --all
+
+      - name: Append the links to the draft's notes
+        if: env.VT_KEY != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          gh api "repos/$REPO/releases/$RELEASE_ID" --jq .body > body.md
+          # Replace an earlier scan section (re-run) instead of stacking them.
+          sed -i '/<!-- virustotal:start -->/,/<!-- virustotal:end -->/d' body.md
+          {
+            echo
+            echo "<!-- virustotal:start -->"
+            sed -e 's/^# /## /' vt-links.md
+            echo "<!-- virustotal:end -->"
+          } >> body.md
+          gh api -X PATCH "repos/$REPO/releases/$RELEASE_ID" \
+            -f tag_name="$TAG" -F body=@body.md --jq .html_url

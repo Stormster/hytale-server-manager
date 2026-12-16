@@ -1,16 +1,33 @@
 #!/usr/bin/env node
 /**
- * VirusTotal scan for release installers (EXE and MSI only).
- * Runs after build; writes release/virustotal-links.md for downloaders.
- * Set VIRUSTOTAL_API_KEY to enable. Fails build on detection when VIRUSTOTAL_FAIL_ON_DETECTION=1 (default).
+ * VirusTotal scan for release installers (.exe, .msi, .AppImage, .deb).
+ *
+ *   node scripts/virustotal-scan.js [--dir <folder>] [--out <file.md>] [--all]
+ *
+ * Defaults: the newest installer of each type under src-tauri/target/release/bundle,
+ * results in release/virustotal-links.md. `--all` scans every installer in --dir
+ * (the release workflow passes the draft release's downloaded assets).
+ *
+ * Set VIRUSTOTAL_API_KEY to enable; without it this exits 0 and does nothing.
+ * Fails on detection unless VIRUSTOTAL_FAIL_ON_DETECTION=0. Report links use the
+ * file's SHA-256, computed here, so a link is valid even if the analysis is still queued.
  */
 import { readdir, readFile, stat, mkdir, writeFile } from "node:fs/promises";
-import { join, dirname, extname, relative, basename } from "node:path";
+import { createHash } from "node:crypto";
+import { join, dirname, extname, relative, basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, "..");
-const BUNDLE_DIR = join(ROOT, "src-tauri", "target", "release", "bundle");
+
+function argValue(name) {
+  const i = process.argv.indexOf(name);
+  return i >= 0 ? process.argv[i + 1] : undefined;
+}
+const BUNDLE_DIR = resolve(argValue("--dir") ?? join(ROOT, "src-tauri", "target", "release", "bundle"));
+const OUT_PATH = resolve(argValue("--out") ?? join(ROOT, "release", "virustotal-links.md"));
+const SCAN_ALL = process.argv.includes("--all");
+const INSTALLER_EXTS = [".exe", ".msi", ".appimage", ".deb"];
 const VT_API = "https://www.virustotal.com/api/v3";
 const RATE_LIMIT_MS = 15_000; // 4 req/min free tier
 const POLL_INTERVAL_MS = 15_000;
@@ -38,21 +55,37 @@ async function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-async function collectExeAndMsi(dir, list = []) {
+async function collectInstallers(dir, list = []) {
   const entries = await readdir(dir, { withFileTypes: true });
   for (const e of entries) {
     const full = join(dir, e.name);
     if (e.isDirectory()) {
-      await collectExeAndMsi(full, list);
+      await collectInstallers(full, list);
     } else if (e.isFile()) {
-      const ext = extname(e.name).toLowerCase();
-      if (ext === ".exe" || ext === ".msi") list.push(full);
+      if (INSTALLER_EXTS.includes(extname(e.name).toLowerCase())) list.push(full);
     }
   }
   return list;
 }
 
-/** Keep only the newest file per extension (.exe and .msi) by mtime. */
+async function sha256Of(filePath) {
+  return createHash("sha256").update(await readFile(filePath)).digest("hex");
+}
+
+/** An existing VirusTotal report for this exact file, or null. */
+async function existingReport(sha256, apiKey) {
+  const r = await fetch(`${VT_API}/files/${sha256}`, { headers: { "x-apikey": apiKey } });
+  if (r.status === 404) return null;
+  if (!r.ok) return null;
+  const stats = (await r.json()).data?.attributes?.last_analysis_stats;
+  if (!stats) return null;
+  const malicious = stats.malicious ?? 0;
+  const suspicious = stats.suspicious ?? 0;
+  const total = malicious + suspicious + (stats.undetected ?? 0) + (stats.harmless ?? 0);
+  return total > 0 ? { malicious, suspicious, total } : null;
+}
+
+/** Keep only the newest file per extension by mtime. */
 async function keepNewestPerExtension(filePaths) {
   const byExt = new Map();
   for (const p of filePaths) {
@@ -150,20 +183,6 @@ function analysisIdFromUploadResponse(json) {
   return null;
 }
 
-async function getFileIdFromAnalysis(analysisId, apiKey) {
-  const r = await fetch(`${VT_API}/analyses/${analysisId}`, {
-    headers: { "x-apikey": apiKey },
-  });
-  if (!r.ok) return null;
-  const j = await r.json();
-  return (
-    j.meta?.file_info?.sha256 ||
-    j.data?.meta?.file_info?.sha256 ||
-    j.data?.attributes?.sha256 ||
-    null
-  );
-}
-
 async function main() {
   if (!apiKey || apiKey.trim() === "") {
     console.log("Skipping VirusTotal (no VIRUSTOTAL_API_KEY).");
@@ -178,10 +197,11 @@ async function main() {
     process.exit(1);
   }
 
-  let files = await collectExeAndMsi(BUNDLE_DIR);
-  files = await keepNewestPerExtension(files);
+  let files = await collectInstallers(BUNDLE_DIR);
+  if (!SCAN_ALL) files = await keepNewestPerExtension(files);
+  files.sort();
   if (files.length === 0) {
-    console.log("No .exe or .msi found in bundle (e.g. building on non-Windows). Skipping VirusTotal.");
+    console.log(`No installers (${INSTALLER_EXTS.join(", ")}) found in ${BUNDLE_DIR}. Skipping VirusTotal.`);
     process.exit(0);
   }
 
@@ -196,6 +216,16 @@ async function main() {
     const filePath = files[i];
     const name = relative(BUNDLE_DIR, filePath).replace(/\\/g, "/");
     const size = (await stat(filePath)).size;
+    const sha256 = await sha256Of(filePath);
+    const fileUrl = `https://www.virustotal.com/gui/file/${sha256}`;
+
+    const known = await existingReport(sha256, apiKey);
+    if (known) {
+      if (known.malicious > 0) anyMalicious = true;
+      console.log(`  ${name}: already analysed, ${known.malicious}/${known.total} malicious → ${fileUrl}`);
+      rows.push({ name, reportUrl: fileUrl, ...known });
+      continue;
+    }
     console.log(`[VirusTotal] Scanning ${name} (${(size / 1024 / 1024).toFixed(2)} MB)...`);
 
     let uploadJson;
@@ -213,23 +243,25 @@ async function main() {
 
     if (i < files.length - 1) await sleep(RATE_LIMIT_MS);
 
-    const result = await pollAnalysis(analysisId, apiKey);
-    const fileId =
-      result.fileId || (await getFileIdFromAnalysis(analysisId, apiKey));
-    const reportUrl = fileId
-      ? `https://www.virustotal.com/gui/file/${fileId}`
-      : `https://www.virustotal.com/gui/analysis/${analysisId}`;
+    let result;
+    try {
+      result = await pollAnalysis(analysisId, apiKey);
+    } catch (err) {
+      // Queued or slow: the SHA-256 link still shows the result once it is ready.
+      console.warn(`  ${name}: ${err.message}; linking the report page anyway.`);
+      rows.push({ name, reportUrl: fileUrl, malicious: 0, total: 0, pending: true });
+      continue;
+    }
 
     if (result.malicious > 0) anyMalicious = true;
     console.log(
-      `  ${name}: ${result.malicious}/${result.total} malicious, ${result.suspicious} suspicious → ${reportUrl}`
+      `  ${name}: ${result.malicious}/${result.total} malicious, ${result.suspicious} suspicious → ${fileUrl}`
     );
-    rows.push({ name, reportUrl, malicious: result.malicious, total: result.total });
+    rows.push({ name, reportUrl: fileUrl, malicious: result.malicious, total: result.total });
   }
 
-  const releaseDir = join(ROOT, "release");
-  await mkdir(releaseDir, { recursive: true });
-  const mdPath = join(releaseDir, "virustotal-links.md");
+  await mkdir(dirname(OUT_PATH), { recursive: true });
+  const mdPath = OUT_PATH;
   const md = [
     `# VirusTotal scan results – ${pkg.name || "Hytale Server Manager"} v${version}`,
     `Build: ${buildDate}`,
@@ -238,7 +270,7 @@ async function main() {
     "| -------- | ------ |",
     ...rows.map(
       (r) =>
-        `| ${r.name} | [View on VirusTotal](${r.reportUrl}) ${r.malicious > 0 ? `(${r.malicious}/${r.total} engines flagged)` : ""} |`
+        `| ${r.name} | [View on VirusTotal](${r.reportUrl}) ${r.pending ? "(analysis in progress)" : r.malicious > 0 ? `(${r.malicious}/${r.total} engines flagged)` : ""} |`
     ),
     "",
   ].join("\n");
