@@ -59,4 +59,4 @@ These need files that are not in this repo, so they fail for other contributors.
 
 | Repo | `hsm` shortcuts |
 |------|-----------------|
-| [hytale-remote](../hytale-remote) | `hsm remote build` |
+| [hytale-remote](https://github.com/Stormster/Hytale-Remote) | `hsm remote build` |
