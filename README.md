@@ -2,9 +2,9 @@
 
 # Hytale Server Manager
 
-[![Download Latest Release](assets/badges/download.svg)](https://github.com/Stormster/hytale-server-manager/releases/latest)
-[![Installs](assets/badges/installs.svg)](https://github.com/Stormster/hytale-server-manager/releases)
-[![Support on Patreon](assets/badges/patreon.svg)](https://www.patreon.com/c/stormster)
+[![Download Latest Release](https://raw.githubusercontent.com/Stormster/hytale-server-manager/badges/download.svg)](https://github.com/Stormster/hytale-server-manager/releases/latest)
+[![Installs](https://raw.githubusercontent.com/Stormster/hytale-server-manager/badges/installs.svg)](https://github.com/Stormster/hytale-server-manager/releases)
+[![Support on Patreon](https://raw.githubusercontent.com/Stormster/hytale-server-manager/badges/patreon.svg)](https://www.patreon.com/c/stormster)
 
 **Run and manage Hytale dedicated servers from your desktop.**<br>
 Multiple instances, a live console, backups, mods, and port forwarding in one window.

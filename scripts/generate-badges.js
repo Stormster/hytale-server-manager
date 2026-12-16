@@ -8,7 +8,8 @@
  * reads as a normal badge bar.
  *
  * Run with: node scripts/generate-badges.js
- * Regenerated daily by .github/workflows/badges.yml
+ * Set BADGES_OUT_DIR to write somewhere other than assets/badges.
+ * Regenerated daily by .github/workflows/badges.yml into the `badges` branch
  */
 
 import fs from "node:fs";
@@ -18,7 +19,7 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO = process.env.STATS_REPO || "Stormster/hytale-server-manager";
 const INSTALL_BASELINE = Number(process.env.INSTALL_BASELINE ?? 600);
-const OUT_DIR = path.join(__dirname, "..", "assets", "badges");
+const OUT_DIR = process.env.BADGES_OUT_DIR || path.join(__dirname, "..", "assets", "badges");
 
 const HEIGHT = 28;
 const FONT_SIZE = 11;

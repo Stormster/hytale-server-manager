@@ -16,26 +16,40 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: Generate badges
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BADGES_OUT_DIR: ${{ runner.temp }}/badges-out
         run: node scripts/generate-badges.js
 
-      - name: Commit if changed
+      - name: Commit to badges branch if changed
+        env:
+          BADGES_OUT_DIR: ${{ runner.temp }}/badges-out
+          BADGES_WORKTREE: ${{ runner.temp }}/badges-branch
         run: |
-          if git diff --quiet -- assets/badges; then
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git ls-remote --exit-code --heads origin badges >/dev/null 2>&1; then
+            git fetch --depth=1 origin badges
+            git worktree add -B badges "$BADGES_WORKTREE" FETCH_HEAD
+          else
+            git worktree add --orphan -b badges "$BADGES_WORKTREE"
+          fi
+
+          cp "$BADGES_OUT_DIR"/*.svg "$BADGES_WORKTREE"/
+          cd "$BADGES_WORKTREE"
+          git add -A
+          if git diff --cached --quiet; then
             echo "No badge changes"
             exit 0
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/badges
           git commit -m "chore: refresh README badges"
-          git push
+          git push origin badges
