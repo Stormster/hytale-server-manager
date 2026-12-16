@@ -1,7 +1,6 @@
 """Linux firewall detection: never claims a port is blocked without evidence."""
 
 import subprocess
-import sys
 
 import pytest
 from fastapi import FastAPI

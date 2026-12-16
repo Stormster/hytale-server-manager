@@ -7,7 +7,7 @@ from __future__ import annotations
 import uuid
 
 import requests
-from fastapi import APIRouter, HTTPException, UploadFile, File
+from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from services import settings

@@ -6,9 +6,10 @@ import os
 import re
 import subprocess
 import sys
-from fastapi import APIRouter, HTTPException
+from typing import Any, Optional
+
+from fastapi import APIRouter
 from pydantic import BaseModel
-from typing import Optional, Any
 
 from services import settings
 from utils.process import child_env
@@ -106,8 +107,8 @@ class UpdateSettingsRequest(BaseModel):
 def port_check(port: int, exclude_instance: Optional[str] = None):
     """Check if a port is in use (by another instance or system). Returns { in_use, conflict_with? }."""
     try:
-        from services import settings
         from services import server as server_svc
+        from services import settings
     except ImportError:
         return {"in_use": False}
     # 1) Check other instances' stored ports (game + webserver)

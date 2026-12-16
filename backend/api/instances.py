@@ -3,9 +3,9 @@ Instance management API routes – list, create, import, delete, set active.
 """
 
 import os
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from typing import Optional
 
 from services import instances as inst_svc
 from services import settings

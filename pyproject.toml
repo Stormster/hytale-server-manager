@@ -1,0 +1,53 @@
+# Tool configuration for the Python sidecar in backend/. This is not a package:
+# dependencies live in backend/requirements*.in and the sidecar is built by
+# backend/build.spec, which ignores this file.
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["backend"]
+extend-exclude = ["backend/dist", "backend/build"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = [
+    # Line wrapping is the formatter's job; the remaining long lines are strings and comments.
+    "E501",
+    # FastAPI declares File(...), Body(...) and Depends(...) as parameter defaults.
+    "B008",
+    # `raise HTTPException(...)` inside `except` is deliberate; the original error is logged or
+    # not useful to API clients, and chaining it adds nothing.
+    "B904",
+    # `Optional[X]` -> `X | None` is pure churn here (100+ sites) and both spellings are valid.
+    "UP045",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Import-order hacks: these modules set up sys.path, env vars or logging before importing.
+"backend/api/addon_routes.py" = ["E402"]
+# TEMPORARY: fix/graceful-stop is rewriting these three files. Once it has merged, delete this
+# entry and run `ruff check --fix backend` (unused imports, import order, E402 and pyupgrade).
+"backend/main.py" = ["E402", "F401", "I", "UP"]
+"backend/services/server.py" = ["E402", "F401", "I", "UP"]
+"backend/services/updater.py" = ["E402", "F401", "I", "UP", "B007"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["backend"]
+exclude = ["backend/dist/", "backend/build/", "backend/tests/"]
+mypy_path = "backend"
+explicit_package_bases = true
+ignore_missing_imports = true
+check_untyped_defs = false
+# Lenient on purpose: the codebase is mostly unannotated, so these families are either platform
+# differences (os.killpg and select.poll do not exist on Windows), `Optional` narrowing that
+# the runtime already guarantees, or dict-of-mixed-values annotations. Remove codes one at a
+# time as they are cleaned up.
+disable_error_code = [
+    "attr-defined",
+    "union-attr",
+    "assignment",
+    "arg-type",
+    "list-item",
+    "return-value",
+]

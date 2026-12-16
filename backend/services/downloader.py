@@ -7,27 +7,27 @@ servers folder, so it survives across root_dir changes and is shared by the app.
 Credentials stay in root_dir (user's servers folder) as the downloader uses cwd.
 """
 
-import os
 import io
+import os
 import platform
-import sys
 import subprocess
-import zipfile
+import sys
 import threading
-from typing import Callable, Optional
+import zipfile
+from collections.abc import Callable
+from typing import Optional
 
 import requests
 
 from config import (
-    DOWNLOADER_WINDOWS,
+    CREDENTIALS_FILE,
     DOWNLOADER_LINUX,
     DOWNLOADER_LINUX_BY_ARCH,
+    DOWNLOADER_WINDOWS,
     DOWNLOADER_ZIP_URL,
-    CREDENTIALS_FILE,
 )
 from utils.paths import resolve_root
 from utils.process import run_capture, run_in_thread
-
 
 # Handle on the in-flight auth subprocess so the UI can cancel a login that
 # is waiting on the browser instead of forcing a restart of the manager.
@@ -277,6 +277,7 @@ def download_server(
     on_done: Optional[Callable[[int], None]] = None,
 ) -> threading.Thread:
     import sys
+
     from services.settings import get_root_dir
     path = downloader_path()
     print(f"[downloader] Running: {path} (cwd={get_root_dir()})", file=sys.stderr, flush=True)

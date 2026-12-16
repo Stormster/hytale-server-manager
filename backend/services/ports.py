@@ -7,8 +7,8 @@ Enables concurrent servers as long as ports don't overlap.
 
 import os
 
-from services import settings
 from services import server as server_svc
+from services import settings
 
 GAME_PORT_BASE = 5520
 GAME_PORT_MAX = 5600  # 80 slots; webserver goes to 5720
@@ -84,7 +84,7 @@ def get_instance_ports_display(instance_names: list[str], root_dir: str) -> dict
             nitrado_cfg = os.path.join(server_dir, "mods", "Nitrado_WebServer", "config.json")
             if os.path.isfile(nitrado_cfg):
                 try:
-                    with open(nitrado_cfg, "r", encoding="utf-8") as f:
+                    with open(nitrado_cfg, encoding="utf-8") as f:
                         data = json.load(f)
                     w = data.get("BindPort")
                     if isinstance(w, int):

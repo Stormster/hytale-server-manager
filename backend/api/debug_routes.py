@@ -4,7 +4,7 @@ Debug API – log collection for troubleshooting when SSE/frontend fails.
 
 from fastapi import APIRouter
 
-from config import MANAGER_VERSION, GITHUB_REPO
+from config import GITHUB_REPO, MANAGER_VERSION
 
 router = APIRouter()
 
@@ -19,9 +19,9 @@ def recent_logs():
 @router.get("/diagnostics")
 def export_diagnostics():
     """Export support bundle: version, instances summary, recent logs."""
-    from utils.log_buffer import get_recent
-    from services import settings
     from services import instances as instances_svc
+    from services import settings
+    from utils.log_buffer import get_recent
 
     try:
         instance_list = instances_svc.list_instances()

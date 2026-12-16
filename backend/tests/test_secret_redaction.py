@@ -1,4 +1,8 @@
-from utils.secret_redaction import mask_secret, sanitize_remote_connection, sanitize_settings_for_api
+from utils.secret_redaction import (
+    mask_secret,
+    sanitize_remote_connection,
+    sanitize_settings_for_api,
+)
 
 
 def test_mask_secret_short():

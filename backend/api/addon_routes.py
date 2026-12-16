@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import requests
-from fastapi import APIRouter, File, HTTPException, Header, UploadFile
+from fastapi import APIRouter, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
@@ -22,10 +22,10 @@ from services import settings as app_settings
 
 router = APIRouter(prefix="/api/addon", tags=["addon"])
 
-from services.hytalemanager_client import SITE_BASE_URL, request_site_json
+from fastapi import Form
 
 from addon_signature import check_addon_signature
-from fastapi import Form
+from services.hytalemanager_client import request_site_json
 
 ADDON_FILENAME = "experimental_addon.whl"
 ADDON_PLUGIN_ID = "experimental_addon"

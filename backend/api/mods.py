@@ -11,10 +11,10 @@ from fastapi import APIRouter, File, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
+from config import SERVER_DIR
 from services import mods as mods_svc
 from services import server as server_svc
 from utils.paths import resolve_instance
-from config import SERVER_DIR
 
 router = APIRouter()
 
@@ -121,8 +121,8 @@ def ensure_webserver_port():
     server_dir = resolve_instance(SERVER_DIR)
     if not os.path.isdir(server_dir):
         return JSONResponse({"ok": False, "error": "Server not installed."}, status_code=400)
-    from services.settings import get_active_instance, get_instance_port
     from services.nitrado_plugins import _ensure_webserver_config
+    from services.settings import get_active_instance, get_instance_port
     inst = get_active_instance()
     game_port, _ = get_instance_port(inst) if inst else (None, None)
     _ensure_webserver_config(server_dir, force_unique=True, game_port=game_port)

@@ -16,7 +16,8 @@ This module has ZERO project imports: services.settings imports it.
 
 import os
 import sys
-from typing import Mapping, Optional
+from collections.abc import Mapping
+from typing import Optional
 
 APP_DIR_NAME = "HytaleServerManager"
 DATA_DIR_ENV = "HSM_DATA_DIR"

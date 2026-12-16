@@ -9,7 +9,8 @@ https://github.com/nitrado/hytale-plugin-query
 import json
 import os
 import sys
-from typing import Callable, Optional
+from collections.abc import Callable
+from typing import Optional
 
 import requests
 
@@ -26,7 +27,7 @@ def _load_json_or_backup(path: str) -> dict:
     """
     if not os.path.isfile(path):
         return {}
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         raw = f.read()
     try:
         data = json.loads(raw)
@@ -185,7 +186,7 @@ def _pick_unique_webserver_port(server_dir: str) -> int:
             cfg = os.path.join(inst_server, "mods", "Nitrado_WebServer", "config.json")
             if os.path.isfile(cfg):
                 try:
-                    with open(cfg, "r", encoding="utf-8") as f:
+                    with open(cfg, encoding="utf-8") as f:
                         p = json.load(f).get("BindPort")
                         if isinstance(p, int) and WEBSERVER_PORT_BASE <= p <= WEBSERVER_PORT_MAX:
                             used.add(p)

@@ -16,7 +16,8 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Mapping, Optional, Sequence
+from collections.abc import Mapping, Sequence
+from typing import Optional
 
 from utils.process import child_env
 

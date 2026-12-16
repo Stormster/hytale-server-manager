@@ -5,6 +5,7 @@ Config files API routes – read/write server JSON configs, view logs, world con
 import json
 import os
 import re
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
@@ -49,7 +50,7 @@ def read_world_config(world_name: str):
     if not os.path.isfile(path):
         raise HTTPException(status_code=404, detail=f"World '{world_name}' config not found")
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             content = f.read()
         try:
             parsed = json.loads(content)
@@ -97,7 +98,7 @@ def latest_log():
 
     log_path = os.path.join(log_dir, logs[0])
     try:
-        with open(log_path, "r", encoding="utf-8", errors="replace") as f:
+        with open(log_path, encoding="utf-8", errors="replace") as f:
             content = f.read()
         return {"filename": logs[0], "content": content}
     except Exception as exc:
@@ -114,7 +115,7 @@ def read_config(filename: str):
         raise HTTPException(status_code=404, detail=f"{filename} not found")
 
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             content = f.read()
         # Pretty-print JSON
         try:

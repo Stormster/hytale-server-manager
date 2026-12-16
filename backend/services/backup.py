@@ -12,12 +12,12 @@ from typing import Optional
 
 from config import (
     BACKUP_DIR,
+    PATCHLINE_FILE,
     SERVER_DIR,
     VERSION_FILE,
-    PATCHLINE_FILE,
 )
 from utils.atomic_io import atomic_write_json
-from utils.paths import resolve_instance, resolve_instance_by_name, ensure_dir
+from utils.paths import ensure_dir, resolve_instance, resolve_instance_by_name
 
 _META_FILE = "backup_info.json"
 
@@ -58,7 +58,7 @@ class BackupEntry:
 
     def _load_meta(self, meta_path: str):
         try:
-            with open(meta_path, "r", encoding="utf-8") as f:
+            with open(meta_path, encoding="utf-8") as f:
                 data = json.load(f)
             self.backup_type = data.get("type", self.backup_type)
             self.label = data.get("label", self.label)
@@ -362,7 +362,7 @@ def rename_backup(entry: BackupEntry, new_label: str) -> None:
     data = {}
     if os.path.isfile(meta_path):
         try:
-            with open(meta_path, "r", encoding="utf-8") as f:
+            with open(meta_path, encoding="utf-8") as f:
                 data = json.load(f)
         except (OSError, json.JSONDecodeError) as exc:
             # Rewriting from scratch would wipe version provenance – refuse.

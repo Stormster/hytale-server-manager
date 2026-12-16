@@ -4,11 +4,12 @@ Check for manager self-updates via the GitHub Releases API.
 
 import sys
 import threading
-from typing import Callable, Optional
+from collections.abc import Callable
+from typing import Optional
 
 from packaging.version import Version
 
-from config import MANAGER_VERSION, GITHUB_REPO
+from config import GITHUB_REPO, MANAGER_VERSION
 from utils.http_retry import get_json_with_retry
 
 

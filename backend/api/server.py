@@ -5,9 +5,10 @@ Server API routes – start / stop / status / live console SSE.
 import asyncio
 import json
 from collections import deque
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, Body
-from fastapi.responses import StreamingResponse, JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from services import server as server_svc
@@ -25,7 +26,7 @@ class _ConsoleManager:
     MAX_LINES = 5000
 
     def __init__(self):
-        self.buffer: "deque[str]" = deque(maxlen=self.MAX_LINES)
+        self.buffer: deque[str] = deque(maxlen=self.MAX_LINES)
         self.subscribers: list[asyncio.Queue] = []
         self.server_active = False
         self.last_exit_code: int | None = None
@@ -124,7 +125,7 @@ def status():
 
     last_exits = {
         name: {
-            "exit_time": datetime.fromtimestamp(ts, tz=timezone.utc).isoformat(),
+            "exit_time": datetime.fromtimestamp(ts, tz=UTC).isoformat(),
             "exit_code": code,
         }
         for name, (ts, code) in per_instance_exit.items()
@@ -137,7 +138,7 @@ def status():
         "running_instances": running_instances,
         "uptime_seconds": round(uptime, 1) if uptime is not None else None,
         "last_exit_time": (
-            datetime.fromtimestamp(last_exit_time, tz=timezone.utc).isoformat()
+            datetime.fromtimestamp(last_exit_time, tz=UTC).isoformat()
             if last_exit_time is not None else None
         ),
         "last_exit_code": last_exit_code,
@@ -153,8 +154,8 @@ def status():
 
 def _start_preflight(requested: str | None) -> tuple[str | None, JSONResponse | None]:
     """Blocking checks before a start (settings file, updater state)."""
-    from services.settings import get_active_instance
     from services import updater as updater_svc
+    from services.settings import get_active_instance
 
     inst = requested or get_active_instance()
     if not inst:
@@ -292,8 +293,8 @@ async def console(instance: str | None = None):
                     elif event_type == "done":
                         yield f"event: done\ndata: {json.dumps({'code': data})}\n\n"
                         break
-                except asyncio.TimeoutError:
-                    yield f"event: ping\ndata: {{}}\n\n"
+                except TimeoutError:
+                    yield "event: ping\ndata: {}\n\n"
         finally:
             if queue in console_mgr.subscribers:
                 console_mgr.subscribers.remove(queue)

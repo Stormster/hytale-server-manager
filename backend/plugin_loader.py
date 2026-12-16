@@ -12,8 +12,9 @@ import os
 import sys
 import traceback
 import zipfile
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Awaitable, Callable
+from typing import TYPE_CHECKING
 
 from plugin_interface import ExperimentalAddon
 
@@ -139,7 +140,7 @@ def get_installed_experimental_addon_version() -> str | None:
     hytalemanager.com treats missing current_version as 'update always available'.
     """
     path = get_experimental_addon_artifact_path()
-    if path is None or not path.suffix.lower() in (".whl", ".pyz"):
+    if path is None or path.suffix.lower() not in (".whl", ".pyz"):
         return None
     return _read_distribution_version_from_zip(path)
 
@@ -180,7 +181,7 @@ def _load_addon_module(addon_path: Path) -> ExperimentalAddon | None:
         return None
 
 
-def load_experimental_addon(app: "FastAPI") -> bool:
+def load_experimental_addon(app: FastAPI) -> bool:
     """
     Load and register the Experimental addon if present.
 

@@ -42,7 +42,7 @@ def test_latest_log_returns_newest_log(server_dir, client):
     old = logs / "2026-01-01.log"
     new = logs / "2026-01-02.log"
     old.write_text("old run\n", encoding="utf-8")
-    new.write_bytes("new run \xe9\n".encode("utf-8") + b"\xff bad byte\n")
+    new.write_bytes("new run \xe9\n".encode() + b"\xff bad byte\n")
     past = time.time() - 3600
     os.utime(old, (past, past))
     (logs / "notes.txt").write_text("not a log", encoding="utf-8")

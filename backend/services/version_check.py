@@ -13,7 +13,7 @@ from utils.paths import resolve_instance, resolve_instance_by_name
 def read_installed_version() -> str:
     vf = resolve_instance(VERSION_FILE)
     if os.path.isfile(vf):
-        with open(vf, "r") as f:
+        with open(vf) as f:
             return f.read().strip() or "unknown"
     return "unknown"
 
@@ -21,7 +21,7 @@ def read_installed_version() -> str:
 def read_installed_patchline() -> str:
     pf = resolve_instance(PATCHLINE_FILE)
     if os.path.isfile(pf):
-        with open(pf, "r") as f:
+        with open(pf) as f:
             return f.read().strip() or "release"
     return "release"
 
@@ -145,7 +145,7 @@ def get_all_instances_update_status() -> dict:
 def read_version_for_instance(instance_name: str) -> str:
     vf = resolve_instance_by_name(instance_name, VERSION_FILE)
     if os.path.isfile(vf):
-        with open(vf, "r") as f:
+        with open(vf) as f:
             return f.read().strip() or "unknown"
     return "unknown"
 
@@ -153,7 +153,7 @@ def read_version_for_instance(instance_name: str) -> str:
 def read_patchline_for_instance(instance_name: str) -> str:
     pf = resolve_instance_by_name(instance_name, PATCHLINE_FILE)
     if os.path.isfile(pf):
-        with open(pf, "r") as f:
+        with open(pf) as f:
             return f.read().strip() or "release"
     return "release"
 

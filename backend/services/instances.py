@@ -86,7 +86,7 @@ def list_instances() -> list[dict]:
         vf = os.path.join(full, "server_version.txt")
         if os.path.isfile(vf):
             try:
-                with open(vf, "r") as f:
+                with open(vf) as f:
                     version = f.read().strip() or "unknown"
             except Exception:
                 pass
@@ -95,7 +95,7 @@ def list_instances() -> list[dict]:
         pf = os.path.join(full, "server_patchline.txt")
         if os.path.isfile(pf):
             try:
-                with open(pf, "r") as f:
+                with open(pf) as f:
                     patchline = f.read().strip() or "release"
             except Exception:
                 pass
@@ -132,7 +132,7 @@ def list_instances() -> list[dict]:
                 meta = os.path.join(sub_path, meta_file)
                 try:
                     if os.path.isfile(meta):
-                        with open(meta, "r", encoding="utf-8") as f:
+                        with open(meta, encoding="utf-8") as f:
                             data = json.load(f)
                         ts = data.get("created")
                         if ts is not None:

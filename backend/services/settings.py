@@ -61,7 +61,7 @@ def _read_settings_file() -> dict:
     if not os.path.isfile(_SETTINGS_FILE):
         return {}
     try:
-        with open(_SETTINGS_FILE, "r", encoding="utf-8") as f:
+        with open(_SETTINGS_FILE, encoding="utf-8") as f:
             data = json.load(f)
         return data if isinstance(data, dict) else {}
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:

@@ -9,8 +9,8 @@ from typing import Optional
 from fastapi import APIRouter, Body
 from fastapi.responses import StreamingResponse
 
-from services import updater
 from services import downloader as dl
+from services import updater
 
 router = APIRouter()
 
@@ -19,7 +19,7 @@ router = APIRouter()
 def setup_ready():
     """Pre-check before running setup. Returns specific errors for common issues.
     Use a simple GET (no streaming) so we get immediate feedback even when SSE fails."""
-    from services.settings import get_root_dir, get_active_instance
+    from services.settings import get_active_instance, get_root_dir
 
     ok, err = dl.check_downloader_runnable()
     if not ok and err:
@@ -109,8 +109,8 @@ def _sse_stream_for_operation(
                 yield f"event: {event_type}\ndata: {json.dumps(data)}\n\n"
                 if event_type == "done":
                     break
-            except asyncio.TimeoutError:
-                yield f"event: ping\ndata: {{}}\n\n"
+            except TimeoutError:
+                yield "event: ping\ndata: {}\n\n"
 
     return StreamingResponse(generate(), media_type="text/event-stream")
 
@@ -166,8 +166,8 @@ def _sse_stream_for_update_all(graceful: bool = False):
                 yield f"event: {event_type}\ndata: {json.dumps(data)}\n\n"
                 if event_type == "done":
                     break
-            except asyncio.TimeoutError:
-                yield f"event: ping\ndata: {{}}\n\n"
+            except TimeoutError:
+                yield "event: ping\ndata: {}\n\n"
 
     return StreamingResponse(generate(), media_type="text/event-stream")
 

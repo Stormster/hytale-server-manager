@@ -7,7 +7,8 @@ import os
 import subprocess
 import sys
 import threading
-from typing import Callable, Mapping, Optional
+from collections.abc import Callable, Mapping
+from typing import Optional
 
 # Hide console window on Windows when spawning child processes (e.g. Hytale downloader)
 _CREATION_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
