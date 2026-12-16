@@ -251,6 +251,8 @@ def _backend_env(tmp_path, **extra):
     home.mkdir(exist_ok=True)
     env = dict(os.environ, HOME=str(home), APPDATA=str(home), PYTHONDONTWRITEBYTECODE="1")
     env.pop("HSM_PARENT_PID", None)
+    # The backend refuses to start without an auth token (auth_middleware).
+    env["HYTALE_BACKEND_TOKEN"] = "watchdog-test-token"
     # Moving HOME/APPDATA hides the user site-packages; keep deps importable.
     user_site = site.getusersitepackages()
     if os.path.isdir(user_site):
