@@ -6,6 +6,7 @@ import { useAuthStatus } from "@/api/hooks/useAuth";
 import { useAppInfo } from "@/api/hooks/useInfo";
 import { useSettings } from "@/api/hooks/useSettings";
 import { AddServerDialog } from "@/components/AddServerDialog";
+import { AppBackdrop } from "@/components/AppBackdrop";
 import { AppFooter } from "@/components/AppFooter";
 import { AppSidebar, VIEW_LABELS, type ViewName } from "@/components/AppSidebar";
 import { AuthExpiredBanner } from "@/components/AuthExpiredBanner";
@@ -27,18 +28,6 @@ import { RemoteView } from "@/views/RemoteView";
 import { ServerView } from "@/views/ServerView";
 import { SettingsView } from "@/views/SettingsView";
 import { UpdateView } from "@/views/UpdateView";
-
-/**
- * The Hytale art behind the shell: a pre-softened, pre-darkened image (public/bg-backdrop.jpg,
- * no live filter). In the main shell only the translucent sidebar lets it through.
- */
-function AppBackdrop() {
-  return (
-    <div className="hytale-bg" aria-hidden="true">
-      <div className="hytale-bg-image" />
-    </div>
-  );
-}
 
 export default function App() {
   const { data: settings, isLoading, isError, error: settingsError, refetch } = useSettings();

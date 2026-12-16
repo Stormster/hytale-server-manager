@@ -187,7 +187,7 @@ export function ServerAuthModal({ open, onOpenChange, lines, running }: ServerAu
           )}
 
           {persistenceDone && (
-            <div className="flex items-center gap-2 text-emerald-500">
+            <div className="flex items-center gap-2 text-status-running">
               <CheckCircle2 className="h-5 w-5 shrink-0" />
               <span>Credentials saved successfully.</span>
             </div>

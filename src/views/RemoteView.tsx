@@ -7,10 +7,12 @@ import {
   useRemoteConnections,
   useTestRemoteInfo,
 } from "@/api/hooks/useRemote";
+import { FormRow } from "@/components/common/FormRow";
+import { PageHeader } from "@/components/common/PageHeader";
+import { SectionHeader } from "@/components/common/SectionHeader";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 
 export function RemoteView() {
   const { data, refetch } = useRemoteConnections();
@@ -47,137 +49,125 @@ export function RemoteView() {
   };
 
   return (
-    <div className="space-y-6 p-6">
-      <div>
-        <h1 className="text-2xl font-bold">Remote server</h1>
-        <p className="text-sm text-muted-foreground">
-          Dev-only: manage hosted servers via the Hytale Remote plugin. Set HSM_ENABLE_REMOTE=1 to
-          use.
-        </p>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Plug className="h-4 w-4" />
-            Saved connections
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-wrap gap-2">
-          {connections.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No connections saved yet.</p>
-          ) : (
-            connections.map((c) => (
-              <Button
-                key={c.id}
-                size="sm"
-                variant={selected?.id === c.id ? "default" : "outline"}
-                onClick={() => setSelectedId(c.id)}
-              >
-                {c.name}
+    <div className="flex h-full flex-col">
+      <div className="flex-1 overflow-y-auto">
+        <div className="space-y-4 px-6 py-5">
+          <PageHeader
+            title="Remote server"
+            subtitle="Dev-only: manage hosted servers via the Hytale Remote plugin. Set HSM_ENABLE_REMOTE=1 to use."
+            actions={
+              <Button variant="outline" size="sm" onClick={() => refetch()}>
+                Refresh list
               </Button>
-            ))
-          )}
-        </CardContent>
-      </Card>
+            }
+          />
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Globe className="h-4 w-4" />
-            Add connection
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3 max-w-lg">
-          <div className="space-y-1">
-            <Label>Name</Label>
-            <Input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="My hosted server"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label>Server URL</Label>
-            <Input
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-              placeholder="https://host:7003/Stormster/HytaleRemote"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label>API key</Label>
-            <Input
-              type="password"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder="From plugin setup page or /pair"
-            />
-          </div>
-          <Button onClick={handleAdd} disabled={addConn.isPending}>
-            Save connection
-          </Button>
-        </CardContent>
-      </Card>
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+            <div className="space-y-4">
+              <Card className="space-y-3 p-4">
+                <SectionHeader icon={Plug}>Saved connections</SectionHeader>
+                <div className="flex flex-wrap gap-2">
+                  {connections.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">No connections saved yet.</p>
+                  ) : (
+                    connections.map((c) => (
+                      <Button
+                        key={c.id}
+                        size="sm"
+                        variant={selected?.id === c.id ? "default" : "outline"}
+                        onClick={() => setSelectedId(c.id)}
+                      >
+                        {c.name}
+                      </Button>
+                    ))
+                  )}
+                </div>
+              </Card>
 
-      {selected && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Terminal className="h-4 w-4" />
-              Test: {selected.name}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={testInfo.isPending}
-              onClick={() => {
-                testInfo.mutate(selected.id, {
-                  onSuccess: (info) => toast.success(`Connected: ${JSON.stringify(info)}`),
-                  onError: (e) => toast.error((e as Error).message),
-                });
-              }}
-            >
-              Test connection (/info)
-            </Button>
-            <div className="flex flex-wrap gap-2">
-              <Input
-                className="max-w-md font-mono text-sm"
-                value={command}
-                onChange={(e) => setCommand(e.target.value)}
-              />
-              <Button
-                disabled={runCmd.isPending}
-                onClick={() => {
-                  runCmd.mutate(
-                    { connection_id: selected.id, command },
-                    {
-                      onSuccess: (res) => {
-                        setOutput(res.output ?? res.error ?? JSON.stringify(res));
-                        if (res.timed_out) toast.warning("Command timed out on server");
-                      },
-                      onError: (e) => toast.error((e as Error).message),
-                    },
-                  );
-                }}
-              >
-                Run command
-              </Button>
+              {selected && (
+                <Card className="space-y-3 p-4">
+                  <SectionHeader icon={Terminal}>Test: {selected.name}</SectionHeader>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={testInfo.isPending}
+                    onClick={() => {
+                      testInfo.mutate(selected.id, {
+                        onSuccess: (info) => toast.success(`Connected: ${JSON.stringify(info)}`),
+                        onError: (e) => toast.error((e as Error).message),
+                      });
+                    }}
+                  >
+                    Test connection (/info)
+                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Input
+                      aria-label="Command"
+                      className="max-w-md font-mono text-sm"
+                      value={command}
+                      onChange={(e) => setCommand(e.target.value)}
+                    />
+                    <Button
+                      disabled={runCmd.isPending}
+                      onClick={() => {
+                        runCmd.mutate(
+                          { connection_id: selected.id, command },
+                          {
+                            onSuccess: (res) => {
+                              setOutput(res.output ?? res.error ?? JSON.stringify(res));
+                              if (res.timed_out) toast.warning("Command timed out on server");
+                            },
+                            onError: (e) => toast.error((e as Error).message),
+                          },
+                        );
+                      }}
+                    >
+                      Run command
+                    </Button>
+                  </div>
+                  {output && (
+                    <pre className="max-h-48 overflow-auto rounded-md border border-border bg-background p-3 font-mono text-xs">
+                      {output}
+                    </pre>
+                  )}
+                </Card>
+              )}
             </div>
-            {output && (
-              <pre className="max-h-48 overflow-auto rounded-md border bg-muted/30 p-3 text-xs font-mono">
-                {output}
-              </pre>
-            )}
-          </CardContent>
-        </Card>
-      )}
 
-      <Button variant="ghost" size="sm" onClick={() => refetch()}>
-        Refresh list
-      </Button>
+            <Card className="space-y-3 self-start p-4">
+              <SectionHeader icon={Globe}>Add connection</SectionHeader>
+              <FormRow htmlFor="remote-name" label="Name">
+                <Input
+                  id="remote-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="My hosted server"
+                />
+              </FormRow>
+              <FormRow htmlFor="remote-url" label="Server URL">
+                <Input
+                  id="remote-url"
+                  value={baseUrl}
+                  onChange={(e) => setBaseUrl(e.target.value)}
+                  placeholder="https://host:7003/Stormster/HytaleRemote"
+                />
+              </FormRow>
+              <FormRow htmlFor="remote-key" label="API key">
+                <Input
+                  id="remote-key"
+                  type="password"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder="From plugin setup page or /pair"
+                />
+              </FormRow>
+              <Button onClick={handleAdd} disabled={addConn.isPending}>
+                Save connection
+              </Button>
+            </Card>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

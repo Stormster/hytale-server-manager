@@ -2,6 +2,7 @@ import { LogIn } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { subscribeSSE } from "@/api/client";
 import { useInvalidateAuth } from "@/api/hooks/useAuth";
+import { AppBackdrop } from "@/components/AppBackdrop";
 import { AppFooter } from "@/components/AppFooter";
 import { AuthFlowDisplay } from "@/components/AuthFlowDisplay";
 import { Button } from "@/components/ui/button";
@@ -65,20 +66,17 @@ export function AuthRequiredView() {
 
   return (
     <div className="relative flex h-screen w-screen flex-col">
-      <div className="hytale-bg">
-        <div className="hytale-bg-image" />
-        <div className="hytale-bg-overlay" />
-      </div>
+      <AppBackdrop />
       <div className="relative z-0 flex flex-1 items-center justify-center p-6">
         <Card className="w-full max-w-lg">
-          <CardHeader className="text-center">
-            <CardTitle className="text-2xl">Sign in with Hytale</CardTitle>
-            <p className="text-sm text-muted-foreground mt-2">
+          <CardHeader className="space-y-2 p-6 pb-4">
+            <CardTitle className="text-[22px] font-extrabold">Sign in with Hytale</CardTitle>
+            <p className="text-sm font-normal text-muted-foreground">
               You need to authenticate with your Hytale account to download server files and manage
               your servers.
             </p>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-4 p-6 pt-0">
             <Button onClick={handleSignIn} disabled={authRunning} className="w-full gap-2">
               <LogIn className="h-4 w-4" />
               {authRunning ? "Authenticating…" : "Sign in with Hytale"}

@@ -7,6 +7,7 @@ import {
   FolderOpen,
   Info,
   Lock,
+  Package,
   Palette,
   Upload,
 } from "lucide-react";
@@ -17,6 +18,9 @@ import { useMods, useNitradoUpdateStatus, useToggleMod, useUploadMods } from "@/
 import { useServerStatus } from "@/api/hooks/useServer";
 import { useSettings } from "@/api/hooks/useSettings";
 import type { Mod } from "@/api/types";
+import { EmptyState } from "@/components/common/EmptyState";
+import { PageHeader } from "@/components/common/PageHeader";
+import { SectionHeader } from "@/components/common/SectionHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
@@ -48,13 +52,13 @@ const MOD_TYPE_CONFIG: Record<
   pack: {
     label: "Pack",
     icon: Palette,
-    className: "bg-emerald-500/25 text-emerald-400 border border-emerald-500/30",
+    className: "border border-primary/40 bg-primary/10 text-primary",
     title: "Asset Pack only — textures, models, sounds, behavior definitions",
   },
   plugin_pack: {
     label: "Plugin + Pack",
     icon: Palette,
-    className: "bg-emerald-500/25 text-emerald-400 border border-emerald-500/30",
+    className: "border border-primary/40 bg-primary/10 text-primary",
     title: "Plugin with bundled Asset Pack — custom blocks, items, models, mechanics",
   },
 };
@@ -92,10 +96,10 @@ function ModCard({
 }) {
   return (
     <Card className={cn(!mod.enabled && "opacity-70")}>
-      <CardContent className="flex items-center justify-between gap-4 py-3">
+      <CardContent className="flex items-center justify-between gap-4 p-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium truncate" title={mod.name}>
+            <span className="truncate text-sm font-semibold" title={mod.name}>
               {mod.displayName ?? mod.name}
             </span>
             <ModTypeBadge mod={mod} />
@@ -271,6 +275,149 @@ export function ModsView() {
     };
   }, []);
 
+  const modList = (
+    <div className="space-y-4">
+      {regularMods.length > 0 && (
+        <div className="space-y-2">
+          {regularMods.map((mod) => (
+            <ModCard
+              key={mod.path}
+              mod={mod}
+              running={running}
+              toggleMod={toggleMod}
+              getModFolderPath={getModFolderPath}
+              openPathInExplorer={openPathInExplorer}
+            />
+          ))}
+        </div>
+      )}
+      {requiredMods.length > 0 && (
+        <div className="space-y-2">
+          <SectionHeader icon={Lock}>Required</SectionHeader>
+          {requiredMods.map((mod) => (
+            <ModCard
+              key={mod.path}
+              mod={mod}
+              running={running}
+              toggleMod={toggleMod}
+              getModFolderPath={getModFolderPath}
+              openPathInExplorer={openPathInExplorer}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  const dropZone = activeInstance && (
+    <>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".jar"
+        multiple
+        className="hidden"
+        onChange={handleFileSelect}
+      />
+      <Card
+        role="button"
+        tabIndex={canDrop ? 0 : undefined}
+        className={cn(
+          "border-dashed transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+          canDrop
+            ? isDragging
+              ? "border-primary bg-accent"
+              : "cursor-pointer border-muted-foreground/50 hover:bg-accent"
+            : "border-border opacity-70",
+        )}
+        onClick={() => canDrop && fileInputRef.current?.click()}
+        onKeyDown={(e) =>
+          canDrop && (e.key === "Enter" || e.key === " ") && fileInputRef.current?.click()
+        }
+      >
+        <CardContent className="flex flex-col items-center gap-2 p-5 text-center">
+          <Upload
+            className={cn(
+              "h-7 w-7 shrink-0",
+              isDragging && canDrop
+                ? "text-primary"
+                : canDrop
+                  ? "text-foreground/90"
+                  : "text-muted-foreground",
+            )}
+            aria-hidden="true"
+          />
+          <span
+            className={cn(
+              "text-sm",
+              canDrop
+                ? isDragging
+                  ? "font-semibold text-foreground"
+                  : "text-foreground"
+                : "text-muted-foreground",
+            )}
+          >
+            {canDrop ? (
+              isDragging ? (
+                "Drop to add mods"
+              ) : (
+                <>
+                  Drag & drop <span className="font-semibold">.jar</span> files here
+                </>
+              )
+            ) : (
+              "Stop the server to add mods"
+            )}
+          </span>
+          {canDrop && (
+            <span
+              className={cn(
+                "text-xs font-medium underline underline-offset-2",
+                isDragging ? "text-muted-foreground" : "text-foreground",
+              )}
+            >
+              {isDragging ? "Release to add" : "or click to select files"}
+            </span>
+          )}
+        </CardContent>
+      </Card>
+    </>
+  );
+
+  const explainer = showExplainer && (
+    <Card>
+      <CardContent className="flex gap-3 p-4">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <div className="min-w-0 space-y-2 text-sm">
+          <p className="font-medium text-foreground">What are Mods?</p>
+          <p className="leading-relaxed text-muted-foreground">
+            <strong>Mods</strong> is the umbrella term for two types of game modifications:
+          </p>
+          <ul className="space-y-1.5 text-muted-foreground">
+            <li className="flex items-start gap-2">
+              <Code2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                <strong className="text-foreground">Plugins</strong> — Java .jar files that add
+                mechanics, commands, QoL, etc.
+              </span>
+            </li>
+            <li className="flex items-start gap-2">
+              <Palette className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                <strong className="text-foreground">Asset Packs</strong> — Textures, models, sounds,
+                behavior definitions (new blocks, mobs, cosmetics)
+              </span>
+            </li>
+          </ul>
+          <p className="leading-relaxed text-muted-foreground">
+            A mod can be Plugin only, Pack only, or both (Plugin + Pack). This folder contains .jar
+            files; each is auto-detected from its manifest.
+          </p>
+        </div>
+      </CardContent>
+    </Card>
+  );
+
   return (
     <div
       className="relative flex h-full flex-col"
@@ -280,18 +427,30 @@ export function ModsView() {
       onDrop={handleDrop}
     >
       <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-4xl space-y-6 px-6 py-8">
-          <div className="mb-4 flex items-start justify-between gap-4">
-            <div>
-              <h2 className="text-xl font-bold">Mods</h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {running
-                  ? "Stop the server to enable or disable mods."
-                  : "Toggle mods on or off. Disabled mods are moved to a subfolder and not loaded."}
-              </p>
-            </div>
-            <div className="flex flex-col items-end gap-2">
-              <div className="flex shrink-0 items-center gap-2">
+        <div className="space-y-4 px-6 py-5">
+          <PageHeader
+            title="Mods"
+            subtitle={
+              running
+                ? "Stop the server to enable or disable mods."
+                : "Toggle mods on or off. Disabled mods are moved to a subfolder and not loaded."
+            }
+            actions={
+              <>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="gap-1.5 text-muted-foreground hover:text-foreground"
+                  onClick={() => setShowExplainer((v) => !v)}
+                  aria-expanded={showExplainer}
+                >
+                  {showExplainer ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                  What are Mods?
+                </Button>
                 {activeInstance && modsPath && (
                   <Button
                     size="sm"
@@ -329,186 +488,43 @@ export function ModsView() {
                         : "Update Nitrado plugins"}
                   </Button>
                 )}
-              </div>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-auto gap-1.5 py-1 px-0 text-muted-foreground hover:text-foreground"
-                onClick={() => setShowExplainer((v) => !v)}
-              >
-                {showExplainer ? (
-                  <ChevronUp className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                )}
-                What are Mods?
-              </Button>
-            </div>
-          </div>
-
-          {activeInstance && (
-            <>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".jar"
-                multiple
-                className="hidden"
-                onChange={handleFileSelect}
-              />
-              <Card
-                role="button"
-                tabIndex={canDrop ? 0 : undefined}
-                className={cn(
-                  "border-2 border-dashed transition-all duration-200",
-                  canDrop
-                    ? isDragging
-                      ? "border-emerald-500/80 bg-accent ring-2 ring-emerald-400/60 ring-offset-2 ring-offset-background"
-                      : "border-primary bg-muted hover:bg-muted/95 cursor-pointer"
-                    : "border-muted-foreground/50 bg-muted/60 opacity-70",
-                )}
-                onClick={() => canDrop && fileInputRef.current?.click()}
-                onKeyDown={(e) =>
-                  canDrop && (e.key === "Enter" || e.key === " ") && fileInputRef.current?.click()
-                }
-              >
-                <CardContent className="flex flex-col items-center gap-2 py-6 sm:flex-row sm:py-4">
-                  <Upload
-                    className={cn(
-                      "h-10 w-10 shrink-0 sm:h-8 sm:w-8 transition-transform",
-                      isDragging && canDrop
-                        ? "text-emerald-400 scale-110"
-                        : canDrop
-                          ? "text-foreground/90"
-                          : "text-muted-foreground",
-                    )}
-                  />
-                  <div className="flex flex-col items-center gap-1 text-center sm:items-start sm:text-left">
-                    <span
-                      className={cn(
-                        "text-sm",
-                        canDrop
-                          ? isDragging
-                            ? "font-semibold text-foreground"
-                            : "text-foreground"
-                          : "text-muted-foreground",
-                      )}
-                    >
-                      {canDrop ? (
-                        isDragging ? (
-                          "Drop to add mods"
-                        ) : (
-                          <>
-                            Drag & drop <span className="font-semibold">.jar</span> files here
-                          </>
-                        )
-                      ) : (
-                        "Stop the server to add mods"
-                      )}
-                    </span>
-                    {canDrop && (
-                      <span
-                        className={cn(
-                          "text-xs font-medium underline underline-offset-2",
-                          isDragging ? "text-muted-foreground" : "text-foreground",
-                        )}
-                      >
-                        {isDragging ? "Release to add" : "or click to select files"}
-                      </span>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-            </>
-          )}
-
-          {showExplainer && (
-            <Card className="border-muted/50 bg-muted/20">
-              <CardContent className="flex gap-4 py-4">
-                <Info className="h-5 w-5 shrink-0 text-muted-foreground mt-0.5" />
-                <div className="min-w-0 space-y-2 text-sm">
-                  <p className="font-medium text-foreground">What are Mods?</p>
-                  <p className="text-muted-foreground leading-relaxed">
-                    <strong>Mods</strong> is the umbrella term for two types of game modifications:
-                  </p>
-                  <ul className="space-y-1.5 text-muted-foreground">
-                    <li className="flex items-start gap-2">
-                      <Code2 className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                      <span>
-                        <strong className="text-foreground">Plugins</strong> — Java .jar files that
-                        add mechanics, commands, QoL, etc.
-                      </span>
-                    </li>
-                    <li className="flex items-start gap-2">
-                      <Palette className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                      <span>
-                        <strong className="text-foreground">Asset Packs</strong> — Textures, models,
-                        sounds, behavior definitions (new blocks, mobs, cosmetics)
-                      </span>
-                    </li>
-                  </ul>
-                  <p className="text-muted-foreground leading-relaxed">
-                    A mod can be Plugin only, Pack only, or both (Plugin + Pack). This folder
-                    contains .jar files; each is auto-detected from its manifest.
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-          )}
+              </>
+            }
+          />
 
           {!activeInstance ? (
-            <p className="text-sm text-muted-foreground">No instance selected.</p>
-          ) : isLoading ? (
-            <p className="text-sm text-muted-foreground">Loading mods...</p>
-          ) : mods.length === 0 ? (
-            <Card className={cn(canDrop && "border-dashed")}>
-              <CardContent className="py-8 text-center text-sm text-muted-foreground">
-                No mods found. Drag & drop .jar files here, or find mods at{" "}
-                <a
-                  href="https://www.curseforge.com/hytale"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-primary hover:underline"
-                >
-                  CurseForge
-                </a>
-                .
-              </CardContent>
-            </Card>
+            <>
+              <p className="text-sm text-muted-foreground">No instance selected.</p>
+              {explainer}
+            </>
           ) : (
-            <div className="space-y-6">
-              {regularMods.length > 0 && (
-                <div className="space-y-2">
-                  {regularMods.map((mod) => (
-                    <ModCard
-                      key={mod.path}
-                      mod={mod}
-                      running={running}
-                      toggleMod={toggleMod}
-                      getModFolderPath={getModFolderPath}
-                      openPathInExplorer={openPathInExplorer}
-                    />
-                  ))}
-                </div>
-              )}
-              {requiredMods.length > 0 && (
-                <div className="space-y-2">
-                  <h3 className="text-sm font-medium text-muted-foreground flex items-center gap-2">
-                    <Lock className="h-4 w-4" />
-                    Required
-                  </h3>
-                  {requiredMods.map((mod) => (
-                    <ModCard
-                      key={mod.path}
-                      mod={mod}
-                      running={running}
-                      toggleMod={toggleMod}
-                      getModFolderPath={getModFolderPath}
-                      openPathInExplorer={openPathInExplorer}
-                    />
-                  ))}
-                </div>
-              )}
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+              <div className="min-w-0">
+                {isLoading ? (
+                  <p className="text-sm text-muted-foreground">Loading mods...</p>
+                ) : mods.length === 0 ? (
+                  <Card className={cn(canDrop && "border-dashed")}>
+                    <EmptyState icon={Package} title="No mods found">
+                      Drag & drop .jar files here, or find mods at{" "}
+                      <a
+                        href="https://www.curseforge.com/hytale"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-primary hover:underline"
+                      >
+                        CurseForge
+                      </a>
+                      .
+                    </EmptyState>
+                  </Card>
+                ) : (
+                  modList
+                )}
+              </div>
+              <div className="space-y-4 self-start">
+                {dropZone}
+                {explainer}
+              </div>
             </div>
           )}
         </div>

@@ -1,3 +1,4 @@
+import { Check, Circle, Download, LoaderCircle, TriangleAlert } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -31,6 +32,7 @@ import {
   restartManager,
   type UpdatePhase,
 } from "@/lib/appUpdater";
+import { cn } from "@/lib/utils";
 
 const FIRST_CHECK_DELAY_MS = 15_000;
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -65,6 +67,16 @@ const PHASE_TEXT: Record<UpdatePhase, string> = {
   stopping: "Stopping your servers safely…",
   installing: "Installing…",
   restarting: "Restarting the manager…",
+};
+
+/** Display order of the steps; downloading comes first, servers stop only once it is done. */
+const PHASE_ORDER: UpdatePhase[] = ["downloading", "stopping", "installing", "restarting"];
+
+const PHASE_LABEL: Record<UpdatePhase, string> = {
+  downloading: "Download the update",
+  stopping: "Stop your servers safely",
+  installing: "Install",
+  restarting: "Restart the manager",
 };
 
 function formatMb(bytes: number): string {
@@ -185,75 +197,141 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
           if (!open && !updating) setDialogOpen(false);
         }}
       >
-        <DialogContent hideClose={updating}>
-          <DialogHeader>
-            <DialogTitle>
-              {runError ? "Update failed" : `Updating to v${update?.version ?? ""}`}
-            </DialogTitle>
-            <DialogDescription asChild>
-              <div className="space-y-3">
-                {runError ? (
-                  <>
-                    <p className="text-destructive">{runError.message}</p>
-                    {runError.restartRequired ? (
-                      <p>
-                        The manager stopped its background service to install the update and needs
-                        to restart before you can keep using it.
-                      </p>
-                    ) : (
-                      <p>The update was not installed. You can try again, or install it by hand.</p>
-                    )}
-                    <p>
-                      Manual download:{" "}
-                      <a
-                        href={releasePageUrl(update?.version)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-medium text-blue-400 hover:underline"
-                      >
-                        GitHub release page
-                      </a>
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <p>{phase ? PHASE_TEXT[phase] : "Preparing…"}</p>
-                    {phase === "downloading" && (
-                      <div className="space-y-1">
-                        <Progress value={pct ?? 0} />
-                        <p className="text-xs">
-                          {progress
-                            ? pct != null && progress.total
-                              ? `${formatMb(progress.downloaded)} of ${formatMb(progress.total)}`
-                              : formatMb(progress.downloaded)
-                            : "Starting…"}
-                        </p>
-                      </div>
-                    )}
-                    {phase === "installing" && needsSystemPassword(update) && (
-                      <p className="text-xs">
-                        Your system may ask for your password to install the new package.
-                      </p>
-                    )}
-                    {phase === "installing" && update?.installer === "nsis" && (
-                      <p className="text-xs">
-                        The installer will open and the manager will start again when it is done.
-                      </p>
-                    )}
-                  </>
-                )}
-              </div>
-            </DialogDescription>
+        <DialogContent hideClose={updating} className="max-w-xl gap-0 overflow-hidden p-0">
+          <DialogHeader className="flex-row items-center gap-3 p-5 pb-4 text-left">
+            <div
+              className={cn(
+                "flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-border bg-background",
+                runError ? "text-status-crashed" : "text-status-update",
+              )}
+            >
+              {runError ? (
+                <TriangleAlert className="h-5 w-5" aria-hidden="true" />
+              ) : phase ? (
+                <LoaderCircle
+                  className="h-5 w-5 text-status-busy motion-safe:animate-spin"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Download className="h-5 w-5" aria-hidden="true" />
+              )}
+            </div>
+            <div className="min-w-0 space-y-1">
+              <DialogTitle className="text-xl">
+                {runError ? "Update failed" : `Updating to v${update?.version ?? ""}`}
+              </DialogTitle>
+              <DialogDescription className={runError ? "text-status-crashed" : undefined}>
+                {runError
+                  ? runError.message
+                  : "Keep this window open. The app restarts when it finishes."}
+              </DialogDescription>
+            </div>
           </DialogHeader>
+          <div className="space-y-3 px-5 pb-5 text-sm">
+            {runError ? (
+              <>
+                {runError.restartRequired ? (
+                  <p className="text-muted-foreground">
+                    The manager stopped its background service to install the update and needs to
+                    restart before you can keep using it.
+                  </p>
+                ) : (
+                  <p className="text-muted-foreground">
+                    The update was not installed. You can try again, or install it by hand.
+                  </p>
+                )}
+                <p className="text-muted-foreground">
+                  Manual download:{" "}
+                  <a
+                    href={releasePageUrl(update?.version)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-status-update hover:underline"
+                  >
+                    GitHub release page
+                  </a>
+                </p>
+              </>
+            ) : (
+              <>
+                <ol className="rounded-md border border-border bg-background">
+                  {PHASE_ORDER.map((p, i) => {
+                    const current = phase ? PHASE_ORDER.indexOf(phase) : -1;
+                    const state = i < current ? "done" : i === current ? "busy" : "waiting";
+                    return (
+                      <li
+                        key={p}
+                        className="flex items-center gap-3 border-b border-border px-3 py-2 last:border-b-0"
+                      >
+                        {state === "done" ? (
+                          <Check
+                            className="h-4 w-4 shrink-0 text-status-running"
+                            aria-hidden="true"
+                          />
+                        ) : state === "busy" ? (
+                          <LoaderCircle
+                            className="h-4 w-4 shrink-0 text-status-busy motion-safe:animate-spin"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Circle className="h-3 w-3 shrink-0 text-faint" aria-hidden="true" />
+                        )}
+                        <span
+                          className={cn(
+                            "min-w-0 flex-1",
+                            state === "waiting" ? "text-muted-foreground" : "font-medium",
+                          )}
+                        >
+                          {state === "busy" ? PHASE_TEXT[p] : PHASE_LABEL[p]}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {state === "done" ? "done" : state === "busy" ? "in progress" : "waiting"}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
+                {!phase && <p className="text-muted-foreground">Preparing…</p>}
+                {phase === "downloading" && (
+                  <div className="space-y-1.5">
+                    <Progress value={pct ?? 0} />
+                    <div className="flex justify-between text-xs text-muted-foreground tabular-nums">
+                      <span>
+                        {progress
+                          ? pct != null && progress.total
+                            ? `${formatMb(progress.downloaded)} of ${formatMb(progress.total)}`
+                            : formatMb(progress.downloaded)
+                          : "Starting…"}
+                      </span>
+                      {pct != null && <span>{pct}%</span>}
+                    </div>
+                  </div>
+                )}
+                {phase === "installing" && needsSystemPassword(update) && (
+                  <p className="text-xs text-muted-foreground">
+                    Your system may ask for your password to install the new package.
+                  </p>
+                )}
+                {phase === "installing" && update?.installer === "nsis" && (
+                  <p className="text-xs text-muted-foreground">
+                    The installer will open and the manager will start again when it is done.
+                  </p>
+                )}
+              </>
+            )}
+          </div>
           {!runError && phase === "downloading" && (
-            <DialogFooter>
+            <DialogFooter className="items-center border-t border-border bg-background/40 px-5 py-3">
+              <p className="mr-auto text-xs text-muted-foreground">
+                Cancel is available until the download finishes.
+              </p>
               <Button variant="outline" onClick={cancelDownload} disabled={cancelling}>
                 {cancelling ? "Cancelling…" : "Cancel"}
               </Button>
             </DialogFooter>
           )}
           {runError && (
-            <DialogFooter>
+            <DialogFooter className="border-t border-border bg-background/40 px-5 py-3">
               {runError.restartRequired ? (
                 <Button onClick={() => void restartManager()}>Restart manager</Button>
               ) : (

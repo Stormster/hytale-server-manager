@@ -84,7 +84,7 @@ export function WorldConfigEditor({
   };
 
   if (error) {
-    return <p className="text-sm text-destructive">Invalid JSON: {error}</p>;
+    return <p className="text-sm text-status-crashed">Invalid JSON: {error}</p>;
   }
 
   if (!parsed) return null;
@@ -271,7 +271,7 @@ export function WorldConfigEditor({
       </button>
 
       {advancedOpen && (
-        <div className="space-y-3 pt-1 border-t border-border/60">
+        <div className="space-y-3 border-t border-border pt-3">
           <div className="flex items-center justify-between">
             <Label htmlFor="isTicking" className="text-xs font-normal">
               World ticking
@@ -359,7 +359,7 @@ export function WorldConfigEditor({
         </div>
       )}
 
-      <div className="flex items-center justify-between border-t pt-3 mt-2">
+      <div className="flex items-center justify-between mt-2 border-t border-border pt-3">
         <span className="text-xs text-muted-foreground">{statusMsg}</span>
         <Button size="sm" onClick={onSave} disabled={isSaving}>
           {isSaving ? "Saving..." : "Save"}

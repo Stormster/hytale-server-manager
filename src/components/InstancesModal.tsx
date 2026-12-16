@@ -189,11 +189,13 @@ export function InstancesModal({
                 value={renameValue}
                 onChange={(e) => setRenameValue(e.target.value)}
                 placeholder="My Survival Server"
-                className="w-full rounded-md border bg-transparent px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
+                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
               />
             </div>
             {renameInstance.isError && (
-              <p className="text-sm text-red-500">{(renameInstance.error as Error).message}</p>
+              <p className="text-sm text-status-crashed">
+                {(renameInstance.error as Error).message}
+              </p>
             )}
             <DialogFooter>
               <Button variant="outline" onClick={() => setRenameDialogOpen(false)}>
