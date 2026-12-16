@@ -178,6 +178,7 @@ def test_sampling_stops_when_no_server_runs(fake):
     assert metrics.tick(T0 + 5) == ["A"]
     assert fake.calls == ["A"]
     fake.procs.clear()
+    fake.exits["A"] = (T0 + 8, 0)  # stopped cleanly
     assert metrics.tick(T0 + 10) == []
     assert fake.calls == ["A"]  # nothing sampled with no server running
     assert metrics._buffers == {} and metrics.get_cached_usage("A") is None
@@ -188,6 +189,7 @@ def test_stop_clears_history_of_that_server_only(fake):
     for i in range(3):
         metrics.tick(T0 + i * 5)
     del fake.procs["A"]
+    fake.exits["A"] = (T0 + 12, 0)
     metrics.tick(T0 + 15)
     assert metrics.get_series("A", now=T0 + 16)["t"] == []
     assert len(metrics.get_series("B", now=T0 + 16)["t"]) == 4
@@ -208,7 +210,7 @@ def test_restart_marks_a_gap(fake):
     assert series["t"][1] < series["t"][2] < series["t"][3] == T0 + 10
 
 
-@pytest.mark.parametrize("how", ["exit8_relaunch", "crash_restart"])
+@pytest.mark.parametrize("how", ["exit8_relaunch", "crash_restart", "exit_not_recorded"])
 def test_restart_slower_than_a_sample_keeps_history(fake, how):
     """The relaunch (exit code 8) or crash restart takes longer than one sample
     interval, so a tick sees A not running: its history stays, with a gap."""
@@ -218,8 +220,15 @@ def test_restart_slower_than_a_sample_keeps_history(fake, how):
     del fake.procs["A"]
     if how == "exit8_relaunch":
         fake.starting.add("A")
-    else:
+    elif how == "crash_restart":
         fake.exits["A"] = (T0 + 12, 1)  # crashed; a restart follows after its backoff
+    else:
+        # Gone, not yet starting, its exit not recorded (the worker is
+        # finishing or about to relaunch after exit code 8); an older clean
+        # exit of an earlier run must not count.
+        fake.exits["A"] = (T0 - 100, 0)
+        assert metrics.tick(T0 + 12) == []
+        fake.starting.add("A")
     for i in range(3, 6):
         assert metrics.tick(T0 + i * 5) == []
     fake.starting.discard("A")
@@ -457,3 +466,22 @@ def test_query_players_for_uses_that_instances_port(tmp_path, monkeypatch):
     assert nq.query_players_for("B") is None and asked == []  # not running
     assert nq.query_players_for("A") == 4
     assert asked == [(nq.DEFAULT_HOST, 5520 + nq.NITRADO_OFFSET, True)]
+
+
+def test_unrecorded_exit_keeps_history_only_briefly(fake):
+    fake.procs["A"] = (100, T0)
+    metrics.tick(T0)
+    del fake.procs["A"]  # gone; no exit recorded and nothing starting
+    metrics.tick(T0 + 5)
+    assert len(metrics.get_series("A", now=T0 + 6)["t"]) == 1
+    metrics.tick(T0 + metrics.EXIT_PENDING_SECONDS + 1)
+    assert metrics.get_series("A", now=T0 + 20)["t"] == []
+
+
+def test_clean_stop_drops_history_at_once(fake):
+    fake.procs["A"] = (100, T0)
+    metrics.tick(T0)
+    del fake.procs["A"]
+    fake.exits["A"] = (T0 + 2, 0)
+    metrics.tick(T0 + 5)
+    assert metrics.get_series("A", now=T0 + 6)["t"] == []

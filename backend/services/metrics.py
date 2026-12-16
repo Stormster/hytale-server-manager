@@ -41,8 +41,11 @@ CACHE_MAX_AGE_SECONDS = SAMPLE_INTERVAL_SECONDS * 2
 PLAYERS_BUDGET_SECONDS = 2.5
 MAX_POINTS = MAX_SAMPLES
 SPARKLINE_POINTS = 60
-# Longer than the longest crash-restart backoff (300 s) plus a boot.
+# Longer than the crash auto-restart's longest backoff (300 s) plus a boot.
 RESTART_GRACE_SECONDS = 330.0
+# The worker records a run's exit only after draining its output; until then
+# (also the exit-code-8 relaunch, before it counts as starting) keep this long.
+EXIT_PENDING_SECONDS = 3 * SAMPLE_INTERVAL_SECONDS
 
 
 @dataclass(frozen=True)
@@ -70,6 +73,9 @@ class RingBuffer:
             last = self._samples[-1].t
             at = max(last + 0.001, t - SAMPLE_INTERVAL_SECONDS / 2)
             self._samples.append(Sample(min(at, t - 0.001), None, None, None, gap=True))
+
+    def last_time(self) -> Optional[float]:
+        return self._samples[-1].t if self._samples else None
 
     def since(self, start: float) -> list[Sample]:
         return [s for s in self._samples if s.t >= start]
@@ -115,15 +121,18 @@ def _players_for(names: list[str]) -> dict[str, Optional[int]]:
     return out
 
 
-def _keep_history(name: str, now: float) -> bool:
+def _keep_history(name: str, now: float, last_sample: Optional[float]) -> bool:
     """A server that isn't running now but may be back soon: still starting
-    (start, staged update, exit code 8 relaunch), or ended with a non-zero
-    code less than RESTART_GRACE_SECONDS ago (a crash restart may follow)."""
+    (start, staged update, exit code 8 relaunch), gone but its exit not
+    recorded yet (the worker is still finishing, or relaunching after exit
+    code 8), or ended with a non-zero code less than RESTART_GRACE_SECONDS ago
+    (a crash restart may follow). A clean stop (code 0) is dropped at once."""
     if server_svc.is_instance_running(name):  # includes "starting"
         return True
     exit_info = server_svc.get_per_instance_exit_info().get(name)
-    if exit_info is None:
-        return False
+    if exit_info is None or (last_sample is not None and exit_info[0] < last_sample):
+        # No exit recorded for the run sampled last: briefly, it may relaunch.
+        return last_sample is not None and now - last_sample < EXIT_PENDING_SECONDS
     exit_time, exit_code = exit_info
     return exit_code != 0 and now - exit_time < RESTART_GRACE_SECONDS
 
@@ -137,7 +146,10 @@ def tick(now: Optional[float] = None) -> list[str]:
         for name in not_running:
             _latest.pop(name, None)  # never serve a gone process's values to /status
     for name in not_running:
-        if not _keep_history(name, now):
+        with _lock:
+            buf = _buffers.get(name)
+            last = buf.last_time() if buf is not None else None
+        if not _keep_history(name, now, last):
             with _lock:
                 _buffers.pop(name, None)
                 _identity.pop(name, None)
