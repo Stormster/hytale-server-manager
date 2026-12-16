@@ -168,9 +168,10 @@ def test_no_pin_enforcement_on_refuses_everything(release_key):
     assert exc.value.status_code == 500
 
 
-def test_no_pin_unsigned_update_proceeds_with_warning():
+def test_no_pin_unsigned_update_proceeds_logged_but_no_ui_warning(capsys):
     r = check_addon_signature(sha256_hex=WHEEL_SHA, signature_b64=None, pinned_key_b64=None, enforce=False)
-    assert not r.verified and r.warning
+    assert not r.verified and r.warning is None
+    assert "[addon-signature] WARNING" in capsys.readouterr().err
 
 
 def test_no_pin_legacy_server_key_verification(release_key):
@@ -221,11 +222,12 @@ def test_no_pin_legacy_malformed_metadata_still_502(release_key, bad):
     assert exc.value.status_code == 502
 
 
-def test_no_pin_manual_install_proceeds_with_warning(release_key):
+def test_no_pin_manual_install_proceeds_logged_but_no_ui_warning(release_key, capsys):
     r = check_addon_signature(
         sha256_hex=WHEEL_SHA, signature_b64=_sign(release_key), manual=True, pinned_key_b64=None, enforce=False
     )
-    assert not r.verified and "no pinned signing key" in r.warning
+    assert not r.verified and r.warning is None
+    assert "no pinned signing key" in capsys.readouterr().err
 
 
 # --- Enforcement switch and the shipped constants -------------------------------------
@@ -277,13 +279,14 @@ def _pin(monkeypatch, priv, enforce=False):
     monkeypatch.setattr(addon_signature, "ENFORCE_ADDON_SIGNATURE", enforce)
 
 
-def test_manual_install_unsigned_today_installs_with_warning(addon_app, monkeypatch):
+def test_manual_install_unsigned_today_installs_without_ui_warning(addon_app, monkeypatch):
     client, d, _ = addon_app
     _pin(monkeypatch, None)
     r = client.post("/api/addon/install", files={"file": ("experimental_addon.whl", WHEEL)})
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["ok"] and body["signature_verified"] is False and body["signature_warning"]
+    assert body["ok"] and body["signature_verified"] is False
+    assert body["signature_warning"] is None
     assert (d / "experimental_addon.whl").read_bytes() == WHEEL
 
 
@@ -369,4 +372,5 @@ def test_update_install_today_unsigned_still_installs(addon_app, monkeypatch):
     _fake_site(monkeypatch, routes)
     r = client.post("/api/addon/update/install", json={"license_key": "k"})
     assert r.status_code == 200, r.text
+    assert r.json()["signature_warning"] is None
     assert (d / "experimental_addon.whl").read_bytes() == WHEEL

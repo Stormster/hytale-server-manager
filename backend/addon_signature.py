@@ -14,6 +14,8 @@ Trust model
   has no valid signature from the pinned key:
     off -> log a warning, install anyway, and return a warning for the UI;
     on  -> refuse the install.
+  The UI warning is only returned while a key is pinned. With no key pinned
+  nothing can be verified, so an unverified install is only logged.
   HSM_ENFORCE_ADDON_SIGNATURE=1 can switch enforcement on for testing; nothing in
   the environment can switch it off.
 
@@ -63,7 +65,8 @@ class SignatureCheck:
     key_source: str | None
     """KEY_PINNED, KEY_SERVER (legacy, no pinned key), or None when not verified."""
     warning: str | None
-    """Short user-facing text when the wheel is not verified against the pinned key."""
+    """Short user-facing text when the wheel is not verified against the pinned key.
+    Always None while no key is pinned (those cases are logged only)."""
 
 
 def enforcement_enabled(environ=None) -> bool:
@@ -160,15 +163,16 @@ def check_addon_signature(
         )
 
     if manual:
-        reason = "This addon file could not be verified (this build has no pinned signing key)."
-        _log(f"WARNING: {reason} Installing anyway.")
-        return SignatureCheck(verified=False, key_source=None, warning=reason)
+        _log(
+            "WARNING: Manual addon install could not be verified (this build has no "
+            "pinned signing key). Installing anyway."
+        )
+        return SignatureCheck(verified=False, key_source=None, warning=None)
 
     # Update install without a pinned key: same rules as before this module existed.
     if not sig and not server_key:
-        reason = "This addon package is not signed."
-        _log(f"WARNING: {reason} Installing anyway (no pinned key, enforcement off).")
-        return SignatureCheck(verified=False, key_source=None, warning=reason)
+        _log("WARNING: This addon package is not signed. Installing anyway (no pinned key, enforcement off).")
+        return SignatureCheck(verified=False, key_source=None, warning=None)
     if not sig or not server_key:
         raise HTTPException(502, "Update metadata missing signature or public key")
     try:

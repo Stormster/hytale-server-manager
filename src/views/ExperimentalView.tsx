@@ -34,7 +34,8 @@ interface ExperimentalViewProps {
   onScrollDone?: () => void;
 }
 
-/** Non-blocking notice when the backend installed an addon it could not verify. */
+/** Non-blocking notice when the backend installed an addon it could not verify against the
+ * pinned release key. The backend sends signature_warning only while a key is pinned. */
 function showSignatureWarning(warning: string | null | undefined) {
   if (!warning) return;
   toast.warning(`${warning} It was installed anyway.`, {
