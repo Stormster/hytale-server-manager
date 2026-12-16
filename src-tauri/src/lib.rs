@@ -138,8 +138,10 @@ mod respawn {
 
     pub const INITIAL_BACKOFF: Duration = Duration::from_millis(500);
     pub const MAX_BACKOFF: Duration = Duration::from_secs(10);
-    /// A run that reported ready and stayed up this long was healthy: its exit
-    /// resets the failure count, so a crash after hours restarts quickly.
+    /// A run that stayed up this long *after reporting ready* was healthy: its
+    /// exit resets the failure count, so a crash after hours restarts quickly.
+    /// Measured from ready, not spawn, so a slow import (30 s+ with an addon
+    /// wheel) followed by a crash right after ready can't reset the count.
     pub const HEALTHY_UPTIME: Duration = Duration::from_secs(30);
     /// Failed runs in a row (spawn errors included) before giving up.
     pub const MAX_CONSECUTIVE_FAILURES: u32 = 6;
@@ -156,9 +158,10 @@ mod respawn {
     }
 
     impl Policy {
-        /// Decide what to do after a run ends. `uptime` is measured from spawn.
-        pub fn on_exit(&mut self, was_ready: bool, uptime: Duration) -> Decision {
-            if was_ready && uptime >= HEALTHY_UPTIME {
+        /// Decide what to do after a run ends. `up_since_ready` is how long the
+        /// run lasted after reporting ready, or `None` if it never did.
+        pub fn on_exit(&mut self, up_since_ready: Option<Duration>) -> Decision {
+            if up_since_ready.is_some_and(|d| d >= HEALTHY_UPTIME) {
                 self.consecutive_failures = 0;
             }
             self.consecutive_failures += 1;
@@ -196,7 +199,7 @@ mod respawn {
             let mut p = Policy::default();
             let mut delays = Vec::new();
             // Ends on the first GiveUp.
-            while let Decision::RetryAfter(d) = p.on_exit(false, Duration::from_millis(100)) {
+            while let Decision::RetryAfter(d) = p.on_exit(None) {
                 delays.push(d.as_millis());
             }
             assert_eq!(delays, vec![500, 1000, 2000, 4000, 8000]);
@@ -207,31 +210,47 @@ mod respawn {
         fn ready_but_short_lived_runs_still_count_as_failures() {
             let mut p = Policy::default();
             for _ in 0..MAX_CONSECUTIVE_FAILURES - 1 {
-                assert!(matches!(p.on_exit(true, Duration::from_secs(5)), Decision::RetryAfter(_)));
+                assert!(matches!(
+                    p.on_exit(Some(Duration::from_secs(5))),
+                    Decision::RetryAfter(_)
+                ));
             }
-            assert_eq!(p.on_exit(true, Duration::from_secs(5)), Decision::GiveUp);
+            assert_eq!(p.on_exit(Some(Duration::from_secs(5))), Decision::GiveUp);
         }
 
         #[test]
         fn healthy_run_resets_the_count() {
             let mut p = Policy::default();
             for _ in 0..MAX_CONSECUTIVE_FAILURES - 1 {
-                let _ = p.on_exit(false, Duration::ZERO);
+                let _ = p.on_exit(None);
             }
             assert_eq!(
-                p.on_exit(true, HEALTHY_UPTIME),
+                p.on_exit(Some(HEALTHY_UPTIME)),
                 Decision::RetryAfter(INITIAL_BACKOFF)
             );
             assert_eq!(p.consecutive_failures(), 1);
         }
 
         #[test]
-        fn never_ready_long_run_is_not_healthy() {
+        fn never_ready_runs_are_never_healthy() {
             let mut p = Policy::default();
             for _ in 0..MAX_CONSECUTIVE_FAILURES - 1 {
-                let _ = p.on_exit(false, Duration::from_secs(120));
+                let _ = p.on_exit(None);
             }
-            assert_eq!(p.on_exit(false, Duration::from_secs(120)), Decision::GiveUp);
+            assert_eq!(p.on_exit(None), Decision::GiveUp);
+        }
+
+        #[test]
+        fn slow_start_then_crash_after_ready_still_gives_up() {
+            // 40 s import, then a crash 1 s after ready, every time: total
+            // uptime passes HEALTHY_UPTIME but time since ready never does.
+            let mut p = Policy::default();
+            let mut runs = 0;
+            while let Decision::RetryAfter(_) = p.on_exit(Some(Duration::from_secs(1))) {
+                runs += 1;
+                assert!(runs < 100, "never gave up");
+            }
+            assert_eq!(p.consecutive_failures(), MAX_CONSECUTIVE_FAILURES);
         }
     }
 }
@@ -276,7 +295,7 @@ async fn supervise_sidecar<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: A
             Ok(pair) => pair,
             Err(e) => {
                 eprintln!("[Tauri] Failed to spawn backend: {e}");
-                match policy.on_exit(false, Duration::ZERO) {
+                match policy.on_exit(None) {
                     Decision::RetryAfter(d) => {
                         delay = d;
                         continue;
@@ -296,8 +315,7 @@ async fn supervise_sidecar<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: A
             return;
         }
 
-        let started = Instant::now();
-        let mut was_ready = false;
+        let mut ready_at: Option<Instant> = None;
         let mut saw_terminated = false;
         while let Some(event) = rx.recv().await {
             match event {
@@ -306,7 +324,7 @@ async fn supervise_sidecar<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: A
                     if let Some(port_str) = line.trim().strip_prefix("BACKEND_READY:") {
                         if let Ok(port_num) = port_str.parse::<u16>() {
                             *state.port.lock().unwrap() = Some(port_num);
-                            was_ready = true;
+                            ready_at.get_or_insert_with(Instant::now);
                             println!("[Tauri] Backend ready on port {port_num}");
                         }
                     }
@@ -331,7 +349,7 @@ async fn supervise_sidecar<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: A
             // Our own shutdown kill: the app is exiting, don't bring it back.
             return;
         }
-        match policy.on_exit(was_ready, started.elapsed()) {
+        match policy.on_exit(ready_at.map(|t| t.elapsed())) {
             Decision::RetryAfter(d) => {
                 eprintln!(
                     "[Tauri] Backend process exited; restarting in {} ms...",
