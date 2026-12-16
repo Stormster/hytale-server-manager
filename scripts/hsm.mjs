@@ -11,7 +11,7 @@ import { config } from "dotenv";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const appRoot = join(__dirname, "..");
-config({ path: join(appRoot, ".env") });
+config({ path: join(appRoot, ".env"), quiet: true });
 
 const experimentalRepo =
   process.env.HSM_EXPERIMENTAL_ADDON_REPO ||

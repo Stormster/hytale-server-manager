@@ -7,6 +7,8 @@
 @source "../src";
 
 @custom-variant dark (&:is(.dark *));
+/* Tailwind 4 only applies hover: styles on devices that can hover; keep the v3 behaviour. */
+@custom-variant hover (&:hover);
 
 @utility container {
   margin-inline: auto;
