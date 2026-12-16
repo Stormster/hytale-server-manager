@@ -41,10 +41,18 @@ The app works fully without it. Nothing here is behind a paywall.
 
 ## Getting started
 
-1. Grab the installer from the [latest release](https://github.com/Stormster/hytale-server-manager/releases/latest). The `.exe` is the usual choice; the `.msi` is there if you prefer it.
+1. Download the installer from the [latest release](https://github.com/Stormster/hytale-server-manager/releases/latest):
+   - **Windows:** the `..._x64-setup.exe`.
+   - **Linux:** the `.AppImage` (any distro; make it executable and run it) or the `.deb` (Debian, Ubuntu and derivatives).
 2. Launch the app and pick a folder to keep your servers in.
 3. Sign in with your Hytale account when prompted. This is what lets the app download server files.
 4. Create your first instance and hit start.
+
+The app keeps itself up to date: when a new version is out it offers to install it (**Updates → Update now**),
+stops your running servers safely first, and restarts on the new version. On a `.deb` install your
+system asks for your password to install the update.
+
+Coming from the old `.msi` installer? Run the new `.exe` once. It removes the MSI version and keeps your settings and servers.
 
 ## Support
 
