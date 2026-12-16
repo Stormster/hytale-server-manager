@@ -197,6 +197,17 @@ def get_servers_stopping_elsewhere() -> dict[str, int]:
     return found
 
 
+STOPPING_ELSEWHERE_MESSAGE = (
+    "This server is still stopping from a previous session; try again in a moment."
+)
+
+
+def is_stopping_elsewhere(instance_name: Optional[str]) -> bool:
+    """True while another live manager backend still runs this instance's
+    server. Nothing may start it or write into its folder until it is gone."""
+    return bool(instance_name) and instance_name in get_servers_stopping_elsewhere()
+
+
 def reconcile_orphaned_servers() -> None:
     """On backend startup: stop game servers left behind by a crashed manager.
 

@@ -205,6 +205,12 @@ def perform_update(
 
         instance_name = get_active_instance()
         root = get_root_dir()
+        if server_svc.is_stopping_elsewhere(instance_name):
+            # An old manager backend is still saving this world: don't stop
+            # anything and never touch its files.
+            if on_done:
+                on_done(False, server_svc.STOPPING_ELSEWHERE_MESSAGE, None)
+            return
         try:
             _set_update_in_progress(instance_name or "")
 
@@ -504,6 +510,7 @@ def perform_update_all(
 
             success_count = 0
             updated_names: list[str] = []
+            skipped_names: list[str] = []
             errors: list[str] = []
 
             for patchline, items in by_patchline.items():
@@ -518,6 +525,13 @@ def perform_update_all(
                     new_ver = "unknown"
 
                 for instance_name, info in items:
+                    if server_svc.is_stopping_elsewhere(instance_name):
+                        # Skip it, never touch its files; the rest of the run goes on.
+                        skipped_names.append(instance_name)
+                        errors.append(f"{instance_name}: {server_svc.STOPPING_ELSEWHERE_MESSAGE}")
+                        if on_status:
+                            on_status(f"{instance_name}: skipped (still stopping from a previous session)")
+                        continue
                     if server_svc.is_instance_running(instance_name):
                         if on_status:
                             on_status(f"{instance_name}: stopping for update...")
@@ -572,7 +586,7 @@ def perform_update_all(
                 on_done(
                     success_count > 0,
                     msg,
-                    {"updated": updated_names, "errors": errors},
+                    {"updated": updated_names, "skipped": skipped_names, "errors": errors},
                 )
         except Exception as exc:
             if on_done:

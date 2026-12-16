@@ -471,3 +471,106 @@ def test_dead_managers_and_unrelated_pids_are_not_stopping_elsewhere(servers, re
     server_svc._write_running_registry()
     data = json.loads(path.read_text())
     assert str(dead.pid) not in data.get("other_managers", {})
+
+
+# ---- Nothing writes into an instance an old backend is still stopping ----
+
+@pytest.fixture
+def elsewhere(servers, monkeypatch):
+    """Instance "Busy" is still being stopped by another live manager backend."""
+    monkeypatch.setattr(server_svc, "get_servers_stopping_elsewhere", lambda: {"Busy": 4242})
+    root = settings.get_root_dir()
+    for name in ("Busy", "Free"):
+        server_dir = __import__("pathlib").Path(root) / name / "Server"
+        server_dir.mkdir(parents=True, exist_ok=True)
+        (server_dir / "world.dat").write_text("live world")
+    return root
+
+
+def test_single_update_refuses_and_touches_nothing(elsewhere, monkeypatch):
+    import services.updater as updater
+
+    touched = []
+    monkeypatch.setattr(settings, "get_active_instance", lambda: "Busy")
+    monkeypatch.setattr(server_svc, "stop", lambda *a, **k: touched.append("stop"))
+    monkeypatch.setattr(updater, "_ensure_cached_server", lambda *a, **k: touched.append("download"))
+    monkeypatch.setattr(updater, "_extract_server_zip_to_instance", lambda *a, **k: touched.append("extract"))
+    result = {}
+    done = threading.Event()
+
+    def on_done(ok, msg, extra):
+        result.update(ok=ok, msg=msg)
+        done.set()
+
+    th = updater.perform_update(on_done=on_done)
+    assert done.wait(10)
+    th.join(5)
+    assert result == {"ok": False, "msg": server_svc.STOPPING_ELSEWHERE_MESSAGE}
+    assert touched == []
+    assert updater.get_update_in_progress() is None
+
+
+def test_update_all_skips_that_instance_and_updates_the_rest(elsewhere, monkeypatch):
+    import services.updater as updater
+
+    extracted = []
+    monkeypatch.setattr(updater, "get_all_instances_update_status", lambda: {"instances": {
+        "Busy": {"update_available": True, "installed_patchline": "release"},
+        "Free": {"update_available": True, "installed_patchline": "release"},
+    }})
+    monkeypatch.setattr(updater, "_ensure_cached_server", lambda *a, **k: "server.zip")
+    monkeypatch.setattr(updater.dl, "print_version", lambda patchline: (0, "2026.01.01"))
+    monkeypatch.setattr(updater, "_extract_server_zip_to_instance", lambda zip_path, inst_dir: extracted.append(inst_dir))
+    monkeypatch.setattr(updater, "save_version_for_instance", lambda *a, **k: None)
+    statuses, result = [], {}
+    done = threading.Event()
+
+    def on_done(ok, msg, extra):
+        result.update(ok=ok, msg=msg, extra=extra)
+        done.set()
+
+    # The addon's scheduler calls it this way.
+    th = updater.perform_update_all(
+        on_status=statuses.append, on_done=on_done, graceful=True, skip_backup=True
+    )
+    assert done.wait(10)
+    th.join(5)
+    assert [__import__("os").path.basename(p) for p in extracted] == ["Free"]
+    assert result["ok"] is True
+    assert result["extra"]["updated"] == ["Free"]
+    assert result["extra"]["skipped"] == ["Busy"]
+    assert result["extra"]["errors"] == [f"Busy: {server_svc.STOPPING_ELSEWHERE_MESSAGE}"]
+    assert any("Busy: skipped" in s for s in statuses)
+
+
+def test_delete_and_rename_refuse(elsewhere):
+    import os
+
+    import services.instances as instances
+
+    with pytest.raises(ValueError, match="still stopping from a previous session"):
+        instances.delete_instance("Busy", delete_files=True)
+    with pytest.raises(ValueError, match="still stopping from a previous session"):
+        instances.rename_instance("Busy", "Renamed")
+    assert os.path.isfile(os.path.join(elsewhere, "Busy", "Server", "world.dat"))
+    assert not os.path.exists(os.path.join(elsewhere, "Renamed"))
+
+
+def test_backup_restores_refuse(elsewhere, monkeypatch, tmp_path):
+    import os
+    import types
+
+    import services.backup as backup
+
+    monkeypatch.setattr(settings, "get_active_instance", lambda: "Busy")
+    saved = tmp_path / "backup" / "Server"
+    saved.mkdir(parents=True)
+    (saved / "HytaleServer.jar").write_text("jar")
+    entry = types.SimpleNamespace(has_server=True, path=str(tmp_path / "backup"))
+
+    with pytest.raises(ValueError, match="still stopping from a previous session"):
+        backup.restore_backup(entry)
+    with pytest.raises(ValueError, match="still stopping from a previous session"):
+        backup.restore_hytale_world_backup("snapshot.zip")
+    with open(os.path.join(elsewhere, "Busy", "Server", "world.dat")) as f:
+        assert f.read() == "live world"

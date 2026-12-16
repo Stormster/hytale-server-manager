@@ -170,15 +170,11 @@ def _start_preflight(requested: str | None) -> tuple[str | None, JSONResponse | 
         return None, JSONResponse(
             {"ok": False, "error": "That instance is already running"}, status_code=409
         )
-    if inst in server_svc.get_servers_stopping_elsewhere():
+    if server_svc.is_stopping_elsewhere(inst):
         # An old backend (the manager was relaunched) is still saving this
         # world; a second JVM would share its world files and port.
         return None, JSONResponse(
-            {
-                "ok": False,
-                "error": "This server is still stopping from a previous session; try again in a moment.",
-            },
-            status_code=409,
+            {"ok": False, "error": server_svc.STOPPING_ELSEWHERE_MESSAGE}, status_code=409
         )
     return inst, None
 
