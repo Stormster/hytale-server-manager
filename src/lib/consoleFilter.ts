@@ -16,6 +16,9 @@ export function compileMatcher(text: string, regex: boolean): LineMatcher {
     const needle = text.toLowerCase();
     return { test: (e) => e.lower.includes(needle), error: null };
   }
+  if (text.length > 200) {
+    return { test: null, error: "Pattern is too long (200 characters at most)" };
+  }
   try {
     const re = new RegExp(text, "i");
     return { test: (e) => re.test(e.plain), error: null };

@@ -38,11 +38,14 @@ export const LogView = memo(function LogView({ store }: { store: ConsoleStore })
   const deferredRegex = useDeferredValue(regex);
   const deferredLevels = useDeferredValue(levels);
 
-  const filterError = useMemo(() => compileMatcher(text, regex).error, [text, regex]);
+  const matcher = useMemo(
+    () => compileMatcher(deferredText, deferredRegex),
+    [deferredText, deferredRegex],
+  );
+  const filterError = matcher.error;
   const visible = useMemo(
-    () =>
-      filterEntries(snapshot.entries, compileMatcher(deferredText, deferredRegex), deferredLevels),
-    [snapshot.entries, deferredText, deferredRegex, deferredLevels],
+    () => filterEntries(snapshot.entries, matcher, deferredLevels),
+    [snapshot.entries, matcher, deferredLevels],
   );
 
   const toggleLevel = useCallback((level: LogLevel) => {

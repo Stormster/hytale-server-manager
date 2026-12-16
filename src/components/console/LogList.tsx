@@ -8,6 +8,11 @@ import { cn } from "@/lib/utils";
 /** Within this many pixels of the bottom the list keeps following new output. */
 export const SCROLL_AT_BOTTOM_THRESHOLD = 120;
 const ESTIMATED_ROW_HEIGHT = 22;
+/**
+ * The virtualizer never prunes its size cache, so rows are keyed by id modulo
+ * this (larger than the buffer): the cache stays bounded however long the console runs.
+ */
+const ROW_KEY_SPACE = 16384;
 
 const ROW_TINT: Record<LogLevel, string> = {
   info: "border-transparent",
@@ -107,6 +112,9 @@ export function LogList({ entries, emptyText }: LogListProps) {
   const [stuck, setStuck] = useState(true);
   const seenIdRef = useRef(0);
   const newestIdRef = useRef(0);
+  // First visible row and its distance from the top of the viewport, so a view that is
+  // scrolled up stays put when old lines are trimmed off the top of the buffer.
+  const anchorRef = useRef<{ id: number; offset: number } | null>(null);
   newestIdRef.current = entries.length ? entries[entries.length - 1].id : 0;
 
   const virtualizer = useVirtualizer({
@@ -114,28 +122,48 @@ export function LogList({ entries, emptyText }: LogListProps) {
     getScrollElement: () => parentRef.current,
     estimateSize: () => ESTIMATED_ROW_HEIGHT,
     overscan: 12,
-    getItemKey: (index) => entries[index]?.id ?? index,
+    getItemKey: (index) => (entries[index]?.id ?? index) % ROW_KEY_SPACE,
   });
   const total = virtualizer.getTotalSize();
 
   // Follow the output: after every change of content or measured height.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-run when content or height changes
   useLayoutEffect(() => {
-    if (!stuckRef.current) return;
     const el = parentRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-    seenIdRef.current = newestIdRef.current;
+    if (!el) return;
+    if (stuckRef.current) {
+      el.scrollTop = el.scrollHeight;
+      seenIdRef.current = newestIdRef.current;
+      return;
+    }
+    const anchor = anchorRef.current;
+    if (!anchor) return;
+    // Entries are in id order: binary search for the anchor row.
+    let lo = 0;
+    let hi = entries.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (entries[mid].id < anchor.id) lo = mid + 1;
+      else hi = mid;
+    }
+    const start =
+      entries[lo]?.id === anchor.id ? virtualizer.measurementsCache[lo]?.start : undefined;
+    if (start !== undefined) el.scrollTop = start - anchor.offset;
   }, [entries, total]);
 
   const handleScroll = useCallback(() => {
     const el = parentRef.current;
     if (!el) return;
+    const first = virtualizer.getVirtualItems()[0];
+    if (first) {
+      anchorRef.current = { id: entries[first.index]?.id ?? 0, offset: first.start - el.scrollTop };
+    }
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < SCROLL_AT_BOTTOM_THRESHOLD;
     if (atBottom === stuckRef.current) return;
     stuckRef.current = atBottom;
     if (atBottom) seenIdRef.current = newestIdRef.current;
     setStuck(atBottom);
-  }, []);
+  }, [virtualizer, entries]);
 
   const jumpToLatest = useCallback(() => {
     const el = parentRef.current;
@@ -155,6 +183,11 @@ export function LogList({ entries, emptyText }: LogListProps) {
       <div
         ref={parentRef}
         onScroll={handleScroll}
+        role="log"
+        aria-label="Server console"
+        aria-live="off"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users must be able to scroll the log
+        tabIndex={0}
         className="h-full overflow-y-auto overflow-x-hidden font-mono text-[13px] select-text [overflow-anchor:none]"
       >
         {entries.length === 0 ? (

@@ -77,8 +77,7 @@ export const MetricChart = memo(function MetricChart({
             viewBox={`0 0 ${W} ${H}`}
             preserveAspectRatio="none"
             className="h-full w-full overflow-visible"
-            role="img"
-            aria-label={`${title} over the last 30 minutes`}
+            aria-hidden="true"
           >
             <line
               x1="0"

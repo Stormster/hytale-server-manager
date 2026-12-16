@@ -14,7 +14,17 @@ function ramTick(mb: number): string {
   return mb >= 1024 ? `${(mb / 1024).toFixed(1).replace(/\.0$/, "")}G` : `${Math.round(mb)}M`;
 }
 
-const noValue = { value: "—" };
+const EMPTY: readonly (number | null)[] = [];
+const fmtCpuTick = (v: number) => `${Math.round(v)}%`;
+const fmtCpuLatest = (v: number | null) => ({
+  value: v === null ? "—" : String(Math.round(v)),
+  unit: "%",
+});
+const fmtPlayersTick = (v: number) => String(Math.round(v));
+const fmtPlayersLatest = (v: number | null) => ({
+  value: v === null ? "—" : String(v),
+  unit: "online",
+});
 
 /** CPU, RAM and player charts of one instance. Polls only while mounted. */
 export const MetricsPane = memo(function MetricsPane({ instance }: { instance: string }) {
@@ -23,32 +33,30 @@ export const MetricsPane = memo(function MetricsPane({ instance }: { instance: s
     <div>
       <MetricChart
         title="CPU · 30 min"
-        values={data?.cpu_percent ?? []}
+        values={data?.cpu_percent ?? EMPTY}
         gaps={data?.gap}
         zeroBased
         minSpan={10}
-        formatTick={(v) => `${Math.round(v)}%`}
-        formatLatest={(v) =>
-          v === null ? { ...noValue, unit: "%" } : { value: String(Math.round(v)), unit: "%" }
-        }
+        formatTick={fmtCpuTick}
+        formatLatest={fmtCpuLatest}
       />
       <MetricChart
         title="RAM · 30 min"
-        values={data?.ram_mb ?? []}
+        values={data?.ram_mb ?? EMPTY}
         gaps={data?.gap}
         zeroBased={false}
         minSpan={256}
         formatTick={ramTick}
-        formatLatest={(v) => formatRam(v)}
+        formatLatest={formatRam}
       />
       <MetricChart
         title="Players · 30 min"
-        values={data?.players ?? []}
+        values={data?.players ?? EMPTY}
         gaps={data?.gap}
         zeroBased
         minSpan={4}
-        formatTick={(v) => String(Math.round(v))}
-        formatLatest={(v) => ({ value: v === null ? "—" : String(v), unit: "online" })}
+        formatTick={fmtPlayersTick}
+        formatLatest={fmtPlayersLatest}
       />
     </div>
   );

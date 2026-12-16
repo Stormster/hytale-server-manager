@@ -54,6 +54,8 @@ export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerVie
   const authPendingRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortRef = useRef<(() => void) | null>(null);
   const exitedRef = useRef(false);
+  // Bumped on every (dis)connect so events of a stream we already left are ignored.
+  const connIdRef = useRef(0);
   const wide = useMediaQuery(WIDE_QUERY);
   const medium = useMediaQuery(MEDIUM_QUERY);
 
@@ -124,6 +126,11 @@ export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerVie
 
   useEffect(() => {
     if (!running) {
+      // The next run's output starts a fresh login check.
+      trackerRef.current.reset();
+      setAuthFlags((prev) =>
+        prev.needed || prev.loaded ? { needed: false, loaded: false } : prev,
+      );
       authShownRef.current = false;
       exitedRef.current = false;
       if (authPendingRef.current) {
@@ -137,11 +144,13 @@ export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerVie
   const connectConsole = useCallback(
     (instance: string) => {
       if (abortRef.current) abortRef.current();
+      const connId = ++connIdRef.current;
 
       setConnected(true);
       const consoleUrl = `/api/server/console?instance=${encodeURIComponent(instance)}`;
       abortRef.current = subscribeSSE(consoleUrl, {
         onEvent(event, data) {
+          if (connId !== connIdRef.current) return;
           const d = data as Record<string, unknown>;
           if (event === "output") {
             addLine(d.line as string);
@@ -153,10 +162,10 @@ export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerVie
           }
         },
         onError() {
-          setConnected(false);
+          if (connId === connIdRef.current) setConnected(false);
         },
         onDone() {
-          setConnected(false);
+          if (connId === connIdRef.current) setConnected(false);
         },
       });
     },
@@ -170,6 +179,7 @@ export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerVie
   // When switching instances: disconnect and clear console
   useEffect(() => {
     if (abortRef.current) abortRef.current();
+    connIdRef.current++;
     resetConsole();
     setConnected(false);
     exitedRef.current = false;
@@ -185,9 +195,11 @@ export function ServerView({ onNavigate, onNavigateToCustomCommands }: ServerVie
   // Cleanup on unmount
   useEffect(() => {
     return () => {
+      connIdRef.current++;
+      store.dispose();
       if (abortRef.current) abortRef.current();
     };
-  }, []);
+  }, [store]);
 
   const handleStart = () => {
     resetConsole();
