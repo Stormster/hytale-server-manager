@@ -34,6 +34,15 @@ interface ExperimentalViewProps {
   onScrollDone?: () => void;
 }
 
+/** Non-blocking notice when the backend installed an addon it could not verify. */
+function showSignatureWarning(warning: string | null | undefined) {
+  if (!warning) return;
+  toast.warning(`${warning} It was installed anyway.`, {
+    description: "Only install addon files you downloaded from hytalemanager.com.",
+    duration: 10_000,
+  });
+}
+
 export function ExperimentalView({ scrollToSection, onScrollDone }: ExperimentalViewProps = {}) {
   const { data: appInfo, refetch: refetchAppInfo } = useAppInfo();
   const { data: settings } = useSettings();
@@ -197,12 +206,14 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
       try {
         const form = new FormData();
         form.append("file", file);
-        const res = await apiUpload<{ ok: boolean; message: string }>(
-          "/api/addon/install",
-          form
-        );
+        const res = await apiUpload<{
+          ok: boolean;
+          message: string;
+          signature_warning?: string | null;
+        }>("/api/addon/install", form);
         if (res.ok) {
           toast.success(res.message);
+          showSignatureWarning(res.signature_warning);
           await refetchAppInfo();
         } else {
           toast.error(res.message || "Install failed");
@@ -327,6 +338,7 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
         update_available?: boolean;
         message?: string;
         reason?: string;
+        signature_warning?: string | null;
       }>("/api/addon/update/install", {
         method: "POST",
         body: JSON.stringify(body),
@@ -343,6 +355,7 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
         await refetchAppInfo();
       } else {
         toast.success(res.message || "Addon updated. Restart the app to activate.");
+        showSignatureWarning(res.signature_warning);
         setUpdateStatus({
           checked: true,
           update_available: false,
