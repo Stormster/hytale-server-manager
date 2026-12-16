@@ -377,7 +377,7 @@ function SortableInstanceCard({
                       <FolderOpen className="h-3.5 w-3.5" />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>Open in File Explorer</TooltipContent>
+                  <TooltipContent>Open folder</TooltipContent>
                 </Tooltip>
                 {thisRunning && onCopyIp && (
                   <Tooltip>
