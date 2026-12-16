@@ -99,6 +99,8 @@ export function PortForwardingView() {
   const { data: instances, isLoading } = useInstances();
   const { data: appInfo } = useAppInfo();
   const isWindows = appInfo?.platform === "win32";
+  // macOS is neither: its firewall is per-app and the Linux commands don't apply.
+  const isLinux = appInfo?.platform?.startsWith("linux") ?? false;
   const [firewallStatus, setFirewallStatus] = useState<Record<string, boolean>>({});
   const [linuxFirewall, setLinuxFirewall] = useState<FirewallInfo | null>(null);
   const [firewallChecking, setFirewallChecking] = useState(false);
@@ -136,7 +138,7 @@ export function PortForwardingView() {
       if (isWindows) {
         const status = await api<Record<string, boolean>>(`/api/firewall-status?ports=${encodeURIComponent(portsParam)}`);
         setFirewallStatus(status);
-      } else {
+      } else if (isLinux) {
         const info = await api<FirewallInfo>(`/api/firewall-info?ports=${encodeURIComponent(portsParam)}`);
         setLinuxFirewall(info);
         setFirewallStatus(
@@ -428,7 +430,7 @@ export function PortForwardingView() {
                     </div>
                   )}
                 </div>
-                {!isWindows && (
+                {isLinux && (
                   <div className="flex flex-col items-end gap-2">
                     <Badge variant={linuxFirewall?.active ? "success" : "secondary"}>
                       {describeFirewall(linuxFirewall)}
@@ -488,6 +490,11 @@ export function PortForwardingView() {
                       If the automatic process fails, you can Run PowerShell or Terminal{" "}
                       <span className="text-amber-600 dark:text-amber-400 font-medium">as Administrator</span>
                       .<br></br>Paste each command from the dropdowns below to allow the ports.
+                    </>
+                  ) : !isLinux ? (
+                    <>
+                      This app doesn&apos;t manage the macOS firewall. If it is on, allow incoming connections for Java in
+                      System Settings, Network, Firewall.
                     </>
                   ) : (
                     <>
@@ -614,7 +621,7 @@ export function PortForwardingView() {
                                   <td colSpan={5} className="bg-muted/20 px-6 py-4 align-top">
                                     <div className="text-sm min-w-0 overflow-hidden">
                                       <p className="font-medium mb-2">Firewall rules for {inst.name}</p>
-                                      {!isWindows &&
+                                      {isLinux &&
                                         orderedGroups.map((group, gi) => (
                                           <div key={group.id} className="mb-3 space-y-2">
                                             <p className="text-xs font-medium text-muted-foreground">
@@ -672,12 +679,14 @@ export function PortForwardingView() {
                                           </div>
                                         ))}
                                       </div>
+                                      {(isWindows || isLinux) && (
                                       <Copyable text={allRules}>
                                         <Button variant="ghost" size="sm" className="gap-2 mt-2">
                                           <Copy className="h-3.5 w-3.5" />
                                           {isWindows ? "Copy all rules" : `Copy ${orderedGroups[0].id === "none" ? "nftables / iptables" : orderedGroups[0].id} rules`}
                                         </Button>
                                       </Copyable>
+                                      )}
                                     </div>
                                   </td>
                                 </tr>
