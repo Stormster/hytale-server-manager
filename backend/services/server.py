@@ -151,6 +151,9 @@ KILL_GRACE_SECONDS = 15.0
 # being copied in, or a restart after exit code 8) to either be cancelled or
 # come up, so it can be stopped too.
 STARTING_WAIT_SECONDS = 120.0
+# How long a relaunch after exit code 8 waits for a backup or restore that
+# holds the instance (see instance_operation).
+OPERATION_WAIT_SECONDS = 30 * 60.0
 
 
 @dataclass
@@ -379,6 +382,14 @@ def is_starting(instance_name: str) -> bool:
     """True while a start (or the restart after exit code 8) is on its way up."""
     with _server_lock:
         return instance_name in _starting
+
+
+def is_process_registered(instance_name: str) -> bool:
+    """True while the instance has a process entry, including the moment after
+    the process exited and before its worker has cleaned up (or relaunched it
+    after exit code 8)."""
+    with _server_lock:
+        return instance_name in _server_processes
 
 
 def get_running_command(instance_name: str) -> Optional[list[str]]:
@@ -806,6 +817,16 @@ def start(
                     ) | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 
                 try:
+                    # A relaunch after exit code 8 doesn't pass start()'s
+                    # check: wait for a backup/restore holding the instance.
+                    if get_instance_operation(inst) is not None:
+                        if on_output:
+                            on_output("[Launcher] Waiting for a backup of this server to finish...")
+                        if not wait_for_instance_operation(inst, timeout=OPERATION_WAIT_SECONDS):
+                            if on_output:
+                                on_output("[Launcher] Start cancelled: the backup did not finish.")
+                            rc = -1
+                            break
                     # Inside the try so a failed copy (disk full, locked file)
                     # surfaces in the console instead of killing this thread.
                     applied_update = _apply_staged_update(inst, on_output)
@@ -871,6 +892,11 @@ def start(
                 finally:
                     with _server_lock:
                         _server_processes.pop(inst, None)
+                        if rc == 8 and inst not in _stop_requested:
+                            # Restarting: stay "starting" from the same lock
+                            # hold, so nothing (a scheduled backup copy) sees
+                            # the instance stopped in between.
+                            _starting.add(inst)
                     _write_running_registry()
 
                 if rc == 8:

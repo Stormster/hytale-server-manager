@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import time
 import zipfile
 from datetime import datetime
 from typing import Optional
@@ -278,6 +279,22 @@ def cleanup_stale_staging(instance_name: str) -> list[str]:
     return removed
 
 
+# On Windows an antivirus scan or the search indexer can briefly hold a handle
+# inside a folder that was just written, and renaming the folder then fails.
+_RENAME_RETRY_DELAYS = (0.1, 0.25, 0.5, 1.0, 2.0, 3.0, 5.0)
+
+
+def _rename_with_retry(src: str, dst: str) -> None:
+    for delay in (*_RENAME_RETRY_DELAYS, None):
+        try:
+            os.rename(src, dst)
+            return
+        except PermissionError:
+            if delay is None or os.path.exists(dst):
+                raise
+            time.sleep(delay)
+
+
 def create_backup_for_instance(
     instance_name: str,
     label: Optional[str] = None,
@@ -372,7 +389,7 @@ def create_backup_for_instance(
         while True:
             if not os.path.exists(dest):
                 try:
-                    os.rename(staging, dest)
+                    _rename_with_retry(staging, dest)
                     break
                 except OSError:
                     if not os.path.exists(dest):

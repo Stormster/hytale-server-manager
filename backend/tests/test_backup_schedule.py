@@ -42,6 +42,8 @@ def root(monkeypatch, tmp_path):
         monkeypatch.setattr(sched, name, {})
     monkeypatch.setattr(sched, "_run_now", set())
     monkeypatch.setattr(sched, "_cleaned_staging", set())
+    monkeypatch.setattr(sched, "_mem_attempts", {})
+    monkeypatch.setattr(updater, "_last_update_finished", None)
     monkeypatch.setattr(server_svc, "get_servers_stopping_elsewhere", lambda: {})
     servers = tmp_path / "servers"
     servers.mkdir()
@@ -432,6 +434,7 @@ def test_tick_defers_busy_instance(root, monkeypatch, busy):
             assert sched.get_status(name)["deferred_reason"]
         finally:
             updater._set_update_in_progress(None)
+            updater._last_update_finished = None  # grace after updates: tested separately
             if restore_op is not None:
                 restore_op.__exit__(None, None, None)
 
@@ -813,3 +816,160 @@ def test_api_unknown_or_bad_instance(client, root):
 def test_api_run_now_needs_scheduler(client, root):
     name = make_instance(root)
     assert client.post(f"/api/backup-schedule/{name}/run").status_code == 409
+
+
+# ---------------------------------------------------------------------------
+# Review follow-ups
+# ---------------------------------------------------------------------------
+
+
+def test_backups_wait_a_grace_period_after_an_update(root, monkeypatch):
+    name = make_instance(root)
+    updater._set_update_in_progress("__update_all__")
+    updater._set_update_in_progress(None)  # update just ended
+    assert sched.busy_reason(name) == "updating"
+    monkeypatch.setattr(sched, "POST_UPDATE_GRACE_SECONDS", 0.0)
+    assert sched.busy_reason(name) is None
+
+
+def test_unsaved_state_does_not_rerun_the_backup(root, monkeypatch):
+    name = make_instance(root)
+    sched.set_settings(name, {"mode": "interval", "interval_hours": 1})
+    t0 = time.time()
+    sched._update_state(name, enabled_at=t0 - 2 * 3600)
+
+    def disk_full(*a, **k):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(sched, "_update_state", disk_full)
+    monkeypatch.setattr(sched, "_apply_retention", disk_full)
+    result = sched.tick(now=t0)[0][1]
+    assert result["status"] == "ok" and "retention_error" in result
+    assert sched.tick(now=t0 + 30) == []  # not again: the attempt is remembered
+    assert sched.tick(now=t0 + 60) == []
+    assert len(scheduled_folders(root, name)) == 1
+
+
+def test_one_failing_instance_does_not_stop_the_others(root, monkeypatch):
+    first, second = make_instance(root, "Aa"), make_instance(root, "Bb")
+    t0 = time.time()
+    for name in (first, second):
+        sched.set_settings(name, {"mode": "interval", "interval_hours": 1})
+        sched._update_state(name, enabled_at=t0 - 2 * 3600)
+    real_run = sched.run_backup
+
+    def run(name, now=None):
+        if name == first:
+            raise RuntimeError("unexpected")
+        return real_run(name, now=now)
+
+    monkeypatch.setattr(sched, "run_backup", run)
+    assert [n for n, r in sched.tick(now=t0)] == [second]
+
+
+def test_rename_into_place_retries_a_locked_folder(root, monkeypatch):
+    name = make_instance(root)
+    monkeypatch.setattr(bk, "_RENAME_RETRY_DELAYS", (0.01, 0.01, 0.01))
+    real_rename = os.rename
+    calls = []
+
+    def flaky_rename(src, dst):
+        calls.append(dst)
+        if len(calls) <= 2:
+            raise PermissionError(5, "Access is denied (antivirus scanning)")
+        return real_rename(src, dst)
+
+    monkeypatch.setattr(bk.os, "rename", flaky_rename)
+    entry = bk.create_backup_for_instance(name, label="mine")
+    assert len(calls) == 3 and entry.label == "mine"
+    assert [e.folder_name for e in bk.list_backups_for_instance(name)] == [entry.folder_name]
+
+
+def test_tick_cleans_staging_of_unscheduled_instances(root, monkeypatch):
+    name = make_instance(root)  # no schedule
+    stale = root / name / "backups" / ".incomplete-999999-backup_x"
+    stale.mkdir(parents=True)
+    monkeypatch.setattr(server_svc, "_pid_alive", lambda pid: False)
+    sched.tick()
+    assert not stale.exists()
+
+
+def test_run_now_for_deleted_instance_leaves_no_state(root):
+    name = make_instance(root)
+    sched._run_now.add(name)
+    sched.purge_state(name)
+    assert name not in sched._run_now
+    sched._run_now.add("Ghost")
+    results = sched.tick()
+    assert results == [
+        ("Ghost", {"status": "skipped", "message": "The instance no longer exists."})
+    ]
+    assert sched.get_state("Ghost") == {} and "Ghost" not in sched._run_now
+
+
+RESTARTS_WITH_8 = """
+    import os, sys, time
+    marker = os.path.join(os.getcwd(), "restarted")
+    print("ready", flush=True)
+    if not os.path.exists(marker):
+        open(marker, "w").close()
+        time.sleep(0.3)
+        sys.exit(8)
+    for line in sys.stdin:
+        if line.strip() == "stop":
+            sys.exit(0)
+    """
+
+
+def test_exit_code_8_restart_never_looks_stopped(root, running, monkeypatch):
+    # Slow the registry write, where the instance used to look stopped.
+    real_write = server_svc._write_running_registry
+
+    def slow_write():
+        time.sleep(0.05)
+        real_write()
+
+    monkeypatch.setattr(server_svc, "_write_running_registry", slow_write)
+    seen_stopped = []
+    done = threading.Event()
+
+    def watch():
+        seen_up = False
+        while not done.is_set():
+            # What run_backup decides on: "stopped and not busy" means a full copy.
+            up = server_svc.is_instance_running("Alpha")
+            seen_up = seen_up or up
+            if seen_up and not up and sched.busy_reason("Alpha") is None:
+                seen_stopped.append(time.monotonic())
+            time.sleep(0.002)
+
+    watcher = threading.Thread(target=watch)
+    watcher.start()
+    lines = running("Alpha", RESTARTS_WITH_8, [])
+    deadline = time.monotonic() + 15
+    while lines.count("ready") < 2:
+        assert time.monotonic() < deadline, lines
+        time.sleep(0.02)
+    done.set()
+    watcher.join()
+    assert seen_stopped == []
+
+
+def test_exit_code_8_relaunch_waits_for_a_held_backup(root, running):
+    lines = running("Alpha", RESTARTS_WITH_8, [])
+    # The first process exits with 8 at once; hold the instance before the relaunch.
+    op = server_svc.instance_operation("Alpha", "backup")
+    op.__enter__()
+    released = threading.Event()
+
+    def release():
+        time.sleep(0.5)
+        released.set()
+        op.__exit__(None, None, None)
+
+    threading.Thread(target=release).start()
+    deadline = time.monotonic() + 15
+    while lines.count("ready") < 2:
+        assert time.monotonic() < deadline, lines
+        time.sleep(0.01)
+    assert released.is_set(), "relaunched while the backup still held the instance"

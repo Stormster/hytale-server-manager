@@ -285,7 +285,14 @@ def _write_state_file(instances: dict) -> None:
 def get_state(instance_name: str) -> dict:
     with _state_lock:
         entry = _load_state_file().get(instance_name)
-        return dict(entry) if isinstance(entry, dict) else {}
+        state = dict(entry) if isinstance(entry, dict) else {}
+    with _mem_lock:
+        mem = _mem_attempts.get(instance_name)
+    if mem and (_as_float(mem.get("last_attempt_at")) or 0.0) > (
+        _as_float(state.get("last_attempt_at")) or 0.0
+    ):
+        state.update(mem)
+    return state
 
 
 def _update_state(instance_name: str, **fields: Any) -> dict:
@@ -299,8 +306,19 @@ def _update_state(instance_name: str, **fields: Any) -> dict:
         return entry
 
 
+def _forget_in_memory(name: str) -> Optional[dict]:
+    with _mem_lock:
+        _run_now.discard(name)
+        _deferred.pop(name, None)
+        return _mem_attempts.pop(name, None)
+
+
 def rename_state(old_name: str, new_name: str) -> None:
     """Carry the schedule's state across an instance rename."""
+    mem = _forget_in_memory(old_name)
+    if mem:
+        with _mem_lock:
+            _mem_attempts[new_name] = mem
     with _state_lock:
         instances = _load_state_file()
         if old_name in instances:
@@ -310,6 +328,7 @@ def rename_state(old_name: str, new_name: str) -> None:
 
 def purge_state(name: str) -> None:
     """Drop the schedule's state of a deleted instance."""
+    _forget_in_memory(name)
     with _state_lock:
         instances = _load_state_file()
         if name in instances:
@@ -323,6 +342,10 @@ def purge_state(name: str) -> None:
 
 # A server this young is still booting: Hytale answers `backup` with "wait for boot".
 BOOT_GRACE_SECONDS = 120.0
+# After an update, leave the instances alone this long: the addon's auto-update
+# (and the user) start the updated servers right after it, and start() refuses
+# while a scheduled backup copy holds the instance.
+POST_UPDATE_GRACE_SECONDS = 300.0
 
 
 def busy_reason(instance_name: str) -> Optional[str]:
@@ -337,10 +360,17 @@ def busy_reason(instance_name: str) -> Optional[str]:
     # "__update_all__": any non-None value means an update may touch any instance.
     if updater_svc.get_update_in_progress() is not None:
         return "updating"
+    finished = updater_svc.get_last_update_finished()
+    if finished is not None and time.monotonic() - finished < POST_UPDATE_GRACE_SECONDS:
+        return "updating"
     if server_svc.is_stopping_elsewhere(instance_name):
         return "stopping_elsewhere"
     if server_svc.get_stop_progress(instance_name) is not None:
         return "stopping"
+    if server_svc.is_process_registered(instance_name) and not server_svc.is_instance_running(
+        instance_name
+    ):
+        return "stopping"  # exited; its worker is cleaning up or relaunching (exit code 8)
     if server_svc.is_starting(instance_name):
         return "starting"
     uptime = server_svc.get_uptime_seconds(instance_name)
@@ -427,9 +457,16 @@ def _zip_names(folder: str) -> set[str]:
         return set()
 
 
+def _server_pid(instance_name: str) -> Optional[int]:
+    with server_svc._server_lock:
+        entry = server_svc._server_processes.get(instance_name)
+        return entry.process.pid if entry is not None else None
+
+
 def _take_world_snapshot(instance_name: str, folder: str) -> tuple[bool, str, Optional[str]]:
     """Send `backup` and wait for Hytale's new snapshot zip. (ok, message, file name)."""
     before = _zip_names(folder)
+    pid = _server_pid(instance_name)
     if not server_svc.send_command("backup\n", instance_name):
         return False, "Could not send the backup command to the server.", None
     deadline = time.monotonic() + WORLD_SNAPSHOT_TIMEOUT_SECONDS
@@ -439,7 +476,8 @@ def _take_world_snapshot(instance_name: str, folder: str) -> tuple[bool, str, Op
         new = sorted(_zip_names(folder) - before)
         if new:
             return True, f"Hytale world snapshot {new[-1]}", new[-1]
-        if not server_svc.is_instance_running(instance_name):
+        if not server_svc.is_instance_running(instance_name) or _server_pid(instance_name) != pid:
+            # Stopped, or restarted (exit code 8): this process's snapshot is gone.
             return False, "The server stopped before its world snapshot finished.", None
         if time.monotonic() >= deadline or _stop.is_set():
             return (
@@ -463,6 +501,9 @@ UPDATE_WAIT_SECONDS = 30 * 60.0
 # In memory only: what is running now and why a due backup is waiting.
 _in_progress: dict[str, str] = {}
 _deferred: dict[str, str] = {}
+# The latest attempt per instance as recorded this session, merged over the
+# state file (see _record_attempt).
+_mem_attempts: dict[str, dict] = {}
 _mem_lock = threading.Lock()
 
 
@@ -517,6 +558,11 @@ def run_backup(instance_name: str, now: Optional[float] = None) -> dict:
             return _defer(instance_name, busy)
         with _mem_lock:
             _deferred.pop(instance_name, None)
+        instance_dir = resolve_instance_by_name(instance_name, "")
+        if not instance_dir or not os.path.isdir(instance_dir):
+            with _mem_lock:
+                _run_now.discard(instance_name)
+            return {"status": "skipped", "message": "The instance no longer exists."}
         settings = get_settings(instance_name)
         server_dir = resolve_instance_by_name(instance_name, SERVER_DIR)
         result: dict[str, Any] = {"started_at": started, "kind": None, "backup": None}
@@ -556,19 +602,37 @@ def run_backup(instance_name: str, now: Optional[float] = None) -> dict:
             except Exception as exc:
                 result.update(status="failed", message=f"Backup failed: {exc}")
             if result["status"] == "ok":
-                result["deleted"] = _apply_retention(instance_name, settings, time.time())
+                try:
+                    result["deleted"] = _apply_retention(instance_name, settings, time.time())
+                except Exception as exc:  # retention must never fail the backup
+                    result["retention_error"] = str(exc)
         finished = time.time()
         result["finished_at"] = finished
-        fields: dict[str, Any] = {"last_attempt_at": started, "last_result": result}
-        if result["status"] == "ok":
-            fields["last_success_at"] = finished
-        _update_state(instance_name, **fields)
+        _record_attempt(instance_name, started, finished, result)
         _log(instance_name, result)
         return result
     finally:
         with _mem_lock:
             _in_progress.pop(instance_name, None)
         op.__exit__(None, None, None)
+
+
+def _record_attempt(instance_name: str, started: float, finished: float, result: dict) -> None:
+    """Persist the attempt. The in-memory copy is kept too, so a state file that
+    can't be written (disk full) never makes the next tick run the backup again."""
+    fields: dict[str, Any] = {"last_attempt_at": started, "last_result": result}
+    if result["status"] == "ok":
+        fields["last_success_at"] = finished
+    with _mem_lock:
+        _mem_attempts[instance_name] = dict(fields)
+    try:
+        _update_state(instance_name, **fields)
+    except Exception as exc:
+        print(
+            f"[backup-schedule] Could not save the schedule state for {instance_name}: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
 
 
 def busy_reason_excluding_own_op(instance_name: str) -> Optional[str]:
@@ -659,41 +723,65 @@ def _scheduled_instances() -> list[str]:
     ]
 
 
+def _cleanup_staging_once() -> None:
+    """Remove backup folders half-written by a manager that died, once per
+    instance per session, for every instance (manual and pre-update backups
+    are staged too)."""
+    root = settings_svc.get_root_dir()
+    if not root or not os.path.isdir(root):
+        return
+    for name in os.listdir(root):
+        if name in _cleaned_staging or name.startswith("."):
+            continue
+        if not os.path.isdir(os.path.join(root, name)):
+            continue
+        _cleaned_staging.add(name)
+        try:
+            bk.cleanup_stale_staging(name)
+        except Exception as exc:
+            print(f"[backup-schedule] Staging cleanup of {name} failed: {exc}", file=sys.stderr)
+
+
 def tick(now: Optional[float] = None) -> list[tuple[str, dict]]:
     """One scheduler pass: run every due (or run-now) backup. Returns what ran."""
     results = []
+    _cleanup_staging_once()
     with _mem_lock:
         requested = set(_run_now)
     for name in sorted(set(_scheduled_instances()) | requested):
         if _stop.is_set():
             break
-        current = time.time() if now is None else now
-        if name not in _cleaned_staging:
-            _cleaned_staging.add(name)
-            try:
-                bk.cleanup_stale_staging(name)
-            except Exception:
-                pass
-        settings = get_settings(name)
-        state = get_state(name)
-        if name not in requested:
-            if settings["mode"] == "off":
-                continue
-            if not state.get("enabled_at") and not state.get("last_attempt_at"):
-                # Settings without state (state file lost): start counting now.
-                _update_state(name, enabled_at=current)
-                continue
-            nxt = compute_next_run(settings, state, current)
-            if nxt is None or current < nxt:
-                with _mem_lock:
-                    _deferred.pop(name, None)
-                continue
-        result = run_backup(name, now=current)
-        if result["status"] != "deferred":
-            with _mem_lock:
-                _run_now.discard(name)
-        results.append((name, result))
+        try:
+            outcome = _tick_instance(name, name in requested, now)
+        except Exception as exc:  # one instance's failure must not stop the others
+            print(f"[backup-schedule] {name}: scheduler error: {exc}", file=sys.stderr, flush=True)
+            continue
+        if outcome is not None:
+            results.append((name, outcome))
     return results
+
+
+def _tick_instance(name: str, requested: bool, now: Optional[float]) -> Optional[dict]:
+    current = time.time() if now is None else now
+    settings = get_settings(name)
+    state = get_state(name)
+    if not requested:
+        if settings["mode"] == "off":
+            return None
+        if not state.get("enabled_at") and not state.get("last_attempt_at"):
+            # Settings without state (state file lost): start counting now.
+            _update_state(name, enabled_at=current)
+            return None
+        nxt = compute_next_run(settings, state, current)
+        if nxt is None or current < nxt:
+            with _mem_lock:
+                _deferred.pop(name, None)
+            return None
+    result = run_backup(name, now=current)
+    if result["status"] != "deferred":
+        with _mem_lock:
+            _run_now.discard(name)
+    return result
 
 
 def _loop() -> None:
