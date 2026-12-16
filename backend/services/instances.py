@@ -329,18 +329,25 @@ def delete_instance(name: str, delete_files: bool = True) -> None:
     if not os.path.isdir(dest):
         raise ValueError(f"Instance '{name}' not found")
 
-    _ensure_instance_stopped(name)
+    from services import server as server_svc
 
-    if settings.get_active_instance() == name:
-        settings.set_active_instance("")
+    # Refuses while a scheduled backup or restore works on this instance.
+    with server_svc.instance_operation(name, "delete"):
+        _ensure_instance_stopped(name)
 
-    if delete_files:
-        shutil.rmtree(dest)
-        order = [n for n in settings.get_instance_order() if n != name]
-        settings.set_instance_order(order)
-        settings.purge_instance_data(name)
-    else:
-        settings.add_ignored_instance(name)
+        if settings.get_active_instance() == name:
+            settings.set_active_instance("")
+
+        if delete_files:
+            shutil.rmtree(dest)
+            order = [n for n in settings.get_instance_order() if n != name]
+            settings.set_instance_order(order)
+            settings.purge_instance_data(name)
+            from services import backup_schedule
+
+            backup_schedule.purge_state(name)
+        else:
+            settings.add_ignored_instance(name)
 
 
 def rename_instance(old_name: str, new_name: str) -> dict:
@@ -361,10 +368,16 @@ def rename_instance(old_name: str, new_name: str) -> dict:
     if os.path.exists(new_path):
         raise ValueError(f"Instance '{new_name}' already exists")
 
-    _ensure_instance_stopped(old_name)
+    from services import backup_schedule
+    from services import server as server_svc
 
-    os.rename(old, new_path)
-    settings.rename_instance_data(old_name, new_name)
+    # Refuses while a scheduled backup or restore works on this instance.
+    with server_svc.instance_operation(old_name, "rename"):
+        _ensure_instance_stopped(old_name)
+
+        os.rename(old, new_path)
+        settings.rename_instance_data(old_name, new_name)
+        backup_schedule.rename_state(old_name, new_name)
 
     # Update active if it was the renamed one
     if settings.get_active_instance() == old_name:

@@ -212,6 +212,7 @@ def create_app():
 
     from api.addon_routes import router as addon_router
     from api.auth import router as auth_router
+    from api.backup_schedule import router as backup_schedule_router
     from api.backups import router as backups_router
     from api.config_files import router as config_router
     from api.debug_routes import router as debug_router
@@ -246,7 +247,20 @@ def create_app():
                 file=sys.stderr,
                 flush=True,
             )
+        try:
+            from services import backup_schedule
+
+            backup_schedule.start_scheduler()
+        except Exception as e:
+            print(f"[Backend] Backup scheduler did not start: {e}", file=sys.stderr, flush=True)
         yield
+        # No new scheduled backup may start while the servers are stopping.
+        try:
+            from services import backup_schedule
+
+            backup_schedule.stop_scheduler()
+        except Exception as e:
+            print(f"[Backend] Backup scheduler did not stop: {e}", file=sys.stderr, flush=True)
         # Shutdown: stop any game servers we spawned so they aren't orphaned
         # (POSIX) or hard-killed by Tauri's job object (Windows) mid-write.
         try:
@@ -275,6 +289,9 @@ def create_app():
     app.include_router(server_router, prefix="/api/server", tags=["server"])
     app.include_router(updater_router, prefix="/api/updater", tags=["updater"])
     app.include_router(backups_router, prefix="/api/backups", tags=["backups"])
+    app.include_router(
+        backup_schedule_router, prefix="/api/backup-schedule", tags=["backup-schedule"]
+    )
     app.include_router(config_router, prefix="/api/config", tags=["config"])
     app.include_router(auth_router, prefix="/api/auth", tags=["auth"])
     app.include_router(info_router, prefix="/api", tags=["info"])
