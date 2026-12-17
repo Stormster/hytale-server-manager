@@ -125,7 +125,6 @@ function renderInline(text: string, keyPrefix: string, allowLinks = true): React
   }
   if (last < text.length) out.push(text.slice(last));
   return out.map((node, i) =>
-    // biome-ignore lint/suspicious/noArrayIndexKey: static, order-stable fragments
     typeof node === "string" ? <Fragment key={`${keyPrefix}-t${i}`}>{node}</Fragment> : node,
   );
 }
@@ -156,7 +155,6 @@ export function ReleaseNotes({ notes, className }: { notes: string; className?: 
           return (
             <ul key={key} className="list-disc space-y-1 pl-4 marker:text-faint">
               {block.items.map((item, j) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: static list built from a string
                 <li key={`${key}-${j}`}>{renderInline(item, `${key}-${j}`)}</li>
               ))}
             </ul>
