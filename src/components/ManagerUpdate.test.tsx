@@ -124,12 +124,23 @@ describe("manager update fallback (Updates view)", () => {
     h.managerUpdate = { update_available: true, latest_version: "4.0.1", download_url: "" };
     await mount(<ManagerUpdateItem />);
     expect(h.checkForAppUpdate).toHaveBeenCalledTimes(1);
-    // A newer 4.0.10 (numerically, not as a string) triggers one more check, only once.
+    // A newer reported version triggers one more check, only once.
     h.checkForAppUpdate.mockResolvedValue({ ...found, version: "4.0.10" });
     h.managerUpdate = { update_available: true, latest_version: "4.0.10", download_url: "" };
     await mount(<ManagerUpdateItem />);
     await mount(<ManagerUpdateItem />);
     expect(h.checkForAppUpdate).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not loop when latest.json lags behind the backend", async () => {
+    h.managerUpdate = { update_available: true, latest_version: "4.0.2", download_url: "" };
+    h.checkForAppUpdate.mockResolvedValue({ ...found, version: "4.0.1" });
+    await mount(<ManagerUpdateItem />);
+    for (let i = 0; i < 4; i++) {
+      await mount(<ManagerUpdateItem />);
+      await act(async () => {});
+    }
+    expect(h.checkForAppUpdate).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the GitHub link and never checks in the browser build", async () => {

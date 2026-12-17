@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useMemo } from "react";
+import { Fragment, memo, type ReactNode, useMemo } from "react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -36,6 +36,13 @@ export function stripNoise(source: string): string {
   }
 }
 
+/** Strip trailing "#" and whitespace with a single backward scan (no backtracking regex). */
+function trimTrailingHashes(text: string): string {
+  let end = text.length;
+  while (end > 0 && (text[end - 1] === "#" || /\s/.test(text[end - 1]))) end--;
+  return text.slice(0, end);
+}
+
 export function parseBlocks(source: string): Block[] {
   const blocks: Block[] = [];
   let para: string[] = [];
@@ -60,7 +67,7 @@ export function parseBlocks(source: string): Block[] {
       flushPara();
       flushList();
       // Closing hashes ("## Title ##") are dropped without a backtracking pattern.
-      blocks.push({ kind: "heading", text: heading[1].replace(/[#\s]+$/, "") });
+      blocks.push({ kind: "heading", text: trimTrailingHashes(heading[1]) });
       continue;
     }
     const item = /^[-*+]\s+(.*)$/.exec(line);
@@ -149,11 +156,43 @@ function renderInline(text: string, keyPrefix: string, budget: { left: number })
   );
 }
 
-export function ReleaseNotes({ notes, className }: { notes: string; className?: string }) {
+export const ReleaseNotes = memo(function ReleaseNotes({
+  notes,
+  className,
+}: {
+  notes: string;
+  className?: string;
+}) {
   const truncated = notes.length > MAX_NOTES_CHARS;
-  const blocks = useMemo(() => parseBlocks(notes.slice(0, MAX_NOTES_CHARS)), [notes]);
-  if (blocks.length === 0) return null;
-  const budget = { left: MAX_INLINE_SPANS };
+  // Built once per notes string: download-progress ticks re-render the parent, not this.
+  const content = useMemo(() => {
+    const blocks = parseBlocks(notes.slice(0, MAX_NOTES_CHARS));
+    const budget = { left: MAX_INLINE_SPANS };
+    return blocks.map((block, i) => {
+      const key = `b${i}`;
+      if (block.kind === "heading") {
+        return (
+          <h4
+            key={key}
+            className="pt-1 text-xs font-semibold uppercase tracking-wide text-foreground first:pt-0"
+          >
+            {renderInline(block.text, key, budget)}
+          </h4>
+        );
+      }
+      if (block.kind === "list") {
+        return (
+          <ul key={key} className="list-disc space-y-1 pl-4 marker:text-faint">
+            {block.items.map((item, j) => (
+              <li key={`${key}-${j}`}>{renderInline(item, `${key}-${j}`, budget)}</li>
+            ))}
+          </ul>
+        );
+      }
+      return <p key={key}>{renderInline(block.text, key, budget)}</p>;
+    });
+  }, [notes]);
+  if (content.length === 0) return null;
   return (
     <div
       className={cn(
@@ -161,30 +200,8 @@ export function ReleaseNotes({ notes, className }: { notes: string; className?: 
         className,
       )}
     >
-      {blocks.map((block, i) => {
-        const key = `b${i}`;
-        if (block.kind === "heading") {
-          return (
-            <h4
-              key={key}
-              className="pt-1 text-xs font-semibold uppercase tracking-wide text-foreground first:pt-0"
-            >
-              {renderInline(block.text, key, budget)}
-            </h4>
-          );
-        }
-        if (block.kind === "list") {
-          return (
-            <ul key={key} className="list-disc space-y-1 pl-4 marker:text-faint">
-              {block.items.map((item, j) => (
-                <li key={`${key}-${j}`}>{renderInline(item, `${key}-${j}`, budget)}</li>
-              ))}
-            </ul>
-          );
-        }
-        return <p key={key}>{renderInline(block.text, key, budget)}</p>;
-      })}
+      {content}
       {truncated && <p className="text-faint">… The full notes are on the release page.</p>}
     </div>
   );
-}
+});

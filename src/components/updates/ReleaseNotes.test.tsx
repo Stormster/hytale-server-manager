@@ -110,6 +110,9 @@ describe("ReleaseNotes", () => {
   it.each([
     ["unclosed links", "[a](".repeat(40_000)],
     ["heading with inner spaces", `# a${" ".repeat(160_000)}b`],
+    ["heading with inner spaces under the cap", `# a${" ".repeat(19_000)}b`],
+    ["heading with inner hashes under the cap", `# a${"#".repeat(19_000)}b`],
+    ["url with trailing dots under the cap", `https://x.y/${".".repeat(1_900)}a `.repeat(8)],
     ["unclosed bold", "**a ".repeat(40_000)],
     ["unclosed backticks", "`a ".repeat(50_000)],
     ["unclosed comments", "<!-- a ".repeat(25_000)],
