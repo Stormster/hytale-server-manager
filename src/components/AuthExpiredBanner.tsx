@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, KeyRound, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, subscribeSSE } from "@/api/client";
 import { useAuthHealth } from "@/api/hooks/useAuth";
@@ -12,21 +12,10 @@ export function AuthExpiredBanner({ onNavigateToSettings }: { onNavigateToSettin
   const { data: authHealth } = useAuthHealth(true);
   const queryClient = useQueryClient();
   const [reauthing, setReauthing] = useState(false);
-  const notifiedRef = useRef(false);
   const authLinesRef = useRef<string[]>([]);
   const autoOpenedRef = useRef(false);
 
   const expired = !!authHealth?.auth_expired;
-
-  useEffect(() => {
-    if (!expired || notifiedRef.current) return;
-    notifiedRef.current = true;
-    toast.error("Hytale auth expired", {
-      description:
-        authHealth?.error || "Downloads and update checks will fail until you re-authenticate.",
-      duration: 9000,
-    });
-  }, [expired, authHealth?.error]);
 
   const handleReauth = () => {
     if (reauthing) return;
@@ -86,9 +75,14 @@ export function AuthExpiredBanner({ onNavigateToSettings }: { onNavigateToSettin
     <div className="mx-6 mt-4 flex flex-col gap-2 rounded-md border border-status-crashed/40 bg-status-crashed/10 px-3 py-2 text-foreground sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-center gap-2">
         <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0 text-status-crashed" />
-        <p className="text-sm">
-          Hytale auth expired. Update checks and downloads will fail until you re-authenticate.
-        </p>
+        <div className="min-w-0">
+          <p className="text-sm">
+            Hytale auth expired. Update checks and downloads will fail until you re-authenticate.
+          </p>
+          {authHealth?.error && (
+            <p className="break-words text-xs text-muted-foreground">{authHealth.error}</p>
+          )}
+        </div>
       </div>
       <div className="flex gap-2">
         {onNavigateToSettings && (
