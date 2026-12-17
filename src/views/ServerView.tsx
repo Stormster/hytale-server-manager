@@ -1,4 +1,4 @@
-import { AlertTriangle, Copy, Cpu, HardDrive, Play, Square, Users } from "lucide-react";
+import { AlertTriangle, Copy, Cpu, HardDrive, Loader2, Play, Square, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { subscribeSSE } from "@/api/client";
@@ -14,7 +14,8 @@ import { StatusIndicator } from "@/components/StatusIndicator";
 import { Button } from "@/components/ui/button";
 import { AuthLineTracker } from "@/lib/authOutput";
 import { ConsoleStore } from "@/lib/consoleBuffer";
-import { instanceStatusFromServerStatus } from "@/lib/instanceStatus";
+import { instanceStatusFromServerStatus, withPendingStart } from "@/lib/instanceStatus";
+import { clearStartPending, usePendingStart } from "@/lib/pendingStart";
 import { formatUptime } from "@/lib/timeAgo";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 
@@ -56,6 +57,8 @@ export function ServerView({
   const [authFlags, setAuthFlags] = useState({ needed: false, loaded: false });
   const [authLines, setAuthLines] = useState<string[]>([]);
   const [connected, setConnected] = useState(false);
+  const connectedRef = useRef(false);
+  connectedRef.current = connected;
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const authShownRef = useRef(false);
   const authPendingRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -88,6 +91,7 @@ export function ServerView({
     setAuthLines([]);
     setAuthFlags((prev) => (prev.needed || prev.loaded ? { needed: false, loaded: false } : prev));
   }, [store]);
+  const startPhase = usePendingStart(activeInstance);
   const running = status?.running ?? false;
   const installed = status?.installed ?? false;
   const { data: publicIpData } = usePublicIp(installed);
@@ -165,6 +169,8 @@ export function ServerView({
           } else if (event === "done") {
             if (exitedRef.current) return;
             exitedRef.current = true;
+            // A start that died at once: nothing is starting any more.
+            clearStartPending(instance);
             addLine(`[Manager] Server exited (code ${d.code}).`);
             setConnected(false);
           }
@@ -209,16 +215,18 @@ export function ServerView({
     };
   }, [store]);
 
+  // The backend accepted a start: its console is fresh, so attach now rather than
+  // waiting for the status poll to list the process (also after a start from the Dashboard).
+  useEffect(() => {
+    if (startPhase !== "accepted" || !activeInstance || connectedRef.current) return;
+    exitedRef.current = false;
+    connectConsole(activeInstance);
+  }, [startPhase, activeInstance, connectConsole]);
+
   const handleStart = () => {
     resetConsole();
     exitedRef.current = false;
-    startServer.mutate(activeInstance || undefined, {
-      onSuccess: () => {
-        if (activeInstance) {
-          setTimeout(() => connectConsole(activeInstance), 300);
-        }
-      },
-    });
+    startServer.mutate(activeInstance || undefined);
   };
 
   const handleStop = () => {
@@ -248,7 +256,11 @@ export function ServerView({
     }
   };
 
-  const activeStatus = instanceStatusFromServerStatus(status, activeInstance);
+  const activeStatus = withPendingStart(
+    instanceStatusFromServerStatus(status, activeInstance),
+    startPhase !== undefined,
+  );
+  const starting = activeStatus.state === "starting";
   const instanceLabel = activeInstance || "No instance";
   const uptime = displayRunInfo?.uptime_seconds ?? status?.uptime_seconds ?? null;
 
@@ -287,7 +299,9 @@ export function ServerView({
           <Button
             size="sm"
             onClick={handleStart}
-            disabled={isActiveInstanceRunning || !installed || !!status?.update_in_progress}
+            disabled={
+              isActiveInstanceRunning || starting || !installed || !!status?.update_in_progress
+            }
             title={
               status?.update_in_progress
                 ? "Update in progress – cannot start"
@@ -296,8 +310,12 @@ export function ServerView({
                   : undefined
             }
           >
-            <Play className="h-3.5 w-3.5" />
-            Start
+            {starting ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <Play className="h-3.5 w-3.5" />
+            )}
+            {starting ? "Starting…" : "Start"}
           </Button>
           <Button
             size="sm"
@@ -371,6 +389,7 @@ export function ServerView({
           store={store}
           instance={activeInstance}
           running={viewingRunningInstance && running}
+          starting={starting}
           showSidePane={wide}
           onAddCustomCommands={onNavigateToCustomCommands}
         />

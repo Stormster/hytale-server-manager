@@ -1,6 +1,5 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import type { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Archive,
@@ -11,6 +10,7 @@ import {
   Download,
   FolderOpen,
   GripVertical,
+  Loader2,
   MemoryStick,
   Play,
   RotateCw,
@@ -18,6 +18,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { toast } from "sonner";
 import { useCancelAutoRestart, useSetAutoRestart } from "@/api/hooks/useAutoRestart";
 import type { useCreateBackup } from "@/api/hooks/useBackups";
 import type { useSetActiveInstance } from "@/api/hooks/useInstances";
@@ -32,7 +33,12 @@ import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { autoRestartView } from "@/lib/autoRestart";
 import { deferredText, formatIn, formatLocalWhen } from "@/lib/backupSchedule";
-import { instanceStatusFromServerStatus, type ServerState } from "@/lib/instanceStatus";
+import {
+  instanceStatusFromServerStatus,
+  type ServerState,
+  withPendingStart,
+} from "@/lib/instanceStatus";
+import { clearStartPending, setStartPending, usePendingStart } from "@/lib/pendingStart";
 import { formatUptime, isStale, timeAgo } from "@/lib/timeAgo";
 import { cn } from "@/lib/utils";
 import { Sparkline } from "./Sparkline";
@@ -58,7 +64,6 @@ export interface ServerCardProps {
   onInstall: () => void;
   onSelect: () => void;
   setActive: ReturnType<typeof useSetActiveInstance>;
-  queryClient: ReturnType<typeof useQueryClient>;
   startServer: ReturnType<typeof useStartServer>;
   stopServer: ReturnType<typeof useStopServer>;
   createBackup: ReturnType<typeof useCreateBackup>;
@@ -139,7 +144,6 @@ export function ServerCard({
   onInstall,
   onSelect,
   setActive,
-  queryClient,
   startServer,
   stopServer,
   createBackup,
@@ -172,7 +176,12 @@ export function ServerCard({
   // The status only carries `enabled` while there is crash state; the saved setting covers the rest.
   const autoRestartOn = restartState?.enabled ?? autoRestartSetting ?? true;
 
-  const base = instanceStatusFromServerStatus(serverStatus, inst.name);
+  // A Start click the status poll can't show yet reads as "Starting" right away.
+  const pendingStart = usePendingStart(inst.name) !== undefined;
+  const base = withPendingStart(
+    instanceStatusFromServerStatus(serverStatus, inst.name),
+    pendingStart,
+  );
   const state: ServerState = !installed ? "warning" : restarting ? "restarting" : base.state;
   const countdown = view?.kind === "restarting" ? view.countdownSeconds : base.countdownSeconds;
   const statusLabel = !installed ? "Not installed" : restarting ? "Restarting" : undefined;
@@ -190,7 +199,8 @@ export function ServerCard({
   const patchline = inst.patchline.charAt(0).toUpperCase() + inst.patchline.slice(1);
 
   const legacyExit = serverStatus?.last_exits?.[inst.name];
-  const legacyCrash = installed && !live && !view && legacyExit && legacyExit.exit_code !== 0;
+  const legacyCrash =
+    installed && !live && !view && !pendingStart && legacyExit && legacyExit.exit_code !== 0;
 
   const scheduleText = !schedule
     ? null
@@ -201,8 +211,10 @@ export function ServerCard({
 
   const stale = isStale(inst.last_backup_created ?? null);
 
+  const starting = installed && !restarting && state === "starting";
   const startStopDisabled =
     startServer.isPending ||
+    starting ||
     stopServer.isPending ||
     thisStopping ||
     restarting ||
@@ -214,16 +226,27 @@ export function ServerCard({
       stopServer.mutate(inst.name);
       return;
     }
-    const doStart = () => {
-      startServer.mutate(inst.name, {
-        onSuccess: async () => {
-          await queryClient.refetchQueries({ queryKey: ["server", "status"] });
-          onNavigate("server");
-        },
-      });
-    };
-    if (inst.name !== activeInstance) setActive.mutate(inst.name, { onSuccess: doStart });
-    else doStart();
+    // Feedback first: "Starting" on this card, and the Console (where the startup
+    // output streams) opens now instead of after the request. This card unmounts with
+    // the navigation, so the work below uses promises, not mutate() callbacks.
+    setStartPending(inst.name);
+    onNavigate("server");
+    void (async () => {
+      try {
+        if (inst.name !== activeInstance) {
+          try {
+            await setActive.mutateAsync(inst.name);
+          } catch (err) {
+            clearStartPending(inst.name);
+            toast.error("Failed to start server", { description: (err as Error).message });
+            return;
+          }
+        }
+        await startServer.mutateAsync(inst.name);
+      } catch {
+        // useStartServer shows the error toast and clears the pending start.
+      }
+    })();
   };
 
   const startStopTip = restarting
@@ -234,9 +257,11 @@ export function ServerCard({
         ? "Still stopping from a previous session; you can start it once it has stopped"
         : serverStatus?.update_in_progress
           ? "Update in progress – cannot start"
-          : thisRunning
-            ? "Stop server"
-            : "Start server";
+          : starting
+            ? "Starting…"
+            : thisRunning
+              ? "Stop server"
+              : "Start server";
 
   const iconBtn = "h-8 w-8 text-muted-foreground";
 
@@ -425,7 +450,9 @@ export function ServerCard({
                     onClick={handleStartStop}
                     disabled={startStopDisabled}
                   >
-                    {thisRunning ? (
+                    {starting ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : thisRunning ? (
                       <Square className="h-3.5 w-3.5" aria-hidden="true" />
                     ) : (
                       <Play className="h-3.5 w-3.5" aria-hidden="true" />
@@ -434,9 +461,11 @@ export function ServerCard({
                       ? "Restarting…"
                       : thisStopping || stoppingElsewhere
                         ? "Stopping…"
-                        : thisRunning
-                          ? "Stop"
-                          : "Start"}
+                        : starting
+                          ? "Starting…"
+                          : thisRunning
+                            ? "Stop"
+                            : "Start"}
                   </Button>
                 </span>
               </TooltipTrigger>
@@ -524,7 +553,7 @@ export function ServerCard({
         )}
       </div>
 
-      {view && (
+      {view && !(pendingStart && view.kind === "crashed") && (
         <div
           role="status"
           className={cn(

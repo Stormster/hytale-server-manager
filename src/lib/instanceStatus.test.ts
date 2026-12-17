@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { ServerStatus } from "@/api/types";
-import { formatCountdown, instanceStatusFromServerStatus, statusText } from "./instanceStatus";
+import {
+  formatCountdown,
+  instanceStatusFromServerStatus,
+  statusText,
+  withPendingStart,
+} from "./instanceStatus";
 
 function status(over: Partial<ServerStatus> = {}): ServerStatus {
   return {
@@ -98,5 +103,44 @@ describe("statusText", () => {
     expect(formatCountdown(59.4)).toBe("59s");
     expect(formatCountdown(60)).toBe("1m 00s");
     expect(formatCountdown(-3)).toBe("0s");
+  });
+});
+
+describe("withPendingStart", () => {
+  it("reads a stopped instance as starting while a start is pending", () => {
+    const stopped = instanceStatusFromServerStatus(status(), "A");
+    expect(withPendingStart(stopped, true).state).toBe("starting");
+    expect(withPendingStart(stopped, false).state).toBe("stopped");
+  });
+
+  it("reads a crashed instance as starting while it is started again", () => {
+    const crashed = instanceStatusFromServerStatus(
+      status({ auto_restart: { A: { crashed: true } } as never }),
+      "A",
+    );
+    expect(crashed.state).toBe("crashed");
+    expect(withPendingStart(crashed, true).state).toBe("starting");
+    expect(withPendingStart(crashed, false).state).toBe("crashed");
+  });
+
+  it("does not override a crash restart that is waiting", () => {
+    expect(withPendingStart({ state: "restarting", countdownSeconds: 5 }, true).state).toBe(
+      "restarting",
+    );
+  });
+
+  it("lets anything the status already knows win", () => {
+    const running = instanceStatusFromServerStatus(
+      status({
+        running: true,
+        running_instance: "A",
+        running_instances: [
+          { name: "A", game_port: 5520, uptime_seconds: 1, ram_mb: 1, cpu_percent: 0 },
+        ],
+      }),
+      "A",
+    );
+    expect(withPendingStart(running, true).state).toBe("running");
+    expect(withPendingStart({ state: "stopping" }, true).state).toBe("stopping");
   });
 });

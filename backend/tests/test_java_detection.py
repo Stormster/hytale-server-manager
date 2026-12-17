@@ -294,3 +294,76 @@ def test_candidates_ignore_real_system_when_globs_empty(tmp_path, monkeypatch):
         java.candidate_paths(platform="linux", environ={}, home_dir=str(tmp_path), system_globs=())
         == []
     )
+
+
+def _wait_until(cond, timeout=5.0):
+    import time
+
+    end = time.time() + timeout
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.01)
+    return cond()
+
+
+def test_start_path_uses_expired_cache_and_refreshes_in_background(
+    tmp_path, monkeypatch, fake_probe
+):
+    import threading
+
+    a = _touch(tmp_path / "a" / "java")
+    b = _touch(tmp_path / "b" / "java")
+    fake_probe.update({a: "25.0.1", b: "25.0.2"})
+    order = [[[], [], [], [a]], [[], [], [], [b]]]
+    release = threading.Event()
+    calls = []
+
+    def cands(**kw):
+        calls.append(1)
+        if len(calls) > 1:
+            release.wait(5)  # the slow re-detection
+        return order.pop(0)
+
+    monkeypatch.setattr(java, "candidate_groups", cands)
+    assert java.get_java_executable() == a
+    monkeypatch.setattr(java, "_cached_at", 0.0)  # expired
+    # Returns the old (still valid) answer without waiting for the slow detection.
+    assert java.get_java_executable() == a
+    assert _wait_until(lambda: len(calls) == 2)
+    # A second Start meanwhile does not launch a second detection.
+    assert java.get_java_executable() == a
+    assert len(calls) == 2
+    release.set()
+    assert _wait_until(lambda: java.get_java_status()["path"] == b)
+    assert java.get_java_executable() == b
+
+
+def test_expired_cache_with_vanished_java_is_rescanned_in_foreground(
+    tmp_path, monkeypatch, fake_probe
+):
+    a = _touch(tmp_path / "a" / "java")
+    b = _touch(tmp_path / "b" / "java")
+    fake_probe.update({a: "25.0.1", b: "25.0.2"})
+    order = [[[], [], [], [a]], [[], [], [], [b]]]
+    monkeypatch.setattr(java, "candidate_groups", lambda **kw: order.pop(0))
+    assert java.get_java_executable() == a
+    monkeypatch.setattr(java, "_cached_at", 0.0)
+    os.remove(a)
+    assert java.get_java_executable() == b
+
+
+def test_prewarm_fills_the_cache(tmp_path, monkeypatch, fake_probe):
+    a = _touch(tmp_path / "a" / "java")
+    fake_probe[a] = "25.0.1"
+    calls = []
+
+    def cands(**kw):
+        calls.append(1)
+        return [[], [], [], [a]]
+
+    monkeypatch.setattr(java, "candidate_groups", cands)
+    java.prewarm()
+    assert _wait_until(lambda: java._cache is not None)
+    assert java.get_java_executable() == a
+    assert len(calls) == 1

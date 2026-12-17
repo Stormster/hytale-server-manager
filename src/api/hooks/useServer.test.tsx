@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/api/client";
 import type { ServerStatus } from "@/api/types";
+import { getStartPending, PENDING_START_MAX_MS, resetPendingStarts } from "@/lib/pendingStart";
 import {
   resetStatusPollingBoost,
   STATUS_POLL_BOOST_MS,
@@ -98,6 +99,7 @@ async function mount() {
 beforeEach(() => {
   vi.useFakeTimers();
   resetStatusPollingBoost();
+  resetPendingStarts();
   statusCalls = 0;
   nextStatus = IDLE;
   vi.mocked(api).mockImplementation(async (path: string) => {
@@ -122,6 +124,7 @@ afterEach(() => {
   client.clear();
   focusManager.setFocused(undefined);
   resetStatusPollingBoost();
+  resetPendingStarts();
   vi.useRealTimers();
 });
 
@@ -200,5 +203,111 @@ describe("useServerStatus polling", () => {
     const fast = statusCalls;
     await advance(STATUS_POLL_TRANSITION_MS * 2 + 100);
     expect(statusCalls).toBe(fast + 2);
+  });
+
+  describe("pending start", () => {
+    it("is marked while the request runs, accepted after it, and cleared once the status shows it", async () => {
+      await mount();
+      let finish: (v: unknown) => void = () => {};
+      const startImpl = vi.mocked(api).getMockImplementation();
+      vi.mocked(api).mockImplementation(async (path: string, init?: RequestInit) => {
+        if (path === "/api/server/start") return new Promise((r) => (finish = r)) as never;
+        return startImpl?.(path, init) as never;
+      });
+      let pending: Promise<unknown> = Promise.resolve();
+      await act(async () => {
+        pending = handles.start?.mutateAsync("A") ?? Promise.resolve();
+      });
+      expect(getStartPending("A")).toBe("requested");
+
+      await act(async () => {
+        finish({ ok: true });
+        await pending;
+      });
+      expect(getStartPending("A")).toBe("accepted");
+
+      // Idle readings keep it; a reading that shows the server clears it.
+      await advance(STATUS_POLL_TRANSITION_MS + 100);
+      expect(getStartPending("A")).toBe("accepted");
+      nextStatus = RUNNING;
+      await advance(STATUS_POLL_TRANSITION_MS + 100);
+      expect(getStartPending("A")).toBeUndefined();
+    });
+
+    it("is cleared with an error toast path when the backend refuses", async () => {
+      await mount();
+      const impl = vi.mocked(api).getMockImplementation();
+      vi.mocked(api).mockImplementation(async (path: string, init?: RequestInit) => {
+        if (path === "/api/server/start") throw new Error("That instance is already running");
+        return impl?.(path, init) as never;
+      });
+      await act(async () => {
+        await handles.start?.mutateAsync("A").catch(() => {});
+      });
+      expect(getStartPending("A")).toBeUndefined();
+    });
+
+    it("is cleared when the started server has already exited", async () => {
+      await mount();
+      await act(async () => {
+        await handles.start?.mutateAsync("A");
+      });
+      expect(getStartPending("A")).toBe("accepted");
+      // Exited before it was ever listed as running: the idle reading carries the exit.
+      nextStatus = {
+        ...IDLE,
+        last_exits: { A: { exit_time: new Date().toISOString(), exit_code: 1 } },
+      };
+      await advance(STATUS_POLL_TRANSITION_MS + 100);
+      expect(getStartPending("A")).toBeUndefined();
+    });
+
+    it("keeps waiting when the only exit is older than the start", async () => {
+      await mount();
+      nextStatus = {
+        ...IDLE,
+        last_exits: { A: { exit_time: new Date(Date.now() - 60_000).toISOString(), exit_code: 0 } },
+      };
+      await act(async () => {
+        await handles.start?.mutateAsync("A");
+      });
+      await advance(STATUS_POLL_TRANSITION_MS + 100);
+      expect(getStartPending("A")).toBe("accepted");
+    });
+
+    it("keeps waiting while the status still shows the previous crash", async () => {
+      await mount();
+      nextStatus = {
+        ...IDLE,
+        auto_restart: { A: { crashed: true } } as never,
+        last_exits: { A: { exit_time: new Date(Date.now() - 60_000).toISOString(), exit_code: 1 } },
+      };
+      await act(async () => {
+        await handles.start?.mutateAsync("A");
+      });
+      await advance(STATUS_POLL_TRANSITION_MS + 100);
+      expect(getStartPending("A")).toBe("accepted");
+      nextStatus = RUNNING;
+      await advance(STATUS_POLL_TRANSITION_MS + 100);
+      expect(getStartPending("A")).toBeUndefined();
+    });
+
+    it("does not mark anything without an instance name", async () => {
+      await mount();
+      await act(async () => {
+        await handles.start?.mutateAsync(undefined);
+      });
+      expect(getStartPending("")).toBeUndefined();
+    });
+
+    it("never outlives its safety limit", async () => {
+      await mount();
+      await act(async () => {
+        await handles.start?.mutateAsync("A");
+      });
+      expect(getStartPending("A")).toBe("accepted");
+      await advance(PENDING_START_MAX_MS + 100);
+      expect(getStartPending("A")).toBeUndefined();
+    });
   });
 });

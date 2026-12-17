@@ -88,3 +88,14 @@ export function statusText(state: ServerState, countdownSeconds?: number | null)
   }
   return DEFAULT_LABELS[state];
 }
+
+/**
+ * A start was requested but the status doesn't show it yet (src/lib/pendingStart.ts):
+ * a stopped or crashed instance (starting it again) reads as "starting". Anything
+ * else the status already knows (running, stopping, a crash restart waiting) wins.
+ */
+export function withPendingStart(status: InstanceStatus, pending: boolean): InstanceStatus {
+  return pending && (status.state === "stopped" || status.state === "crashed")
+    ? { state: "starting" }
+    : status;
+}
