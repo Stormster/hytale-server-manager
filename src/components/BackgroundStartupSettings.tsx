@@ -25,10 +25,20 @@ export function BackgroundStartupSettings() {
   useEffect(() => {
     if (!desktop) return;
     let live = true;
-    void trayAvailable().then((v) => live && setTray(v));
+    // The tray host can start after login (Linux), so re-check when the
+    // window comes back instead of trusting the first answer.
+    const checkTray = () => void trayAvailable().then((v) => live && setTray(v));
+    const onVisible = () => {
+      if (document.visibilityState === "visible") checkTray();
+    };
+    checkTray();
     void autostartEnabled().then((v) => live && setAtLogin(v));
+    window.addEventListener("focus", checkTray);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       live = false;
+      window.removeEventListener("focus", checkTray);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [desktop]);
 
