@@ -48,8 +48,8 @@ export function ManagerUpdateItem() {
             </p>
           )}
           <p className="text-xs text-muted-foreground">
-            Running servers are stopped safely before the update installs, and the manager restarts
-            on the new version.
+            If any servers are running, they are stopped safely before the update installs. The
+            manager then restarts on the new version.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={app.startUpdate} disabled={app.updating}>

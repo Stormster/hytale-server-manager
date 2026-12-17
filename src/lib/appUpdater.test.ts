@@ -1,0 +1,98 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  stopAll: vi.fn(),
+  statuses: [] as Array<Record<string, unknown>>,
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: h.invoke,
+  Channel: class {
+    onmessage: unknown;
+  },
+}));
+vi.mock("@/api/client", () => ({
+  getBaseUrl: async () => "http://127.0.0.1:1",
+  getAuthHeaders: async () => ({}),
+}));
+vi.mock("@/lib/appLifecycle", () => ({ stopAllServersAndWait: h.stopAll }));
+
+import { AppUpdateError, downloadAndInstallAppUpdate, type UpdatePhase } from "./appUpdater";
+
+const IDLE_STATUS = { running: false, running_instances: [] };
+const BUSY_STATUS = { running: true, running_instances: [{ name: "a" }] };
+
+async function run() {
+  const phases: UpdatePhase[] = [];
+  const result = downloadAndInstallAppUpdate({
+    onPhase: (p) => phases.push(p),
+    onProgress: () => {},
+  });
+  return { phases, result };
+}
+
+beforeEach(() => {
+  (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+  h.invoke.mockReset().mockResolvedValue(undefined);
+  h.stopAll.mockReset().mockResolvedValue("stopped");
+  h.statuses = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({
+      ok: true,
+      json: async () => h.statuses.shift() ?? IDLE_STATUS,
+    })),
+  );
+});
+afterEach(() => {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+  vi.unstubAllGlobals();
+});
+
+describe("downloadAndInstallAppUpdate phases", () => {
+  it("goes straight from downloading to installing when nothing is running", async () => {
+    h.statuses = [IDLE_STATUS];
+    const { phases, result } = await run();
+    await result;
+    expect(phases).toEqual(["downloading", "installing", "restarting"]);
+    expect(h.stopAll).not.toHaveBeenCalled();
+    expect(h.invoke).toHaveBeenCalledWith("install_app_update");
+  });
+
+  it("stops servers first when they are running, then installs once confirmed idle", async () => {
+    h.statuses = [BUSY_STATUS, IDLE_STATUS];
+    const { phases, result } = await run();
+    await result;
+    expect(phases).toEqual(["downloading", "stopping", "installing", "restarting"]);
+    expect(h.stopAll).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses to install when servers are still running after the stop", async () => {
+    h.statuses = [BUSY_STATUS, BUSY_STATUS];
+    const { phases, result } = await run();
+    await expect(result).rejects.toBeInstanceOf(AppUpdateError);
+    expect(phases).toEqual(["downloading", "stopping"]);
+    expect(h.invoke).not.toHaveBeenCalledWith("install_app_update");
+  });
+
+  it("refuses while a game server update is running, without stopping anything", async () => {
+    h.statuses = [{ ...IDLE_STATUS, update_in_progress: "main" }];
+    const { phases, result } = await run();
+    await expect(result).rejects.toThrow(/update was not installed/);
+    expect(phases).toEqual(["downloading"]);
+    expect(h.stopAll).not.toHaveBeenCalled();
+    expect(h.invoke).not.toHaveBeenCalledWith("install_app_update");
+  });
+
+  it("blocks the install when the activity check itself fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: false, status: 500 })),
+    );
+    const { phases, result } = await run();
+    await expect(result).rejects.toThrow(/Could not confirm/);
+    expect(phases).toEqual(["downloading"]);
+    expect(h.invoke).not.toHaveBeenCalledWith("install_app_update");
+  });
+});

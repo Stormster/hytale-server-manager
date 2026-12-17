@@ -124,7 +124,7 @@ async function serverActivityStrict(): Promise<ServerActivity> {
 }
 
 /**
- * Download, stop game servers, install, relaunch.
+ * Download, stop game servers (only if any are running), install, relaunch.
  *
  * Servers keep running during the download and are stopped only once the update is
  * on disk. Installing never starts while a server is running, starting or being
@@ -173,12 +173,14 @@ export async function downloadAndInstallAppUpdate(handlers: {
   // Cancel clicked as the download finished: still nothing stopped, so honour it.
   if (signal?.aborted) throw new AppUpdateCancelled();
 
-  handlers.onPhase("stopping");
   let activity: ServerActivity;
   try {
     activity = await serverActivityStrict();
     // Stopping servers can't end a game server update, so don't stop anything for one.
     if (activity.updating === null && isBusy(activity)) {
+      // Only now is it known that something is running: the "stopping" phase is
+      // skipped entirely on an idle manager so the UI never claims servers were stopped.
+      handlers.onPhase("stopping");
       // Waits as long as the backend may take to stop every server (each
       // one's graceful window plus the kill phase), never a fixed shorter bound.
       // If they still aren't stopped, the check below refuses to install.

@@ -75,7 +75,7 @@ const PHASE_ORDER: UpdatePhase[] = ["downloading", "stopping", "installing", "re
 
 const PHASE_LABEL: Record<UpdatePhase, string> = {
   downloading: "Download the update",
-  stopping: "Stop your servers safely",
+  stopping: "Stop running servers, if any",
   installing: "Install",
   restarting: "Restart the manager",
 };
@@ -92,6 +92,8 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
   const [checkError, setCheckError] = useState<string | null>(null);
   const [lastChecked, setLastChecked] = useState<Date | null>(null);
   const [phase, setPhase] = useState<UpdatePhase | null>(null);
+  /** Whether the "stopping" phase happened; false means nothing was running and it was skipped. */
+  const [stoppedServers, setStoppedServers] = useState(false);
   const [progress, setProgress] = useState<DownloadProgress | null>(null);
   const [runError, setRunError] = useState<AppUpdateError | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -151,12 +153,16 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
     const abort = new AbortController();
     abortRef.current = abort;
     setRunError(null);
+    setStoppedServers(false);
     setProgress(null);
     setCancelling(false);
     setDialogOpen(true);
     try {
       await downloadAndInstallAppUpdate({
-        onPhase: setPhase,
+        onPhase: (p) => {
+          if (p === "stopping") setStoppedServers(true);
+          setPhase(p);
+        },
         onProgress: setProgress,
         signal: abort.signal,
       });
@@ -300,7 +306,13 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
                             state === "waiting" ? "text-muted-foreground" : "font-medium",
                           )}
                         >
-                          {state === "busy" ? PHASE_TEXT[p] : PHASE_LABEL[p]}
+                          {state === "busy"
+                            ? PHASE_TEXT[p]
+                            : p === "stopping" && state === "done"
+                              ? stoppedServers
+                                ? "Stop your servers safely"
+                                : "No servers were running"
+                              : PHASE_LABEL[p]}
                         </span>
                         <span className="text-xs text-muted-foreground">
                           {state === "done" ? "done" : state === "busy" ? "in progress" : "waiting"}
