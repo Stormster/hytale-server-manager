@@ -1,6 +1,6 @@
 /**
  * The Hytale art behind the shell: a pre-softened, pre-darkened image (public/bg-backdrop.jpg,
- * no live filter). In the main shell only the translucent sidebar lets it through.
+ * no live filter). It shows behind the whole shell: main has no page fill of its own.
  */
 export function AppBackdrop() {
   return (
