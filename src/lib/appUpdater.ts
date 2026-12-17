@@ -131,8 +131,8 @@ async function serverActivityStrict(): Promise<ServerActivity> {
  * updated: on Windows the backend's Job Object would otherwise kill it mid-write.
  * Rust checks the backend once more before installing.
  *
- * `signal` cancels the download (rejects with AppUpdateCancelled). It is only
- * honoured until the download finishes; after that servers may be stopping.
+ * `signal` cancels the download (rejects with AppUpdateCancelled). It is honoured
+ * until the first server check after the download; once servers may be stopping it is not.
  * On Windows a successful install exits the app (the installer relaunches it), so
  * this promise never resolves there.
  */
@@ -176,6 +176,8 @@ export async function downloadAndInstallAppUpdate(handlers: {
   let activity: ServerActivity;
   try {
     activity = await serverActivityStrict();
+    // Cancel clicked while the check ran: nothing is stopped yet, so honour it.
+    if (signal?.aborted) throw new AppUpdateCancelled();
     // Stopping servers can't end a game server update, so don't stop anything for one.
     if (activity.updating === null && isBusy(activity)) {
       // Only now is it known that something is running: the "stopping" phase is
@@ -188,6 +190,7 @@ export async function downloadAndInstallAppUpdate(handlers: {
       activity = await serverActivityStrict();
     }
   } catch (err) {
+    if (err instanceof AppUpdateCancelled) throw err;
     throw new AppUpdateError(
       `Could not confirm that your servers are stopped (${messageOf(err)}). Nothing was installed; try again.`,
     );

@@ -18,7 +18,12 @@ vi.mock("@/api/client", () => ({
 }));
 vi.mock("@/lib/appLifecycle", () => ({ stopAllServersAndWait: h.stopAll }));
 
-import { AppUpdateError, downloadAndInstallAppUpdate, type UpdatePhase } from "./appUpdater";
+import {
+  AppUpdateCancelled,
+  AppUpdateError,
+  downloadAndInstallAppUpdate,
+  type UpdatePhase,
+} from "./appUpdater";
 
 const IDLE_STATUS = { running: false, running_instances: [] };
 const BUSY_STATUS = { running: true, running_instances: [{ name: "a" }] };
@@ -93,6 +98,28 @@ describe("downloadAndInstallAppUpdate phases", () => {
     const { phases, result } = await run();
     await expect(result).rejects.toThrow(/Could not confirm/);
     expect(phases).toEqual(["downloading"]);
+    expect(h.invoke).not.toHaveBeenCalledWith("install_app_update");
+  });
+
+  it("honours Cancel pressed while the server check is running, stopping nothing", async () => {
+    const ctrl = new AbortController();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        ctrl.abort();
+        return { ok: true, json: async () => BUSY_STATUS };
+      }),
+    );
+    const phases: UpdatePhase[] = [];
+    await expect(
+      downloadAndInstallAppUpdate({
+        onPhase: (p) => phases.push(p),
+        onProgress: () => {},
+        signal: ctrl.signal,
+      }),
+    ).rejects.toBeInstanceOf(AppUpdateCancelled);
+    expect(phases).toEqual(["downloading"]);
+    expect(h.stopAll).not.toHaveBeenCalled();
     expect(h.invoke).not.toHaveBeenCalledWith("install_app_update");
   });
 });

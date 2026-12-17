@@ -104,6 +104,16 @@ describe("manager update fallback (Updates view)", () => {
     expect(h.checkForAppUpdate).toHaveBeenCalledTimes(1);
   });
 
+  it("checks again when the backend reports a different newer version", async () => {
+    h.checkForAppUpdate.mockResolvedValue(null);
+    await mount(<ManagerUpdateItem />);
+    expect(h.checkForAppUpdate).toHaveBeenCalledTimes(1);
+    h.managerUpdate = { update_available: true, latest_version: "4.0.3", download_url: "" };
+    await mount(<ManagerUpdateItem />);
+    await act(async () => {});
+    expect(h.checkForAppUpdate).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps the GitHub link and never checks in the browser build", async () => {
     h.tauri = false;
     await mount(<ManagerUpdateItem />);
