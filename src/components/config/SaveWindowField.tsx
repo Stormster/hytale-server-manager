@@ -13,14 +13,28 @@ export type SaveWindowParse = { ok: true; seconds: number | null } | { ok: false
 export function parseSaveWindow(text: string): SaveWindowParse {
   const t = text.trim();
   if (t === "") return { ok: true, seconds: null };
-  const n = Number(t);
-  if (!Number.isInteger(n) || n < SAVE_WINDOW_MIN || n > SAVE_WINDOW_MAX) {
+  const n = /^\d+$/.test(t) ? Number(t) : Number.NaN;
+  if (!(n >= SAVE_WINDOW_MIN && n <= SAVE_WINDOW_MAX)) {
     return {
       ok: false,
       error: `Save window must be a whole number from ${SAVE_WINDOW_MIN} to ${SAVE_WINDOW_MAX} seconds.`,
     };
   }
   return { ok: true, seconds: n };
+}
+
+/**
+ * A stored value as the backend applies it: clamped to the range (and rounded for the text box),
+ * so an old or hand-edited value such as 90.5 or 900 never blocks saving the other settings.
+ */
+export function storedSaveWindow(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  return Math.min(SAVE_WINDOW_MAX, Math.max(SAVE_WINDOW_MIN, value));
+}
+
+export function saveWindowText(value: unknown): string {
+  const seconds = storedSaveWindow(value);
+  return seconds === null ? "" : String(Math.round(seconds));
 }
 
 interface SaveWindowFieldProps {
@@ -42,10 +56,8 @@ export function SaveWindowField({ value, onChange, savedSeconds }: SaveWindowFie
       <div className="flex items-center gap-2">
         <Input
           id="save-window"
-          type="number"
-          min={SAVE_WINDOW_MIN}
-          max={SAVE_WINDOW_MAX}
-          step={1}
+          type="text"
+          inputMode="numeric"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={String(SAVE_WINDOW_DEFAULT)}

@@ -44,13 +44,15 @@ def test_set_is_stored_and_used_by_stop(client):
     assert server_svc.get_stop_timeout("Other") == 90.0
 
 
-@pytest.mark.parametrize("value", [10, 600, "45"])
+@pytest.mark.parametrize("value", [10, 600, "45", " 90 ", 120.0])
 def test_range_edges_and_numeric_strings_accepted(client, value):
     assert _put(client, value).status_code == 200
     assert server_svc.get_stop_timeout("Alpha") == float(value)
 
 
-@pytest.mark.parametrize("value", [9, 0, -5, 601, 100000, "abc", True, [1], {"a": 1}])
+@pytest.mark.parametrize(
+    "value", [9, 0, -5, 601, 100000, 10**400, 90.5, "90.5", "1e2", "abc", True, [1], {"a": 1}]
+)
 def test_out_of_range_or_invalid_is_400_and_changes_nothing(client, value):
     assert _put(client, 120).status_code == 200
     r = _put(client, value, ram_max_gb=16)
@@ -76,3 +78,7 @@ def test_saving_other_fields_keeps_it(client):
     )
     assert r.status_code == 200
     assert server_svc.get_stop_timeout("Alpha") == 150.0
+
+
+def test_clamp_survives_huge_numbers():
+    assert settings.clamp_stop_timeout(10**400) is None

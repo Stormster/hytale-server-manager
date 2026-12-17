@@ -295,25 +295,32 @@ def check_root(path: str):
         raise HTTPException(status_code=400, detail="Invalid path")
 
 
+def _whole_seconds(raw: Any) -> Optional[int]:
+    """A whole number of seconds from an int, an integral float or a numeric string, else None."""
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw
+    if isinstance(raw, float):
+        return int(raw) if raw.is_integer() else None
+    if isinstance(raw, str) and re.fullmatch(r"\s*[+-]?\d{1,6}\s*", raw):
+        return int(raw)
+    return None
+
+
 def _check_stop_timeout(values: dict[str, Any]) -> None:
-    """400 for a save window outside the allowed range (null or "" resets to the default)."""
+    """400 unless the save window is a whole number of seconds in range (null or "" resets to the default)."""
     if "stop_timeout_seconds" not in values:
         return
     raw = values["stop_timeout_seconds"]
     if raw is None or raw == "":
         return
     low, high = settings.STOP_TIMEOUT_MIN_SECONDS, settings.STOP_TIMEOUT_MAX_SECONDS
-    seconds = None if isinstance(raw, bool) else settings.clamp_stop_timeout(raw)
-    in_range = False
-    if seconds is not None:
-        try:
-            in_range = low <= float(raw) <= high
-        except (TypeError, ValueError):
-            in_range = False
-    if not in_range:
+    seconds = _whole_seconds(raw)
+    if seconds is None or not low <= seconds <= high:
         raise HTTPException(
             status_code=400,
-            detail=f"stop_timeout_seconds must be a number from {low:g} to {high:g}.",
+            detail=f"stop_timeout_seconds must be a whole number from {low:g} to {high:g}.",
         )
 
 

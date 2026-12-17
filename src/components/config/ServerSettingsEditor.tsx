@@ -16,7 +16,12 @@ import { useSettings, useUpdateSettings } from "@/api/hooks/useSettings";
 import type { InstanceServerSettings } from "@/api/types";
 import { FormRow } from "@/components/common/FormRow";
 import { SectionHeader } from "@/components/common/SectionHeader";
-import { parseSaveWindow, SaveWindowField } from "@/components/config/SaveWindowField";
+import {
+  parseSaveWindow,
+  SaveWindowField,
+  saveWindowText,
+  storedSaveWindow,
+} from "@/components/config/SaveWindowField";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -414,9 +419,7 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
   const [form, setForm] = useState<ParsedArgs>(parsed);
   const [startOnLaunch, setStartOnLaunch] = useState(instanceSettings.start_on_launch === true);
   const [saveWindow, setSaveWindow] = useState(
-    instanceSettings.stop_timeout_seconds != null
-      ? String(instanceSettings.stop_timeout_seconds)
-      : "",
+    saveWindowText(instanceSettings.stop_timeout_seconds),
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the fields it reads plus the instance, so an immediate auto-restart toggle (settings refetch) does not wipe unsaved edits
@@ -427,11 +430,7 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
     setRamMax(String(instanceSettings.ram_max_gb ?? 8));
     setForm(parsed);
     setStartOnLaunch(instanceSettings.start_on_launch === true);
-    setSaveWindow(
-      instanceSettings.stop_timeout_seconds != null
-        ? String(instanceSettings.stop_timeout_seconds)
-        : "",
-    );
+    setSaveWindow(saveWindowText(instanceSettings.stop_timeout_seconds));
   }, [
     activeInstance,
     instanceSettings.ram_min_gb,
@@ -629,7 +628,7 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
           <SaveWindowField
             value={saveWindow}
             onChange={setSaveWindow}
-            savedSeconds={instanceSettings.stop_timeout_seconds ?? null}
+            savedSeconds={storedSaveWindow(instanceSettings.stop_timeout_seconds)}
           />
           <SwitchRow
             id="ram-custom"

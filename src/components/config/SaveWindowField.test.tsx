@@ -1,7 +1,12 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parseSaveWindow, SaveWindowField } from "./SaveWindowField";
+import {
+  parseSaveWindow,
+  SaveWindowField,
+  saveWindowText,
+  storedSaveWindow,
+} from "./SaveWindowField";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -116,6 +121,18 @@ describe("SaveWindowField", () => {
     expect(onSave).toHaveBeenCalledWith(null);
   });
 
+  it("keeps half-typed text visible and flags it instead of resetting to the default", () => {
+    const onSave = vi.fn();
+    act(() => root.render(<Harness initial="120" onSave={onSave} />));
+    const el = input();
+    if (!el) throw new Error("no input");
+    type(el, "1e");
+    expect(input()?.value).toBe("1e");
+    expect(container.querySelector("[role=alert]")).not.toBeNull();
+    click(container.querySelector("#save"));
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it("flags out-of-range input and does not save it", () => {
     const onSave = vi.fn();
     act(() => root.render(<Harness initial="" onSave={onSave} />));
@@ -133,6 +150,20 @@ describe("parseSaveWindow", () => {
     expect(parseSaveWindow("")).toEqual({ ok: true, seconds: null });
     expect(parseSaveWindow("10")).toEqual({ ok: true, seconds: 10 });
     expect(parseSaveWindow("600")).toEqual({ ok: true, seconds: 600 });
-    for (const bad of ["9", "601", "1.5", "abc", "-1"]) expect(parseSaveWindow(bad).ok).toBe(false);
+    expect(parseSaveWindow(" 90 ")).toEqual({ ok: true, seconds: 90 });
+    for (const bad of ["9", "601", "1.5", "abc", "-1", "1e2", "1e", "0x14", "+90"])
+      expect(parseSaveWindow(bad).ok).toBe(false);
+  });
+});
+
+describe("stored values", () => {
+  it("clamps and rounds old or hand-edited values so they never block a save", () => {
+    expect(storedSaveWindow(null)).toBe(null);
+    expect(storedSaveWindow(Number.NaN)).toBe(null);
+    expect(storedSaveWindow(900)).toBe(600);
+    expect(storedSaveWindow(3)).toBe(10);
+    expect(saveWindowText(90.5)).toBe("91");
+    expect(saveWindowText(undefined)).toBe("");
+    expect(parseSaveWindow(saveWindowText(90.5)).ok).toBe(true);
   });
 });
