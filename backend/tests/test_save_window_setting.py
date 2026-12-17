@@ -51,7 +51,24 @@ def test_range_edges_and_numeric_strings_accepted(client, value):
 
 
 @pytest.mark.parametrize(
-    "value", [9, 0, -5, 601, 100000, 10**400, 90.5, "90.5", "1e2", "abc", True, [1], {"a": 1}]
+    "value",
+    [
+        9,
+        0,
+        -5,
+        601,
+        100000,
+        10**400,
+        90.5,
+        "90.5",
+        "1e2",
+        "+90",
+        "\uff11\uff12\uff10",
+        "abc",
+        True,
+        [1],
+        {"a": 1},
+    ],
 )
 def test_out_of_range_or_invalid_is_400_and_changes_nothing(client, value):
     assert _put(client, 120).status_code == 200

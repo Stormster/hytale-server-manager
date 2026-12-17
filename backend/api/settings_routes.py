@@ -303,7 +303,7 @@ def _whole_seconds(raw: Any) -> Optional[int]:
         return raw
     if isinstance(raw, float):
         return int(raw) if raw.is_integer() else None
-    if isinstance(raw, str) and re.fullmatch(r"\s*[+-]?\d{1,6}\s*", raw):
+    if isinstance(raw, str) and re.fullmatch(r"[ \t]*[0-9]{1,6}[ \t]*", raw):
         return int(raw)
     return None
 
