@@ -42,3 +42,12 @@ export function isStale(iso: string | null): boolean {
   const days = (now.getTime() - date.getTime()) / (1000 * 60 * 60 * 24);
   return days > 7;
 }
+
+/**
+ * A backup is overdue when the last one is more than 7 days old, or there is none. A server
+ * that has never run (no world yet) has nothing to back up, so it is never overdue.
+ */
+export function isBackupOverdue(lastBackup: string | null, hasWorld: boolean | undefined): boolean {
+  if (hasWorld === false) return false;
+  return isStale(lastBackup);
+}

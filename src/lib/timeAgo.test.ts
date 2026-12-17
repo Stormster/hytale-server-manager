@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { formatUptime, isStale, timeAgo } from "./timeAgo";
+import { formatUptime, isBackupOverdue, isStale, timeAgo } from "./timeAgo";
 
 const NOW = new Date("2026-06-15T12:00:00Z");
 const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
@@ -53,5 +53,28 @@ describe("isStale", () => {
   it("is stale only after 7 days", () => {
     expect(isStale(ago(6 * DAY))).toBe(false);
     expect(isStale(ago(8 * DAY))).toBe(true);
+  });
+});
+
+describe("isBackupOverdue", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("is never overdue for a server that has no world yet", () => {
+    expect(isBackupOverdue(null, false)).toBe(false);
+    expect(isBackupOverdue(ago(30 * 86_400_000), false)).toBe(false);
+  });
+
+  it("is overdue once the server has a world and no recent backup", () => {
+    expect(isBackupOverdue(null, true)).toBe(true);
+    expect(isBackupOverdue(ago(8 * 86_400_000), true)).toBe(true);
+    expect(isBackupOverdue(ago(2 * 86_400_000), true)).toBe(false);
+  });
+
+  it("keeps the old rule when the backend doesn't report has_world", () => {
+    expect(isBackupOverdue(null, undefined)).toBe(true);
   });
 });

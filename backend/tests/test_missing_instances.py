@@ -251,3 +251,11 @@ def test_reorder_still_rejects_unknown_name(root_env):
     with pytest.raises(ValueError):
         inst_svc.reorder_instances(["Gone"])
     assert settings.get_instance_order() == ["A", "Gone"]
+
+
+def test_list_reports_has_world(root_env):
+    (root_env / "New" / "Server").mkdir(parents=True)
+    (root_env / "Played" / "Server" / "universe").mkdir(parents=True)
+    by_name = {i["name"]: i for i in inst_svc.list_instances()}
+    assert by_name["New"]["has_world"] is False
+    assert by_name["Played"]["has_world"] is True
