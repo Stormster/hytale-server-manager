@@ -50,12 +50,19 @@ export function DownloaderMissingBanner({
   if (!missing) return null;
 
   return (
-    <div className="mx-6 mt-4 flex flex-col gap-2 rounded-md border border-status-busy/40 bg-status-busy/10 px-3 py-2 text-foreground sm:flex-row sm:items-center sm:justify-between">
+    <div className="mx-6 mt-4 flex flex-col gap-2 rounded-md border border-status-busy/40 bg-status-busy/10 px-3 py-2 text-foreground [@media(max-height:700px)]:mt-2 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-center gap-2">
         <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0 text-status-busy" />
-        <p className="text-sm">
-          Hytale downloader not found. Server installs and updates are disabled until it is
-          downloaded.
+        {/* A short window keeps the banner to one line; the rest stays in a tooltip and for screen readers. */}
+        <p
+          className="text-sm"
+          title="Server installs and updates are disabled until it is downloaded."
+        >
+          Hytale downloader not found.
+          <span className="[@media(max-height:700px)]:sr-only">
+            {" "}
+            Server installs and updates are disabled until it is downloaded.
+          </span>
         </p>
       </div>
       <div className="flex gap-2">

@@ -221,7 +221,7 @@ export function ConfigView({ discardSignal = 0, onDirtyChange }: ConfigViewProps
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-6 py-5">
+      <div className="page-wrap flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-6 py-5">
         <PageHeader
           title="Configuration"
           subtitle={activeInstance || undefined}

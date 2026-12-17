@@ -51,7 +51,7 @@ export function RemoteView() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex-1 overflow-y-auto">
-        <div className="space-y-4 px-6 py-5">
+        <div className="page-wrap space-y-4 px-6 py-5">
           <PageHeader
             title="Remote server"
             subtitle="Dev-only: manage hosted servers via the Hytale Remote plugin. Set HSM_ENABLE_REMOTE=1 to use."
@@ -62,7 +62,7 @@ export function RemoteView() {
             }
           />
 
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
             <div className="space-y-4">
               <Card className="space-y-3 p-4">
                 <SectionHeader icon={Plug}>Saved connections</SectionHeader>

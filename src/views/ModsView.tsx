@@ -427,7 +427,7 @@ export function ModsView() {
       onDrop={handleDrop}
     >
       <div className="flex-1 overflow-y-auto">
-        <div className="space-y-4 px-6 py-5">
+        <div className="page-wrap space-y-4 px-6 py-5">
           <PageHeader
             title="Mods"
             subtitle={
@@ -498,7 +498,7 @@ export function ModsView() {
               {explainer}
             </>
           ) : (
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
               <div className="min-w-0">
                 {isLoading ? (
                   <p className="text-sm text-muted-foreground">Loading mods...</p>

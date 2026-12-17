@@ -197,7 +197,10 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
           if (!open && !updating) setDialogOpen(false);
         }}
       >
-        <DialogContent hideClose={updating} className="max-w-xl gap-0 overflow-hidden p-0">
+        <DialogContent
+          hideClose={updating}
+          className="max-w-xl gap-0 overflow-x-hidden overflow-y-auto p-0"
+        >
           <DialogHeader className="flex-row items-center gap-3 p-5 pb-4 text-left">
             <div
               className={cn(

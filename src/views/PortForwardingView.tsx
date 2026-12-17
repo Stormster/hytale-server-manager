@@ -327,7 +327,7 @@ export function PortForwardingView() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex-1 overflow-y-auto">
-        <div className="space-y-4 px-6 py-5">
+        <div className="page-wrap space-y-4 px-6 py-5">
           <PageHeader title="Port Forwarding" actions={isWindows ? addRulesButton : upnpButton} />
           <p className="text-sm text-muted-foreground">
             {isWindows
@@ -367,7 +367,7 @@ export function PortForwardingView() {
             </a>
           </nav>
 
-          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             {/* Left column: status and checks */}
             <div className="min-w-0 space-y-4">
               <Panel id="share-info">

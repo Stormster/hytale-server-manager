@@ -135,7 +135,7 @@ export function BackupView({ onNavigate }: BackupViewProps) {
   return (
     <div className="flex h-full flex-col">
       <div className="flex-1 overflow-y-auto">
-        <div className="space-y-4 px-6 py-5">
+        <div className="page-wrap space-y-4 px-6 py-5">
           {/* Header */}
           <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
             <h2 className="text-[22px] font-extrabold tracking-tight">Backups</h2>
@@ -208,7 +208,7 @@ export function BackupView({ onNavigate }: BackupViewProps) {
             </Card>
           )}
 
-          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
             <div className="overflow-hidden rounded-md border border-border bg-card">
               <Tabs defaultValue="world">
                 <TabsList className="h-auto w-full justify-start gap-0.5 rounded-none border-0 border-b border-border bg-transparent px-2.5 pt-2">

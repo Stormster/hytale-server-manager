@@ -403,7 +403,7 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
           if (!open) setStopAllPrompt(null);
         }}
       >
-        <DialogContent className="max-w-xl gap-0 overflow-hidden p-0">
+        <DialogContent className="max-w-xl gap-0 overflow-x-hidden overflow-y-auto p-0">
           <DialogHeader className="flex-row items-center gap-3 p-5 pb-4 text-left">
             <IconTile icon={Power} tone="warning" />
             <DialogTitle className="text-xl">Stop all servers?</DialogTitle>
@@ -431,7 +431,10 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
           if (!open && !busy && phase !== "stopping") closeDialog();
         }}
       >
-        <DialogContent hideClose={busy} className="max-w-xl gap-0 overflow-hidden p-0">
+        <DialogContent
+          hideClose={busy}
+          className="max-w-xl gap-0 overflow-x-hidden overflow-y-auto p-0"
+        >
           {waiting && lifecycleAction ? (
             <>
               <DialogHeader className="flex-row items-center gap-3 p-5 pb-4 text-left">

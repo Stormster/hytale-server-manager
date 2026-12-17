@@ -7,6 +7,7 @@ use tauri_plugin_shell::ShellExt;
 use tokio::sync::Mutex;
 
 mod tray;
+mod window_fit;
 
 /// Env var carrying this app's PID to the backend, which exits when the app is
 /// gone (see `_start_parent_watchdog` in backend/main.py).
@@ -147,6 +148,9 @@ fn begin_shutdown<R: tauri::Runtime>(app: &impl tauri::Manager<R>) {
         state.exiting.store(true, Ordering::SeqCst);
     }
     kill_backend_child(app);
+    // The plugin saves on `RunEvent::Exit`, which the updater's `process::exit` and a
+    // restart skip; save here so a resize made this session is kept on those paths too.
+    window_fit::save_state(app.app_handle());
     tray::remove_before_exit(app.app_handle());
 }
 
@@ -1107,12 +1111,10 @@ pub fn run() {
         }))
         // Visibility is not restored: setup decides it (`--minimized`), and a
         // manager that exits while hidden in the tray must still open next time.
+        // First-run sizing and pulling a restored window back on screen: window_fit.
         .plugin(
             tauri_plugin_window_state::Builder::new()
-                .with_state_flags(
-                    tauri_plugin_window_state::StateFlags::all()
-                        & !tauri_plugin_window_state::StateFlags::VISIBLE,
-                )
+                .with_state_flags(window_fit::state_flags())
                 .build(),
         )
         .plugin(tauri_plugin_shell::init())
@@ -1130,6 +1132,8 @@ pub fn run() {
         .setup(move |app| {
             // Before the backend: the dev branch below returns early.
             tray::create(app.handle());
+            // After the plugin restored the saved state, before the window may show.
+            window_fit::fit_main_window(app.handle());
             tray::show_at_startup(app.handle(), start_minimized);
 
             let auth_token: String = {

@@ -474,7 +474,7 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
   return (
     <div className="flex h-full flex-col">
       <div className="flex-1 overflow-y-auto">
-        <div className="space-y-4 px-6 py-5">
+        <div className="page-wrap space-y-4 px-6 py-5">
           <PageHeader
             title="Experimental"
             subtitle="Unlock extra features with the Experimental addon."

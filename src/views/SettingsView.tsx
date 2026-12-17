@@ -223,7 +223,7 @@ export function SettingsView() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex-1 overflow-y-auto">
-        <div className="space-y-5 px-6 py-6">
+        <div className="page-wrap space-y-5 px-6 py-6">
           <PageHeader title="Settings" />
 
           <div className="grid items-start gap-5 xl:grid-cols-2">

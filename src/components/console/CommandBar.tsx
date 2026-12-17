@@ -146,7 +146,7 @@ export function CommandBar({
           </div>
         )}
       </div>
-      <div className="hidden items-center gap-3 text-[11px] text-muted-foreground xl:flex">
+      <div className="hidden items-center gap-3 text-[11px] text-muted-foreground min-[1600px]:flex">
         <span>
           <kbd className="rounded border px-1">↑</kbd>
           <kbd className="rounded border px-1">↓</kbd> history
