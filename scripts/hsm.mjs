@@ -62,6 +62,7 @@ Daily
 
 Release
   release patch|minor|major   Bump, commit, tag and push; GitHub Actions builds a draft release
+                              Needs release-notes/X.Y.Z.md (or --notes <file>, --generated-notes)
   build:local         Build an unsigned installer on this machine (no VirusTotal)
   build:local:vt      Same, then scan it with VirusTotal
   bump:patch|minor|major   Bump the version locally only (no commit, tag or push)
