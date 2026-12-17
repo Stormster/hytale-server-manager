@@ -16,16 +16,19 @@ Multiple instances, a live console, backups, mods, and port forwarding in one wi
 ## Features
 
 **Monitoring**
+
 - **Dashboard** – Every server at a glance: status, uptime, CPU, RAM and player count with live charts, the last backup and the next scheduled one. Start, stop, restart, back up, and drag to reorder.
 - **Console** – Live server output with a filter (text or regex, and INFO / WARN / ERROR levels), a command picker with sub-commands, favorites and command history, and the CPU, RAM and player charts beside the log.
 - **Crash handling** – A crashed server is restarted automatically with growing delays (10 s up to 5 min, five attempts), and you can cancel a pending restart or turn it off per server. Desktop notifications tell you about crashes and restarts.
 
 **Backups and updates**
+
 - **Backups** – Full instance backups and Hytale's own world snapshots, with rename, delete and restore. Restores are staged first so a failed copy does not take out a working server.
 - **Scheduled backups** – Run every N hours or daily at a set time, with retention that keeps the newest N backups and anything younger than D days. Retention only removes automatic backups; manual and before-update backups are never deleted for you.
 - **Updates** – Check for server updates, update every instance at once, warn players and shut down gracefully first, and switch between the release and pre-release channels. A backup can be taken before each update.
 
 **Running it day to day**
+
 - **Tray and startup** – Closing the window can hide it to the tray. The manager can start with Windows (or at login on Linux), minimized, and each server can be set to start when the manager opens.
 - **Graceful stop** – Stopping gives the server a save window (90 s by default) before it is killed.
 - **Multiple instances** – Create, add or import as many servers as you like and switch between them.
@@ -34,6 +37,7 @@ Multiple instances, a live console, backups, mods, and port forwarding in one wi
 - **Port forwarding** – Per-port firewall status (one-click rules on Windows, which need admin; ufw, firewalld or iptables/nft commands shown on Linux), UPnP discovery, local and public IP with a hide toggle for streaming, and copy-to-clipboard connection info.
 
 **Safety**
+
 - **Self-updates** – The app offers new versions itself (**Updates → Update now**). Update packages are signed and verified before they are installed, and running servers are stopped safely first.
 - **Warnings** – A notice when servers the manager remembers are missing from disk, and a warning when the servers folder sits inside a cloud-synced folder such as OneDrive, which can corrupt live worlds.
 - Servers left running by a crash of the manager are found and shut down cleanly the next time you open it, and config and settings files are written so that a crash mid-save cannot corrupt them.
