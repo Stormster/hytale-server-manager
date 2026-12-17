@@ -251,7 +251,7 @@ export function UpdateView({ onNavigate }: UpdateViewProps = {}) {
   return (
     <div className="flex h-full flex-col">
       <div className="flex-1 overflow-y-auto">
-        <div className="space-y-5 px-6 py-6">
+        <div className="page-wrap space-y-5 px-6 py-6">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-xl font-bold">Updates</h2>
             <Button
@@ -264,7 +264,7 @@ export function UpdateView({ onNavigate }: UpdateViewProps = {}) {
             </Button>
           </div>
 
-          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+          <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
             <section aria-labelledby="updates-all-heading" className="space-y-2">
               <h3
                 id="updates-all-heading"

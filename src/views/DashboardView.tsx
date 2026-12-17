@@ -183,7 +183,7 @@ export function DashboardView({ onNavigate, onAddServer, onImportServer }: Dashb
   return (
     <div className="flex h-full flex-col">
       <div className="flex-1 overflow-y-auto">
-        <div className="space-y-5 px-6 py-6">
+        <div className="page-wrap space-y-5 px-6 py-6">
           {/* Manager update banner: in-app updater in the desktop app, release link otherwise */}
           {appUpdate.update ? (
             <div className="flex flex-col gap-2 rounded-lg border bg-accent/50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
@@ -250,57 +250,60 @@ export function DashboardView({ onNavigate, onAddServer, onImportServer }: Dashb
               items={instances?.map((i) => i.name) ?? []}
               strategy={rectSortingStrategy}
             >
-              <div className="grid grid-cols-1 gap-3.5 xl:grid-cols-2">
-                {instances?.length ? (
-                  instances.map((inst) => (
-                    <ServerCard
-                      key={inst.name}
-                      inst={inst}
-                      activeInstance={activeInstance}
-                      serverStatus={serverStatus}
-                      spark={sparklines?.instances?.[inst.name]}
-                      schedule={scheduleList?.instances?.[inst.name]}
-                      autoRestartSetting={
-                        settings?.instance_server_settings?.[inst.name]?.auto_restart
-                      }
-                      updateAvailable={
-                        inst.installed &&
-                        !!allUpdateStatus?.instances?.[inst.name]?.update_available
-                      }
-                      hasUpdateStatus={
-                        !!(inst.installed && allUpdateStatus?.instances?.[inst.name])
-                      }
-                      onNavigate={onNavigate}
-                      onRestart={handleRestart}
-                      restarting={restarting.has(inst.name)}
-                      onCreateBackup={handleCreateBackup}
-                      onOpenFolder={handleOpenFolder}
-                      onCopyIp={handleCopyIp}
-                      onInstall={() => setInstallOpen(true)}
-                      onSelect={() => setActive.mutate(inst.name)}
-                      setActive={setActive}
-                      startServer={startServer}
-                      stopServer={stopServer}
-                      createBackup={createBackup}
-                    />
-                  ))
-                ) : (
-                  <Card className="col-span-full">
-                    <CardContent className="py-12 text-center">
-                      <p className="mb-6 text-muted-foreground">No instances yet.</p>
-                      <div className="flex flex-wrap justify-center gap-3">
-                        <Button onClick={onAddServer} className="gap-2">
-                          <Plus className="h-4 w-4" />
-                          Add new
-                        </Button>
-                        <Button variant="outline" onClick={onImportServer} className="gap-2">
-                          <FolderInput className="h-4 w-4" />
-                          Import existing
-                        </Button>
-                      </div>
-                    </CardContent>
-                  </Card>
-                )}
+              {/* Columns follow the width of this block (window minus the sidebar), not the window. */}
+              <div className="@container">
+                <div className="grid grid-cols-1 gap-3.5 @min-[960px]:grid-cols-2 @min-[1500px]:grid-cols-3">
+                  {instances?.length ? (
+                    instances.map((inst) => (
+                      <ServerCard
+                        key={inst.name}
+                        inst={inst}
+                        activeInstance={activeInstance}
+                        serverStatus={serverStatus}
+                        spark={sparklines?.instances?.[inst.name]}
+                        schedule={scheduleList?.instances?.[inst.name]}
+                        autoRestartSetting={
+                          settings?.instance_server_settings?.[inst.name]?.auto_restart
+                        }
+                        updateAvailable={
+                          inst.installed &&
+                          !!allUpdateStatus?.instances?.[inst.name]?.update_available
+                        }
+                        hasUpdateStatus={
+                          !!(inst.installed && allUpdateStatus?.instances?.[inst.name])
+                        }
+                        onNavigate={onNavigate}
+                        onRestart={handleRestart}
+                        restarting={restarting.has(inst.name)}
+                        onCreateBackup={handleCreateBackup}
+                        onOpenFolder={handleOpenFolder}
+                        onCopyIp={handleCopyIp}
+                        onInstall={() => setInstallOpen(true)}
+                        onSelect={() => setActive.mutate(inst.name)}
+                        setActive={setActive}
+                        startServer={startServer}
+                        stopServer={stopServer}
+                        createBackup={createBackup}
+                      />
+                    ))
+                  ) : (
+                    <Card className="col-span-full">
+                      <CardContent className="py-12 text-center">
+                        <p className="mb-6 text-muted-foreground">No instances yet.</p>
+                        <div className="flex flex-wrap justify-center gap-3">
+                          <Button onClick={onAddServer} className="gap-2">
+                            <Plus className="h-4 w-4" />
+                            Add new
+                          </Button>
+                          <Button variant="outline" onClick={onImportServer} className="gap-2">
+                            <FolderInput className="h-4 w-4" />
+                            Import existing
+                          </Button>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  )}
+                </div>
               </div>
             </SortableContext>
 

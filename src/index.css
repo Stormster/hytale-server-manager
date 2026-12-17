@@ -24,6 +24,14 @@
   }
 }
 
+/* Page content column: centered and capped so lines and forms do not stretch across a very
+   wide window. The cap is --page-max, set per view on <main> in App.tsx. */
+@utility page-wrap {
+  margin-inline: auto;
+  width: 100%;
+  max-width: var(--page-max, 1440px);
+}
+
 /*
   Tailwind 4 changed space-x/space-y to margin-bottom/margin-right on every child but the last
   (v3: margin-top/margin-left on every child but the first). That ignores inline children such

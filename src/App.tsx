@@ -16,6 +16,7 @@ import { ImportServerDialog } from "@/components/ImportServerDialog";
 import { InstancesModal } from "@/components/InstancesModal";
 import { Button } from "@/components/ui/button";
 import { confirmDiscardConfigChanges } from "@/lib/unsavedChanges";
+import { cn } from "@/lib/utils";
 import { AuthRequiredView } from "@/views/AuthRequiredView";
 import { BackupView } from "@/views/BackupView";
 import { ConfigView } from "@/views/ConfigView";
@@ -28,6 +29,16 @@ import { RemoteView } from "@/views/RemoteView";
 import { ServerView } from "@/views/ServerView";
 import { SettingsView } from "@/views/SettingsView";
 import { UpdateView } from "@/views/UpdateView";
+
+/**
+ * Widest content column per view (`--page-max`, read by `page-wrap`). Pages cap at 1440 px so
+ * forms and lists stay readable on a big monitor; the dashboard adds columns instead, and the
+ * console uses the whole window.
+ */
+const PAGE_MAX: Partial<Record<ViewName, string>> = {
+  dashboard: "[--page-max:2000px]",
+  server: "[--page-max:none]",
+};
 
 export default function App() {
   const { data: settings, isLoading, isError, error: settingsError, refetch } = useSettings();
@@ -140,9 +151,17 @@ export default function App() {
         />
         {/* No page fill: the backdrop art shows behind the whole shell. Cards and panels carry
             their own surface. */}
-        <main className="relative z-0 flex min-w-0 flex-1 flex-col overflow-hidden">
-          <AuthExpiredBanner onNavigateToSettings={() => handleNavigate("settings")} />
-          <DownloaderMissingBanner onNavigateToSettings={() => handleNavigate("settings")} />
+        <main
+          className={cn(
+            "relative z-0 flex min-w-0 flex-1 flex-col overflow-hidden",
+            PAGE_MAX[activeView],
+          )}
+        >
+          {/* Same column as the page below, so the banners line up with the content. */}
+          <div className="page-wrap shrink-0">
+            <AuthExpiredBanner onNavigateToSettings={() => handleNavigate("settings")} />
+            <DownloaderMissingBanner onNavigateToSettings={() => handleNavigate("settings")} />
+          </div>
           <div className="flex-1 overflow-y-auto">
             {/* One view throwing shows an error panel here; the sidebar and dialogs keep working.
                 Keyed by view, so navigating away clears it. */}
