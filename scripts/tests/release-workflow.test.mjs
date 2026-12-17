@@ -390,6 +390,8 @@ draftTest("notes are passed through verbatim: nothing in them runs or sets outpu
   assert.ok(r.rawOutput.startsWith("release_id=42\n"), r.rawOutput);
   assert.equal(r.create.fields.body.file, `${hostile}\n\n${CHANGELOG}\n`);
   assert.deepEqual(r.leftovers, [], "nothing in the notes was executed");
+  // The runner acts on workflow commands in the step's output, not in GITHUB_OUTPUT.
+  assert.doesNotMatch(r.log, /::set-output|::add-mask::|pwned/, "notes never reach the step log");
 });
 
 draftTest("without a notes file, generated notes are used and copied, with a warning", () => {

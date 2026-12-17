@@ -627,3 +627,14 @@ test("a symlinked --notes file or release-notes/ folder is refused", (t) => {
     rmSync(s.dir, { recursive: true, force: true });
   }
 });
+
+test("hsm release runs the script directly with --notes made absolute", () => {
+  const hsm = readFileSync(join(ROOT, "scripts", "hsm.mjs"), "utf8").replace(/\r\n/g, "\n");
+  const block = hsm.match(/ {2}case "release":\n([\s\S]*?)\n {4}break;/)?.[1] ?? "";
+  assert.match(block, /process\.execPath/);
+  assert.match(
+    block,
+    /join\(__dirname, "release\.mjs"\), \.\.\.absoluteNotesArgs\(rest, process\.cwd\(\)\)/,
+  );
+  assert.match(block, /shell: false/);
+});
