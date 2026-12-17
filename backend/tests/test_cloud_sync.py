@@ -69,3 +69,20 @@ def test_default_root_dir_is_outside_documents(monkeypatch):
         path = settings_routes.get_default_root_dir()
         assert "Documents" not in path
         assert path.endswith("Hytale Servers")
+
+
+@pytest.mark.parametrize(
+    "path,provider",
+    [
+        ("/Users/sam/Library/CloudStorage/OneDrive-Personal/servers", "OneDrive"),
+        ("/Users/sam/Library/CloudStorage/GoogleDrive-sam@example.com/My Drive/x", "Google Drive"),
+        ("/Users/sam/Library/CloudStorage/Dropbox/x", "Dropbox"),
+        ("/Users/sam/Library/CloudStorage/Foo-bar/x", "Foo"),
+        ("/Users/sam/Library/CloudStorage", "cloud storage"),
+        ("/Users/sam/Library/Mobile Documents/com~apple~CloudDocs/x", "iCloud Drive"),
+        ("/Users/sam/Hytale Servers", None),
+        ("/Users/sam/Library/Application Support/x", None),
+    ],
+)
+def test_macos(path, provider):
+    assert detect_cloud_sync(path, platform="darwin", env={}) == provider

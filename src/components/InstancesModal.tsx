@@ -86,6 +86,7 @@ export function InstancesModal({
           <DialogHeader>
             <DialogTitle>Manage Instances</DialogTitle>
           </DialogHeader>
+          <MissingServersNotice />
           {instances && instances.length > 0 ? (
             <div className="rounded-md border">
               <table className="w-full">
@@ -158,7 +159,6 @@ export function InstancesModal({
             </div>
           ) : (
             <div className="py-8 text-center space-y-3">
-              <MissingServersNotice />
               <p className="text-muted-foreground">
                 No instances yet. Add or import a server to get started.
               </p>

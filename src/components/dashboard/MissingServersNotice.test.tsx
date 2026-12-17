@@ -105,7 +105,7 @@ describe("MissingServersNotice", () => {
     await renderNotice({ root_dir: "C:\\Servers", root_exists: true, missing: ["A", "B"] });
     await act(async () => button("Forget these")?.click());
     expect(document.body.textContent).toContain(
-      "Remove 2 servers from the manager's list? This only clears saved settings for them; no files are touched.",
+      "Remove 2 servers from the manager's list? No files are touched, and their saved settings are kept in case you bring them back.",
     );
     expect(vi.mocked(api).mock.calls.some(([p]) => p === "/api/instances/missing/forget")).toBe(
       false,

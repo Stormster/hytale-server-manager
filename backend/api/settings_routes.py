@@ -8,7 +8,7 @@ import subprocess
 import sys
 from typing import Any, Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from services import settings
@@ -285,7 +285,14 @@ def get_settings():
 def check_root(path: str):
     """Check a folder before it is saved as the servers root. Returns { cloud_sync }:
     the sync provider's name when the folder is inside a synced folder, else null."""
-    return {"cloud_sync": detect_cloud_sync(os.path.abspath(path)) if path.strip() else None}
+    if not path.strip():
+        return {"cloud_sync": None}
+    if "\x00" in path:
+        raise HTTPException(status_code=400, detail="Invalid path")
+    try:
+        return {"cloud_sync": detect_cloud_sync(os.path.abspath(path))}
+    except (ValueError, OSError):
+        raise HTTPException(status_code=400, detail="Invalid path")
 
 
 @router.put("/settings")

@@ -16,7 +16,7 @@ import { canPickFolder, pickFolder } from "@/lib/pickFolder";
 /**
  * Tells the user when servers the manager remembers are no longer on disk (moved, renamed,
  * deleted, or a drive that isn't connected). Nothing here touches files: "Forget these"
- * only clears saved settings.
+ * only removes the names from the list; saved settings stay.
  */
 export function MissingServersNotice() {
   const { data } = useMissingInstances();
@@ -114,8 +114,8 @@ export function MissingServersNotice() {
           <DialogHeader>
             <DialogTitle>Forget missing servers</DialogTitle>
             <DialogDescription>
-              Remove {count} {noun} from the manager's list? This only clears saved settings for
-              them; no files are touched.
+              Remove {count} {noun} from the manager's list? No files are touched, and their saved
+              settings are kept in case you bring them back.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

@@ -45,3 +45,8 @@ def test_check_root_endpoint(client, tmp_path):
     assert client.get("/api/settings/check-root", params={"path": " "}).json() == {
         "cloud_sync": None
     }
+
+
+def test_check_root_rejects_nul_byte(client):
+    r = client.get("/api/settings/check-root", params={"path": "C:/x\x00y"})
+    assert r.status_code == 400

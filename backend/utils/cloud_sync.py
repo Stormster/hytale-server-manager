@@ -39,6 +39,39 @@ def _split(path: str, mod) -> list[str]:
     return [drive.lower(), *parts] if drive else parts
 
 
+def _parts(path: str) -> list[str]:
+    return [p for p in path.replace("\\", "/").split("/") if p]
+
+
+def _mac_provider(parts: list[str]) -> Optional[str]:
+    """macOS: ~/Library/CloudStorage/<Provider>-<account> and iCloud Drive's folder."""
+    lower = [p.lower() for p in parts]
+    for i in range(len(lower) - 1):
+        if lower[i] != "library":
+            continue
+        nxt = lower[i + 1]
+        if (
+            nxt == "mobile documents"
+            and i + 2 < len(lower)
+            and lower[i + 2] == "com~apple~clouddocs"
+        ):
+            return "iCloud Drive"
+        if nxt == "cloudstorage":
+            if i + 2 >= len(parts):
+                return "cloud storage"
+            prefix = parts[i + 2].split("-", 1)[0]
+            names = {
+                "onedrive": "OneDrive",
+                "googledrive": "Google Drive",
+                "dropbox": "Dropbox",
+                "box": "Box",
+                "pcloud": "pCloud",
+                "icloud": "iCloud Drive",
+            }
+            return names.get(prefix.lower(), prefix or "cloud storage")
+    return None
+
+
 def detect_cloud_sync(
     path: str,
     *,
@@ -50,6 +83,9 @@ def detect_cloud_sync(
         return None
     platform = platform or sys.platform
     env = os.environ if env is None else env
+    mac = _mac_provider(_parts(path)) if platform == "darwin" else None
+    if mac:
+        return mac
     windows = platform == "win32"
     mod = ntpath if windows else posixpath
     parts = _split(path, mod)
