@@ -32,14 +32,20 @@ function userCodeFromUrl(url: string): string | null {
  * Non-Hytale URLs are passed through.
  */
 export function buildSignInUrl(url: string): string {
+  if (!isDeviceUrl(url)) return url;
+  return `https://accounts.hytale.com/login?return_to=${encodeURIComponent(url)}`;
+}
+
+/** True for a Hytale device-code URL (/oauth2/device or below), the only kind buildSignInUrl wraps. */
+export function isDeviceUrl(url: string): boolean {
   try {
     const u = new URL(url);
-    if (u.hostname !== "oauth.accounts.hytale.com") return url;
-    if (!u.pathname.startsWith("/oauth2/device")) return url;
+    if (u.hostname !== "oauth.accounts.hytale.com") return false;
+    const path = u.pathname.toLowerCase();
+    return path === "/oauth2/device" || path.startsWith("/oauth2/device/");
   } catch {
-    return url;
+    return false;
   }
-  return `https://accounts.hytale.com/login?return_to=${encodeURIComponent(url)}`;
 }
 
 /** Format an 8-char device code as XXXX-XXXX to match the Hytale authorize page. */
