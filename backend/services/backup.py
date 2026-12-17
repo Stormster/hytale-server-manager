@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import threading
 import time
 import zipfile
 from datetime import datetime
@@ -25,6 +26,11 @@ _META_FILE = "backup_info.json"
 # only after its metadata is written, so an interrupted copy never shows up as a
 # (restorable-looking) manual backup. list_backups skips these folders.
 _STAGING_PREFIX = ".incomplete-"
+# Serializes read-modify-write of backup_info.json (rename vs. the background
+# size fill) so neither loses the other's change.
+_meta_lock = threading.Lock()
+# Backup folders whose size is being computed in the background right now.
+_sizing: set[str] = set()
 # Backup types. Only SCHEDULED backups are ever deleted automatically (retention).
 BACKUP_TYPE_MANUAL = "manual"
 BACKUP_TYPE_PRE_UPDATE = "pre-update"
@@ -60,6 +66,8 @@ class BackupEntry:
 
         self.has_server = os.path.isdir(os.path.join(path, "Server"))
         self.server_was_running = False
+        # Total size of the backup folder in bytes; None until recorded.
+        self.size_bytes: int | None = None
 
         # Load metadata if available, otherwise parse legacy folder name
         meta_path = os.path.join(path, _META_FILE)
@@ -79,6 +87,9 @@ class BackupEntry:
             self.to_version = data.get("to_version")
             self.to_patchline = data.get("to_patchline")
             self.server_was_running = bool(data.get("server_was_running"))
+            size = data.get("size_bytes")
+            if isinstance(size, int) and not isinstance(size, bool) and size >= 0:
+                self.size_bytes = size
             ts = data.get("created")
             if ts:
                 self.created = datetime.fromisoformat(ts)
@@ -138,6 +149,7 @@ class BackupEntry:
             "created": self.created.isoformat() if self.created else None,
             "has_server": self.has_server,
             "server_was_running": self.server_was_running,
+            "size_bytes": self.size_bytes,
         }
 
     def __repr__(self):
@@ -154,6 +166,68 @@ def _short_version(v: str) -> str:
         return v
     m = re.match(r"(\d{4}\.\d{2}\.\d{2})", v)
     return m.group(1) if m else v
+
+
+def _folder_size(path: str) -> int:
+    """Total bytes of the regular files under ``path`` (symlinks are not followed)."""
+    total = 0
+    stack = [path]
+    while stack:
+        try:
+            with os.scandir(stack.pop()) as it:
+                for e in it:
+                    try:
+                        if e.is_symlink():
+                            continue
+                        if e.is_dir(follow_symlinks=False):
+                            stack.append(e.path)
+                        elif e.is_file(follow_symlinks=False):
+                            total += e.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return total
+
+
+def fill_missing_sizes(entries: list[BackupEntry]) -> None:
+    """Record the size of backups made before sizes were stored.
+
+    Walking a backup can take a long time, so this only starts one background
+    thread (for the entries not already being sized) and returns at once. The
+    result is persisted into backup_info.json, so each backup is walked once.
+    Folders without metadata are left alone (writing one would change how
+    their legacy name is read). Sizes show up on a later list call.
+    """
+    todo = []
+    with _meta_lock:
+        for e in entries:
+            if e.size_bytes is None and e.path not in _sizing:
+                if os.path.isfile(os.path.join(e.path, _META_FILE)):
+                    _sizing.add(e.path)
+                    todo.append(e.path)
+    if not todo:
+        return
+
+    def _run() -> None:
+        for path in todo:
+            try:
+                size = _folder_size(path)
+                with _meta_lock:
+                    meta_path = os.path.join(path, _META_FILE)
+                    if os.path.isfile(meta_path):
+                        with open(meta_path, encoding="utf-8") as f:
+                            data = json.load(f)
+                        if isinstance(data, dict) and "size_bytes" not in data:
+                            data["size_bytes"] = size
+                            atomic_write_json(meta_path, data)
+            except Exception:
+                pass  # best effort; stays null and is retried on a later list
+            finally:
+                with _meta_lock:
+                    _sizing.discard(path)
+
+    threading.Thread(target=_run, name="backup-size", daemon=True).start()
 
 
 def _save_meta(dest: str, backup_type: str, label: str, **extra) -> None:
@@ -352,7 +426,9 @@ def create_backup_for_instance(
             if os.path.isfile(src):
                 shutil.copy2(src, staging)
 
-        extra = {"server_was_running": True} if server_was_running else {}
+        extra: dict = {"size_bytes": _folder_size(staging)}
+        if server_was_running:
+            extra["server_was_running"] = True
         if backup_type == BACKUP_TYPE_SCHEDULED:
             _save_meta(
                 staging,
@@ -507,6 +583,11 @@ def rename_backup(entry: BackupEntry, new_label: str) -> None:
     out, so retention must not delete it any more.
     """
     meta_path = os.path.join(entry.path, _META_FILE)
+    with _meta_lock:
+        _rename_backup_locked(entry, meta_path, new_label)
+
+
+def _rename_backup_locked(entry: BackupEntry, meta_path: str, new_label: str) -> None:
     data = {}
     if os.path.isfile(meta_path):
         try:

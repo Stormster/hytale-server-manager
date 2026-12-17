@@ -181,6 +181,8 @@ export interface Backup {
   to_patchline: string | null;
   created: string | null;
   has_server: boolean;
+  /** Total folder size in bytes; null until recorded (older backups are filled in lazily). */
+  size_bytes: number | null;
 }
 
 // ---- Backup schedule (/api/backup-schedule) ----

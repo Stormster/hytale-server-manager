@@ -24,6 +24,7 @@ import { useSettings } from "@/api/hooks/useSettings";
 import type { Backup, HytaleWorldBackup } from "@/api/types";
 import type { ViewName } from "@/components/AppSidebar";
 import { SchedulePanel } from "@/components/backup/SchedulePanel";
+import { formatSize, SnapshotSizeCell } from "@/components/backup/SnapshotSizeCell";
 import { TriggerTag } from "@/components/backup/TriggerTag";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -118,12 +119,6 @@ export function BackupView({ onNavigate }: BackupViewProps) {
     } catch {
       // ignore
     }
-  };
-
-  const formatSize = (bytes: number) => {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   };
 
   const worldCount = worldSnapshots?.length ?? 0;
@@ -372,7 +367,10 @@ export function BackupView({ onNavigate }: BackupViewProps) {
                                 {backup.display_detail || backup.folder_name}
                               </div>
                             </td>
-                            <td className={`${td} text-right text-faint`}>—</td>
+                            <SnapshotSizeCell
+                              sizeBytes={backup.size_bytes}
+                              className={`${td} text-right text-faint`}
+                            />
                             <td className={`${td} whitespace-nowrap text-right`}>
                               <Button
                                 size="icon"

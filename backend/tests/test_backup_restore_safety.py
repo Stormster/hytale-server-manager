@@ -3,6 +3,8 @@ incomplete backups, staged world-restore that survives corrupt zips."""
 
 import json
 import os
+import threading
+import time
 import zipfile
 
 import pytest
@@ -121,3 +123,111 @@ def test_rename_backup_preserves_metadata(instance_env, monkeypatch, tmp_path):
     assert meta["label"] == "My renamed backup"
     assert meta["from_version"] == "1.0"
     assert meta["to_version"] == "2.0"
+
+
+# ---------------------------------------------------------------------------
+# Backup size
+# ---------------------------------------------------------------------------
+
+
+def _meta_path(entry):
+    return os.path.join(entry.path, "backup_info.json")
+
+
+def test_create_backup_records_size(instance_env):
+    (instance_env["server"] / "universe" / "big.bin").write_bytes(b"x" * 1000)
+    entry = bk.create_backup_for_instance("Alpha", "mine")
+    expected = sum(
+        os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(entry.path) for f in fs
+    ) - os.path.getsize(_meta_path(entry))
+    assert entry.size_bytes is not None
+    assert entry.size_bytes >= 1000 + len(b"jar") + len(b"world-v1")
+    assert entry.size_bytes == expected
+    with open(_meta_path(entry), encoding="utf-8") as f:
+        assert json.load(f)["size_bytes"] == entry.size_bytes
+    listed = bk.list_backups_for_instance("Alpha")
+    assert [e.to_dict()["size_bytes"] for e in listed] == [entry.size_bytes]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"label": "update from 1.0 (release) to 2.0 (release)"},
+        {"backup_type": bk.BACKUP_TYPE_SCHEDULED},
+    ],
+)
+def test_pre_update_and_scheduled_backups_record_size(instance_env, kwargs):
+    entry = bk.create_backup_for_instance("Alpha", **kwargs)
+    assert entry.size_bytes is not None and entry.size_bytes > 0
+
+
+def test_rename_keeps_size(instance_env):
+    entry = bk.create_backup_for_instance("Alpha", "a")
+    bk.rename_backup(entry, "b")
+    again = bk.BackupEntry(entry.path)
+    assert again.label == "b"
+    assert again.size_bytes == entry.size_bytes
+
+
+def _strip_size(entry):
+    with open(_meta_path(entry), encoding="utf-8") as f:
+        data = json.load(f)
+    del data["size_bytes"]
+    with open(_meta_path(entry), "w", encoding="utf-8") as f:
+        json.dump(data, f)
+
+
+def test_missing_size_lists_as_null_without_walking(instance_env, monkeypatch):
+    entry = bk.create_backup_for_instance("Alpha", "old")
+    _strip_size(entry)
+
+    def boom(path):
+        raise AssertionError("list path must not walk backup folders")
+
+    monkeypatch.setattr(bk, "_folder_size", boom)
+    listed = bk.list_backups_for_instance("Alpha")
+    assert [e.to_dict()["size_bytes"] for e in listed] == [None]
+
+
+def test_fill_missing_sizes_runs_in_background_and_persists(instance_env, monkeypatch):
+    entry = bk.create_backup_for_instance("Alpha", "old")
+    real_size = entry.size_bytes
+    _strip_size(entry)
+    entry = bk.BackupEntry(entry.path)
+    assert entry.size_bytes is None
+
+    started = threading.Event()
+    release = threading.Event()
+    real = bk._folder_size
+
+    def slow(path):
+        started.set()
+        release.wait(5)
+        return real(path)
+
+    monkeypatch.setattr(bk, "_folder_size", slow)
+    bk.fill_missing_sizes([entry])  # returns while the walk is still blocked
+    assert started.wait(5)
+    assert bk.BackupEntry(entry.path).size_bytes is None
+    bk.fill_missing_sizes([entry])  # already in flight: no second walk
+    release.set()
+    for _ in range(100):
+        if bk.BackupEntry(entry.path).size_bytes is not None:
+            break
+        time.sleep(0.05)
+    # recorded size excludes the metadata file itself only at creation; just
+    # require it was persisted and is plausible.
+    got = bk.BackupEntry(entry.path).size_bytes
+    assert got is not None and got >= real_size
+    for _ in range(100):
+        if entry.path not in bk._sizing:
+            break
+        time.sleep(0.05)
+    assert entry.path not in bk._sizing
+
+
+def test_fill_missing_sizes_skips_folders_without_metadata(instance_env, tmp_path, monkeypatch):
+    entry = _make_backup_entry(tmp_path / "legacy")
+    monkeypatch.setattr(bk, "_folder_size", lambda p: pytest.fail("walked"))
+    bk.fill_missing_sizes([entry])
+    assert not os.path.exists(_meta_path(entry))

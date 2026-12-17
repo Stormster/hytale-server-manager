@@ -19,6 +19,8 @@ class CreateBackupRequest(BaseModel):
 @router.get("")
 def list_backups():
     entries = bk.list_backups()
+    # Sizes of older backups are filled in by a background thread; never walk here.
+    bk.fill_missing_sizes(entries)
     return [entry.to_dict() for entry in entries]
 
 
