@@ -295,8 +295,40 @@ def check_root(path: str):
         raise HTTPException(status_code=400, detail="Invalid path")
 
 
+def _whole_seconds(raw: Any) -> Optional[int]:
+    """A whole number of seconds from an int, an integral float or a numeric string, else None."""
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw
+    if isinstance(raw, float):
+        return int(raw) if raw.is_integer() else None
+    if isinstance(raw, str) and re.fullmatch(r"[ \t]*[0-9]{1,6}[ \t]*", raw):
+        return int(raw)
+    return None
+
+
+def _check_stop_timeout(values: dict[str, Any]) -> None:
+    """400 unless the save window is a whole number of seconds in range (null or "" resets to the default)."""
+    if "stop_timeout_seconds" not in values:
+        return
+    raw = values["stop_timeout_seconds"]
+    if raw is None or raw == "":
+        return
+    low, high = settings.STOP_TIMEOUT_MIN_SECONDS, settings.STOP_TIMEOUT_MAX_SECONDS
+    seconds = _whole_seconds(raw)
+    if seconds is None or not low <= seconds <= high:
+        raise HTTPException(
+            status_code=400,
+            detail=f"stop_timeout_seconds must be a whole number from {low:g} to {high:g}.",
+        )
+
+
 @router.put("/settings")
 def update_settings(body: UpdateSettingsRequest):
+    # Validate first so a rejected request changes nothing.
+    if body.instance_server_settings is not None:
+        _check_stop_timeout(body.instance_server_settings)
     if body.root_dir is not None:
         path = os.path.abspath(body.root_dir)
         os.makedirs(path, exist_ok=True)
