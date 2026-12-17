@@ -47,9 +47,22 @@ pub fn state_flags() -> StateFlags {
 
 /// Save the window state now. Exits that skip `RunEvent::Exit` (the updater, a restart)
 /// would otherwise lose a resize made since the last save. Best effort.
+///
+/// Runs on the main thread (inline when already there) and waits briefly: the plugin
+/// holds its state lock while it reads the window, and the main thread takes the same
+/// lock when it handles a move or resize, so doing this from another thread could
+/// deadlock the exit.
 pub fn save_state<R: Runtime>(app: &AppHandle<R>) {
-    if let Err(e) = app.save_window_state(state_flags()) {
-        eprintln!("[Tauri] Could not save the window state: {e}");
+    let handle = app.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let task = move || {
+        if let Err(e) = handle.save_window_state(state_flags()) {
+            eprintln!("[Tauri] Could not save the window state: {e}");
+        }
+        let _ = tx.send(());
+    };
+    if app.run_on_main_thread(task).is_ok() {
+        let _ = rx.recv_timeout(std::time::Duration::from_millis(1500));
     }
 }
 
