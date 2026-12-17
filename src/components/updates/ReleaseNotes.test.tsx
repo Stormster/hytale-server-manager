@@ -121,8 +121,8 @@ describe("ReleaseNotes", () => {
 function parseAll(input: string) {
   const budget = { left: MAX_INLINE_SPANS };
   for (const block of parseBlocks(input)) {
-    if (block.kind === "list") block.items.forEach((t, i) => renderInline(t, `l${i}`, budget));
-    else renderInline(block.text, "b", budget);
+    const texts = block.kind === "list" ? block.items : [block.text];
+    for (const t of texts) renderInline(t, "k", budget);
   }
 }
 
