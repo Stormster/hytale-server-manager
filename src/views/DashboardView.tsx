@@ -150,10 +150,15 @@ export function DashboardView({ onNavigate, onAddServer, onImportServer }: Dashb
           return;
         }
         setTimeout(() => {
-          startServer.mutate(instanceName, {
-            onSuccess: () => onNavigate("server"),
-            onSettled: () => setRestartingFor(instanceName, false),
-          });
+          // Same as the Start button: open the Console now and show "Starting" while the
+          // request runs. This view unmounts with the navigation, so use the promise.
+          onNavigate("server");
+          startServer
+            .mutateAsync(instanceName)
+            .catch(() => {
+              // useStartServer shows the error toast and clears the pending start.
+            })
+            .finally(() => setRestartingFor(instanceName, false));
         }, 1500);
       },
       onError: () => setRestartingFor(instanceName, false),
@@ -267,7 +272,6 @@ export function DashboardView({ onNavigate, onAddServer, onImportServer }: Dashb
                       onInstall={() => setInstallOpen(true)}
                       onSelect={() => setActive.mutate(inst.name)}
                       setActive={setActive}
-                      queryClient={queryClient}
                       startServer={startServer}
                       stopServer={stopServer}
                       createBackup={createBackup}

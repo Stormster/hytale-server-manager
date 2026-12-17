@@ -4,6 +4,7 @@ import { useServerStatus } from "@/api/hooks/useServer";
 import { useSettings } from "@/api/hooks/useSettings";
 import type { Instance, ServerStatus } from "@/api/types";
 import { StatusBadge } from "@/components/StatusBadge";
+import { usePendingStartNames } from "@/lib/pendingStart";
 import { cn } from "@/lib/utils";
 
 type Variant = "ok" | "warning" | "error" | "info" | "neutral";
@@ -11,6 +12,7 @@ type Variant = "ok" | "warning" | "error" | "info" | "neutral";
 function instanceState(
   name: string,
   status: ServerStatus | undefined,
+  startPending = false,
 ): { text: string; variant: Variant } {
   const run = status?.running_instances?.find((r) => r.name === name);
   if (run?.stopping || status?.stopping_elsewhere?.includes(name)) {
@@ -22,6 +24,7 @@ function instanceState(
     return { text: "Restarting", variant: "warning" };
   const exit = status?.last_exits?.[name];
   if (exit && exit.exit_code !== 0) return { text: "Crashed", variant: "error" };
+  if (startPending) return { text: "Starting", variant: "warning" };
   return { text: "Stopped", variant: "neutral" };
 }
 
@@ -38,6 +41,7 @@ export function ServerListPane({ onBeforeInstanceChange }: ServerListPaneProps =
   // One request for the players of every instance; the series are not used here.
   const { data: spark } = useSparklines({ points: 1, window: 30 });
   const setActive = useSetActiveInstance();
+  const pendingStarts = usePendingStartNames();
   const active = settings?.active_instance ?? "";
 
   const subline = (inst: Instance): string => {
@@ -60,7 +64,7 @@ export function ServerListPane({ onBeforeInstanceChange }: ServerListPaneProps =
       </h3>
       <ul className="min-h-0 flex-1 overflow-y-auto">
         {(instances ?? []).map((inst) => {
-          const state = instanceState(inst.name, status);
+          const state = instanceState(inst.name, status, pendingStarts.has(inst.name));
           const isActive = inst.name === active;
           return (
             <li key={inst.name}>

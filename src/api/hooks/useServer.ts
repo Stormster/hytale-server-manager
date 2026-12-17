@@ -1,5 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { toast } from "sonner";
+import { instanceStatusFromServerStatus } from "@/lib/instanceStatus";
+import {
+  clearStartPending,
+  getStartPending,
+  getStartPendingSince,
+  pendingStartNames,
+  setStartPending,
+} from "@/lib/pendingStart";
 import { boostStatusPolling, statusPollInterval } from "@/lib/statusPolling";
 import { api } from "../client";
 import type { ServerStatus } from "../types";
@@ -13,7 +22,7 @@ import { useSettings } from "./useSettings";
 export function useServerStatus() {
   const { data: settings } = useSettings();
   const activeInstance = settings?.active_instance;
-  return useQuery<ServerStatus>({
+  const query = useQuery<ServerStatus>({
     queryKey: ["server", "status", activeInstance],
     queryFn: () => api("/api/server/status"),
     refetchInterval: (query) => statusPollInterval(query.state.data),
@@ -22,6 +31,21 @@ export function useServerStatus() {
     refetchOnWindowFocus: true,
     enabled: true, // Always fetch for running_instances on dashboard
   });
+  // A requested start is over once the status shows the instance doing anything, or
+  // once it has exited since (a start that dies at once may never be listed as running).
+  const data = query.data;
+  useEffect(() => {
+    if (!data) return;
+    for (const name of pendingStartNames()) {
+      if (getStartPending(name) !== "accepted") continue;
+      const exitedAt = Date.parse(data.last_exits?.[name]?.exit_time ?? "");
+      const exitedSince = exitedAt >= (getStartPendingSince(name) ?? Number.POSITIVE_INFINITY);
+      if (exitedSince || instanceStatusFromServerStatus(data, name).state !== "stopped") {
+        clearStartPending(name);
+      }
+    }
+  }, [data]);
+  return query;
 }
 
 export function useStartServer() {
@@ -32,13 +56,21 @@ export function useStartServer() {
         method: "POST",
         body: instance ? JSON.stringify({ instance }) : undefined,
       }),
-    onMutate: () => boostStatusPolling(),
-    onSuccess: () => {
+    onMutate: (instance) => {
+      // Show "Starting" now, not when the status poll sees the process: the request
+      // itself can take a while. Entry points that run first (switching the active
+      // instance) mark it earlier; this keeps the rest honest.
+      setStartPending(instance ?? "", "requested");
+      boostStatusPolling();
+    },
+    onSuccess: (_data, instance) => {
       // Poll fast from now, and fetch right away so the UI doesn't lag the action.
+      setStartPending(instance ?? "", "accepted");
       boostStatusPolling();
       qc.invalidateQueries({ queryKey: ["server", "status"] });
     },
-    onError: (err) => {
+    onError: (err, instance) => {
+      clearStartPending(instance ?? "");
       toast.error("Failed to start server", {
         description: (err as Error).message,
       });

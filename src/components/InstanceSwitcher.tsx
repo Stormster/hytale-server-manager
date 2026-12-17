@@ -6,7 +6,8 @@ import { useSettings } from "@/api/hooks/useSettings";
 import type { Instance, ServerStatus } from "@/api/types";
 import { type ServerState, StatusGlyph, StatusIndicator } from "@/components/StatusIndicator";
 import { Separator } from "@/components/ui/separator";
-import { instanceStatusFromServerStatus, statusText } from "@/lib/instanceStatus";
+import { instanceStatusFromServerStatus, statusText, withPendingStart } from "@/lib/instanceStatus";
+import { getStartPending, usePendingStartNames } from "@/lib/pendingStart";
 import { cn } from "@/lib/utils";
 
 interface InstanceSwitcherProps {
@@ -25,6 +26,7 @@ export function InstanceSwitcher({
   const { data: instances } = useInstances();
   const { data: settings } = useSettings();
   const { data: serverStatus } = useServerStatus();
+  usePendingStartNames(); // re-render when a start is requested (read in switcherStatus)
   const setActive = useSetActiveInstance();
 
   const [open, setOpen] = useState(false);
@@ -105,7 +107,11 @@ function switcherStatus(
   serverStatus: ServerStatus | undefined,
 ): { state: ServerState; text: string; countdownSeconds?: number | null } {
   if (!inst.installed) return { state: "warning", text: "Not installed" };
-  const s = instanceStatusFromServerStatus(serverStatus, inst.name);
+  // Re-rendered through usePendingStartNames in InstanceSwitcher.
+  const s = withPendingStart(
+    instanceStatusFromServerStatus(serverStatus, inst.name),
+    getStartPending(inst.name) !== undefined,
+  );
   return { ...s, text: statusText(s.state, s.countdownSeconds) };
 }
 
