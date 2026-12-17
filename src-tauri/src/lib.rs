@@ -6,9 +6,21 @@ use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 use tokio::sync::Mutex;
 
+mod tray;
+
 /// Env var carrying this app's PID to the backend, which exits when the app is
 /// gone (see `_start_parent_watchdog` in backend/main.py).
 const PARENT_PID_ENV: &str = "HSM_PARENT_PID";
+
+/// Set to "1" on the first backend spawned by this app process only, never on
+/// a respawn after a crash: the backend then starts the servers marked "Start
+/// when the manager opens" (backend/services/startup_autostart.py). Deciding
+/// here means a webview reload or a backend crash can't start them again.
+const AUTOSTART_SERVERS_ENV: &str = "HSM_AUTOSTART_SERVERS";
+
+/// Passed by the login autostart entry: start hidden in the tray (or
+/// minimized when there is no tray) instead of showing the window.
+const MINIMIZED_ARG: &str = "--minimized";
 
 /// Prefix of the `get_backend_port` error once the supervisor has given up;
 /// the frontend stops polling when it sees it (src/api/client.ts).
@@ -32,6 +44,11 @@ struct BackendState {
 struct DevBackendChild {
     child: std::sync::Mutex<Option<std::process::Child>>,
 }
+
+/// The managed state type for the dev backend. Managing and looking it up both
+/// name this alias: Tauri state is keyed by exact type, so a lookup of the bare
+/// `DevBackendChild` finds nothing and the dev backend outlives the app.
+type DevBackendState = Arc<DevBackendChild>;
 
 /// Inner state so we can replace the child when restarting the backend.
 #[cfg(windows)]
@@ -111,7 +128,7 @@ fn kill_backend_child<R: tauri::Runtime>(app: &impl tauri::Manager<R>) {
             }
         }
     }
-    if let Some(dev) = app.try_state::<DevBackendChild>() {
+    if let Some(dev) = app.try_state::<DevBackendState>() {
         if let Ok(mut guard) = dev.child.lock() {
             if let Some(mut child) = guard.take() {
                 let _ = child.kill();
@@ -120,14 +137,17 @@ fn kill_backend_child<R: tauri::Runtime>(app: &impl tauri::Manager<R>) {
     }
 }
 
-/// Mark the app as exiting, then kill the backend. Every exit path (window
-/// close, `Exit`, `restart_app`) goes through here so no supervisor respawns
-/// the backend while the app is going away.
+/// Mark the app as exiting, then kill the backend and remove the tray icon.
+/// Every exit path (window close, `Exit`, `restart_app`, the updater's exit
+/// hook) goes through here so no supervisor respawns the backend while the app
+/// is going away, and no stale tray icon is left behind (the updater exits
+/// with `std::process::exit`, which skips Tauri's own cleanup).
 fn begin_shutdown<R: tauri::Runtime>(app: &impl tauri::Manager<R>) {
     if let Some(state) = app.try_state::<Arc<BackendState>>() {
         state.exiting.store(true, Ordering::SeqCst);
     }
     kill_backend_child(app);
+    tray::remove_before_exit(app.app_handle());
 }
 
 // ---------------------------------------------------------------------------
@@ -268,6 +288,7 @@ async fn sleep(d: Duration) {
 fn spawn_sidecar<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     token: Option<&str>,
+    first_spawn: bool,
 ) -> Result<(tauri::async_runtime::Receiver<CommandEvent>, CommandChild), String> {
     let mut cmd = app
         .shell()
@@ -277,6 +298,9 @@ fn spawn_sidecar<R: tauri::Runtime>(
         cmd = cmd.env("HYTALE_BACKEND_TOKEN", t);
     }
     cmd = cmd.env(PARENT_PID_ENV, std::process::id().to_string());
+    // Explicit either way, so a value inherited from this process's own
+    // environment never counts (the backend acts only on "1").
+    cmd = cmd.env(AUTOSTART_SERVERS_ENV, if first_spawn { "1" } else { "0" });
     cmd.spawn().map_err(|e| e.to_string())
 }
 
@@ -288,6 +312,7 @@ async fn supervise_sidecar<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: A
 
     let mut policy = respawn::Policy::default();
     let mut delay = Duration::ZERO;
+    let mut first_spawn = true;
     loop {
         if !delay.is_zero() {
             sleep(delay).await;
@@ -296,7 +321,9 @@ async fn supervise_sidecar<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: A
             return;
         }
         let token = state.auth_token.lock().await.clone();
-        let (mut rx, child) = match spawn_sidecar(&app, token.as_deref()) {
+        let spawned = spawn_sidecar(&app, token.as_deref(), first_spawn);
+        first_spawn = false;
+        let (mut rx, child) = match spawned {
             Ok(pair) => pair,
             Err(e) => {
                 eprintln!("[Tauri] Failed to spawn backend: {e}");
@@ -479,10 +506,104 @@ async fn get_backend_auth_token(
 /// Relaunch the whole app (used after addon install / explicit restart).
 /// Sync commands run on the main thread, where `restart()` skips the
 /// ExitRequested/Exit events, so shut the backend down here first.
+///
+/// This is `AppHandle::restart` on the main thread (cleanup, then relaunch
+/// with this process's arguments) minus `--minimized`: a manager started at
+/// login must come back with its window open after a restart the user asked for.
 #[tauri::command]
 fn restart_app(app: tauri::AppHandle) {
     begin_shutdown(&app);
-    app.restart();
+    let mut env = app.env();
+    env.args_os = relaunch_args(env.args_os);
+    app.cleanup_before_exit();
+    tauri::process::restart(&env);
+}
+
+fn relaunch_args(args: Vec<std::ffi::OsString>) -> Vec<std::ffi::OsString> {
+    args.into_iter().filter(|a| a != MINIMIZED_ARG).collect()
+}
+
+// ---------------------------------------------------------------------------
+// Tray, launch at login, desktop notifications
+// ---------------------------------------------------------------------------
+
+/// When this app process started (ms since the epoch). The frontend ignores
+/// server events older than this, e.g. replayed ones.
+struct AppStartedAt(u64);
+
+#[tauri::command]
+fn app_started_at(started: tauri::State<'_, AppStartedAt>) -> u64 {
+    started.0
+}
+
+/// A tray icon exists and can be seen (see src/tray.rs). Async: on Linux it
+/// asks D-Bus, which must not block the main thread.
+#[tauri::command]
+async fn tray_available(app: tauri::AppHandle) -> bool {
+    tray::available(&app)
+}
+
+/// The close button's "hide to tray". The frontend's close handler is the only
+/// place that decides what closing does (a Rust `CloseRequested` handler would
+/// run alongside it, since Tauri routes every close to the JS listener). This
+/// still refuses to hide without a confirmed tray, so the window can't become
+/// unreachable. Returns true when the window was hidden; on false the
+/// frontend runs the normal exit flow.
+#[tauri::command]
+async fn hide_to_tray(app: tauri::AppHandle) -> bool {
+    tray::hide_if_tray(&app)
+}
+
+#[tauri::command]
+async fn set_tray_running(app: tauri::AppHandle, running: u32) {
+    tray::set_running_count(&app, running);
+}
+
+/// Whether the app starts at login (the OS entry itself, not a stored flag).
+#[tauri::command]
+fn autostart_enabled(app: tauri::AppHandle) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+/// Add or remove the login entry. Windows: a Run value, per user (the plugin
+/// writes the machine-wide key instead when the manager runs elevated and may
+/// write it). Linux: an XDG autostart file, pointing at $APPIMAGE for an
+/// AppImage. Returns the new state.
+#[tauri::command]
+fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    let launcher = app.autolaunch();
+    if enabled {
+        launcher.enable().map_err(|e| e.to_string())?;
+    } else {
+        launcher.disable().map_err(|e| e.to_string())?;
+    }
+    launcher.is_enabled().map_err(|e| e.to_string())
+}
+
+/// Show a desktop notification. Best effort and never an error: the plugin
+/// sends it in the background, so a missing notification daemon (Linux) only
+/// means nothing appears. False only when it could not even be prepared.
+#[tauri::command]
+fn notify(app: tauri::AppHandle, title: String, body: String) -> bool {
+    use tauri_plugin_notification::{NotificationExt, PermissionState};
+    let notifications = app.notification();
+    let granted = match notifications.permission_state() {
+        Ok(PermissionState::Granted) => true,
+        Ok(PermissionState::Denied) => false,
+        _ => matches!(
+            notifications.request_permission(),
+            Ok(PermissionState::Granted)
+        ),
+    };
+    granted
+        && notifications
+            .builder()
+            .title(title)
+            .body(body)
+            .show()
+            .is_ok()
 }
 
 // ---------------------------------------------------------------------------
@@ -603,8 +724,9 @@ mod app_update {
                 // Deliberately not the plugin's default `cleanup_before_exit`:
                 // it hides every window, so if starting the installer then
                 // fails the user would be left with an invisible app instead
-                // of the error and its "Restart manager" button. The app has
-                // no tray icon, so it has nothing else to clean up.
+                // of the error and its "Restart manager" button. The tray icon
+                // is removed by `begin_shutdown`, so the exit leaves no stale
+                // icon behind.
                 begin_shutdown(&hook_app);
             })
             .build()
@@ -970,14 +1092,46 @@ mod app_update {
 }
 
 pub fn run() {
+    let started_at_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let start_minimized = std::env::args_os().any(|a| a == MINIMIZED_ARG);
     tauri::Builder::default()
-        .plugin(tauri_plugin_window_state::Builder::new().build())
+        // First, per its docs: a second launch must hand over before anything
+        // else starts (a second backend on the same data would be dangerous).
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if !args.iter().any(|a| a == MINIMIZED_ARG) {
+                tray::show_main_window(app);
+            }
+        }))
+        // Visibility is not restored: setup decides it (`--minimized`), and a
+        // manager that exits while hidden in the tray must still open next time.
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::all()
+                        & !tauri_plugin_window_state::StateFlags::VISIBLE,
+                )
+                .build(),
+        )
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![MINIMIZED_ARG]),
+        ))
+        .plugin(tauri_plugin_notification::init())
         .manage(app_update::PendingUpdate::default())
-        .setup(|app| {
+        .manage(AppStartedAt(started_at_ms))
+        .manage(tray::TrayState::default())
+        .setup(move |app| {
+            // Before the backend: the dev branch below returns early.
+            tray::create(app.handle());
+            tray::show_at_startup(app.handle(), start_minimized);
+
             let auth_token: String = {
                 use rand::Rng;
                 let mut bytes = [0u8; 32];
@@ -1014,11 +1168,12 @@ pub fn run() {
                 let dev_child = Arc::new(DevBackendChild {
                     child: std::sync::Mutex::new(None),
                 });
-                app.manage(dev_child.clone());
+                app.manage::<DevBackendState>(dev_child.clone());
                 let auth = auth_token.clone();
                 std::thread::spawn(move || {
                     use std::io::{BufRead, BufReader};
                     use std::process::{Command, Stdio};
+                    let mut first_spawn = true;
                     loop {
                         if exiting.load(Ordering::SeqCst) {
                             break;
@@ -1031,12 +1186,18 @@ pub fn run() {
                         // Forward dev env (e.g. HSM_DEV_ADDON from `tauri:dev:addons`); `tauri dev` via cmd/npx
                         // must not drop these before they reach the Python child.
                         for (key, val) in std::env::vars() {
-                            if key.starts_with("HSM_")
+                            if (key.starts_with("HSM_") && key != AUTOSTART_SERVERS_ENV)
                                 || (key.starts_with("HYTALE_") && key != "HYTALE_BACKEND_TOKEN")
                             {
                                 cmd.env(key, val);
                             }
                         }
+                        if first_spawn {
+                            cmd.env(AUTOSTART_SERVERS_ENV, "1");
+                        } else {
+                            cmd.env_remove(AUTOSTART_SERVERS_ENV);
+                        }
+                        first_spawn = false;
                         cmd.env("HYTALE_BACKEND_TOKEN", &auth);
                         cmd.env(PARENT_PID_ENV, std::process::id().to_string());
                         if cfg!(windows) {
@@ -1124,6 +1285,13 @@ pub fn run() {
             get_backend_port,
             get_backend_auth_token,
             restart_app,
+            app_started_at,
+            tray_available,
+            hide_to_tray,
+            set_tray_running,
+            autostart_enabled,
+            set_autostart,
+            notify,
             app_update::check_app_update,
             app_update::download_app_update,
             app_update::cancel_app_update,
@@ -1141,4 +1309,23 @@ pub fn run() {
             }
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod shell_tests {
+    use super::{relaunch_args, MINIMIZED_ARG};
+    use std::ffi::OsString;
+
+    #[test]
+    fn restart_drops_minimized_and_keeps_the_rest() {
+        let args: Vec<OsString> = ["app.exe", MINIMIZED_ARG, "--other", "x"]
+            .iter()
+            .map(OsString::from)
+            .collect();
+        let expected: Vec<OsString> = ["app.exe", "--other", "x"]
+            .iter()
+            .map(OsString::from)
+            .collect();
+        assert_eq!(relaunch_args(args), expected);
+    }
 }

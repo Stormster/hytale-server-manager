@@ -10,6 +10,7 @@ import { useServerStatus } from "@/api/hooks/useServer";
 import { useSettings, useUpdateSettings } from "@/api/hooks/useSettings";
 import type { AppInfo } from "@/api/types";
 import { AuthFlowDisplay } from "@/components/AuthFlowDisplay";
+import { BackgroundStartupSettings } from "@/components/BackgroundStartupSettings";
 import { InfoRow } from "@/components/InfoRow";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -383,6 +384,8 @@ export function SettingsView() {
               {authLines.length > 0 && <AuthFlowDisplay lines={authLines} className="space-y-3" />}
             </CardContent>
           </Card>
+
+          <BackgroundStartupSettings />
 
           {/* About card */}
           <Card>

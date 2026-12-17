@@ -21,6 +21,8 @@ export function useUpdateSettings() {
       instance_server_settings?: Record<string, unknown>;
       game_port?: number;
       webserver_port?: number;
+      close_to_tray?: boolean;
+      desktop_notifications?: boolean;
     }) =>
       api<AppSettings>("/api/settings", {
         method: "PUT",

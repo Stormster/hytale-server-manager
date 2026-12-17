@@ -103,6 +103,10 @@ class UpdateSettingsRequest(BaseModel):
     instance_server_settings: Optional[dict[str, Any]] = None
     game_port: Optional[int] = None
     webserver_port: Optional[int] = None
+    # Background & startup flags (services/settings.py APP_FLAG_DEFAULTS).
+    close_to_tray: Optional[bool] = None
+    desktop_notifications: Optional[bool] = None
+    tray_hint_shown: Optional[bool] = None
 
 
 @router.get("/port-check")
@@ -259,6 +263,8 @@ def get_settings():
         ).strip()
     data["default_root_dir"] = get_default_root_dir()
     data["onboarding_completed"] = settings.has_completed_onboarding()
+    # Effective values, so the UI never repeats the defaults.
+    data.update(settings.get_app_flags())
 
     # Clear stale active_instance if it no longer exists (e.g. fresh install with leftover settings)
     active = data.get("active_instance")
@@ -281,6 +287,17 @@ def update_settings(body: UpdateSettingsRequest):
         settings.set_experimental_addon_license_key(body.experimental_addon_license_key)
     if body.experimental_addon_feature_flags is not None:
         settings.set_experimental_addon_feature_flags(body.experimental_addon_feature_flags)
+    app_flags = {
+        key: value
+        for key, value in (
+            ("close_to_tray", body.close_to_tray),
+            ("desktop_notifications", body.desktop_notifications),
+            ("tray_hint_shown", body.tray_hint_shown),
+        )
+        if value is not None
+    }
+    if app_flags:
+        settings.set_app_flags(app_flags)
     if body.instance_name and body.instance_server_settings is not None:
         settings.set_instance_server_settings(body.instance_name, body.instance_server_settings)
     if body.instance_name:
@@ -306,4 +323,6 @@ def update_settings(body: UpdateSettingsRequest):
                     from services.nitrado_plugins import set_webserver_port
 
                     set_webserver_port(server_dir, webserver)
-    return sanitize_settings_for_api(settings.get_all())
+    data = settings.get_all()
+    data.update(settings.get_app_flags())
+    return sanitize_settings_for_api(data)
