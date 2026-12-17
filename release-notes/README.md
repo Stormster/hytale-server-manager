@@ -14,10 +14,10 @@ developers, not users.
 - Write for people who use the app, not for contributors: what changed for them and what they
   need to do, if anything. Leave out refactors, CI and dependency bumps unless users notice them.
 - Keep it short: a sentence of context, then a few bullets. The update dialog is a small box.
-- Users read the notes in the version they are updating from. Up to 4.0.x the update dialog
-  shows them as plain text, so markdown symbols (`###`, `**`) appear as typed. Keep formatting
-  light: short headings, `-` bullets and the odd **bold** read fine either way. Avoid tables,
-  images and HTML.
+- Users read the notes in the version they are updating from. From 4.0.2 on the update dialog
+  shows them formatted (headings, `-` bullets, **bold**, `code` and links); 4.0.1 and earlier
+  show the raw text, so markdown symbols (`###`, `**`) appear as typed. Stick to those
+  elements, which read fine either way. Tables, images and HTML are not formatted.
 - No version heading needed; the dialog and the release page already show the version.
 
 ## When
