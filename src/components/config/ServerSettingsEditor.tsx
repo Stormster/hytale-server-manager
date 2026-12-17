@@ -413,6 +413,7 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
   const [form, setForm] = useState<ParsedArgs>(parsed);
   const [startOnLaunch, setStartOnLaunch] = useState(instanceSettings.start_on_launch === true);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the fields it reads plus the instance, so an immediate auto-restart toggle (settings refetch) does not wipe unsaved edits
   useEffect(() => {
     const hasRam = instanceSettings.ram_min_gb != null || instanceSettings.ram_max_gb != null;
     setRamUseCustom(hasRam);
@@ -420,7 +421,13 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
     setRamMax(String(instanceSettings.ram_max_gb ?? 8));
     setForm(parsed);
     setStartOnLaunch(instanceSettings.start_on_launch === true);
-  }, [instanceSettings, parsed]);
+  }, [
+    activeInstance,
+    instanceSettings.ram_min_gb,
+    instanceSettings.ram_max_gb,
+    instanceSettings.start_on_launch,
+    parsed,
+  ]);
 
   useEffect(() => {
     const gp = settings?.instance_ports?.[activeInstance]?.game ?? 5520;
