@@ -295,8 +295,33 @@ def check_root(path: str):
         raise HTTPException(status_code=400, detail="Invalid path")
 
 
+def _check_stop_timeout(values: dict[str, Any]) -> None:
+    """400 for a save window outside the allowed range (null or "" resets to the default)."""
+    if "stop_timeout_seconds" not in values:
+        return
+    raw = values["stop_timeout_seconds"]
+    if raw is None or raw == "":
+        return
+    low, high = settings.STOP_TIMEOUT_MIN_SECONDS, settings.STOP_TIMEOUT_MAX_SECONDS
+    seconds = None if isinstance(raw, bool) else settings.clamp_stop_timeout(raw)
+    in_range = False
+    if seconds is not None:
+        try:
+            in_range = low <= float(raw) <= high
+        except (TypeError, ValueError):
+            in_range = False
+    if not in_range:
+        raise HTTPException(
+            status_code=400,
+            detail=f"stop_timeout_seconds must be a number from {low:g} to {high:g}.",
+        )
+
+
 @router.put("/settings")
 def update_settings(body: UpdateSettingsRequest):
+    # Validate first so a rejected request changes nothing.
+    if body.instance_server_settings is not None:
+        _check_stop_timeout(body.instance_server_settings)
     if body.root_dir is not None:
         path = os.path.abspath(body.root_dir)
         os.makedirs(path, exist_ok=True)

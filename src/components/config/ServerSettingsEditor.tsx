@@ -16,6 +16,7 @@ import { useSettings, useUpdateSettings } from "@/api/hooks/useSettings";
 import type { InstanceServerSettings } from "@/api/types";
 import { FormRow } from "@/components/common/FormRow";
 import { SectionHeader } from "@/components/common/SectionHeader";
+import { parseSaveWindow, SaveWindowField } from "@/components/config/SaveWindowField";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -412,6 +413,11 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
   const [ramMax, setRamMax] = useState(String(instanceSettings.ram_max_gb ?? 8));
   const [form, setForm] = useState<ParsedArgs>(parsed);
   const [startOnLaunch, setStartOnLaunch] = useState(instanceSettings.start_on_launch === true);
+  const [saveWindow, setSaveWindow] = useState(
+    instanceSettings.stop_timeout_seconds != null
+      ? String(instanceSettings.stop_timeout_seconds)
+      : "",
+  );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the fields it reads plus the instance, so an immediate auto-restart toggle (settings refetch) does not wipe unsaved edits
   useEffect(() => {
@@ -421,11 +427,17 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
     setRamMax(String(instanceSettings.ram_max_gb ?? 8));
     setForm(parsed);
     setStartOnLaunch(instanceSettings.start_on_launch === true);
+    setSaveWindow(
+      instanceSettings.stop_timeout_seconds != null
+        ? String(instanceSettings.stop_timeout_seconds)
+        : "",
+    );
   }, [
     activeInstance,
     instanceSettings.ram_min_gb,
     instanceSettings.ram_max_gb,
     instanceSettings.start_on_launch,
+    instanceSettings.stop_timeout_seconds,
     parsed,
   ]);
 
@@ -481,6 +493,11 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
 
   const handleSave = useCallback(() => {
     if (!activeInstance) return;
+    const saveWindowParsed = parseSaveWindow(saveWindow);
+    if (!saveWindowParsed.ok) {
+      setSaveMsg(`Error: ${saveWindowParsed.error}`);
+      return;
+    }
     const startup_args = buildStartupArgs(form);
     const gp = parseInt(gamePort, 10);
     const wp = parseInt(webserverPort, 10);
@@ -494,6 +511,7 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
           ram_max_gb: ramUseCustom ? parseInt(ramMax, 10) || null : null,
           startup_args,
           start_on_launch: startOnLaunch,
+          stop_timeout_seconds: saveWindowParsed.seconds,
         },
         ...(validGamePort !== undefined && { game_port: validGamePort }),
         ...(validWebPort !== undefined && { webserver_port: validWebPort }),
@@ -517,6 +535,7 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
     ramMax,
     ramUseCustom,
     startOnLaunch,
+    saveWindow,
     updateSettings,
   ]);
 
@@ -607,6 +626,7 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
               activeInstance && setAutoRestart.mutate({ instance: activeInstance, enabled })
             }
           />
+          <SaveWindowField value={saveWindow} onChange={setSaveWindow} />
           <SwitchRow
             id="ram-custom"
             label="Custom RAM limits"
