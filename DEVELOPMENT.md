@@ -96,17 +96,18 @@ Edits you make to the draft later change only the release page (which the dashbo
 
 To fix the in-app text after tagging, correct `release-notes/X.Y.Z.md` in your checkout and
 replace `latest.json` on the draft before publishing, once the workflow has finished (re-running
-its build jobs writes `latest.json` again). From the repo root:
+its build jobs writes `latest.json` again). From the repo root, in any shell:
 
 ```bash
 gh release download vX.Y.Z --repo Stormster/hytale-server-manager --pattern latest.json
-node -e 'const fs = require("fs"); const j = JSON.parse(fs.readFileSync("latest.json", "utf8")); j.notes = fs.readFileSync("release-notes/X.Y.Z.md", "utf8").replace(/\r/g, "").trimEnd(); fs.writeFileSync("latest.json", JSON.stringify(j, null, 2));'
+node scripts/set-update-notes.mjs latest.json release-notes/X.Y.Z.md
 gh release upload vX.Y.Z latest.json --repo Stormster/hytale-server-manager --clobber
 ```
 
-That changes only `notes` and keeps the file valid JSON (a broken `latest.json` breaks the update
-check for everyone once published). Delete the downloaded `latest.json` afterwards, edit the draft's
-text on the release page to match, and commit the corrected notes file to `main`.
+The script changes only `notes`, trimmed as the workflow does it, and refuses anything that would
+leave a broken `latest.json` (which would break the update check for everyone once published).
+Delete the downloaded `latest.json` afterwards, edit the draft's text on the release page to
+match, and commit the corrected notes file to `main`.
 
 Once published, installed copies (3.3.0 and later) offer the update in the app within 6 hours,
 or straight away from **Updates → Check for updates**.
