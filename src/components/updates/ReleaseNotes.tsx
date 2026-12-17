@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode, useMemo } from "react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -15,11 +15,25 @@ type Block =
   | { kind: "list"; items: string[] }
   | { kind: "paragraph"; text: string };
 
-/** Drop HTML comments and everything between virustotal start/end markers. */
+/** Notes longer than this are cut: keeps parsing fast whatever a release contains. */
+export const MAX_NOTES_CHARS = 20_000;
+
+/** Drop HTML comments (only terminated ones) and everything between virustotal markers. */
 export function stripNoise(source: string): string {
-  return source
-    .replace(/<!--\s*virustotal:start\s*-->[\s\S]*?(?:<!--\s*virustotal:end\s*-->|$)/gi, "")
-    .replace(/<!--[\s\S]*?(?:-->|$)/g, "");
+  const noVirusTotal = source.replace(
+    /<!--\s*virustotal:start\s*-->[\s\S]*?(?:<!--\s*virustotal:end\s*-->|$)/gi,
+    "",
+  );
+  let out = "";
+  let pos = 0;
+  for (;;) {
+    const open = noVirusTotal.indexOf("<!--", pos);
+    const close = open < 0 ? -1 : noVirusTotal.indexOf("-->", open + 4);
+    // No terminated comment left (an unterminated "<!--" is shown as text).
+    if (close < 0) return out + noVirusTotal.slice(pos);
+    out += noVirusTotal.slice(pos, open);
+    pos = close + 3;
+  }
 }
 
 export function parseBlocks(source: string): Block[] {
@@ -41,11 +55,12 @@ export function parseBlocks(source: string): Block[] {
       flushList();
       continue;
     }
-    const heading = /^#{1,6}\s+(.*?)\s*#*$/.exec(line);
+    const heading = /^#{1,6}\s+(.*)$/.exec(line);
     if (heading) {
       flushPara();
       flushList();
-      blocks.push({ kind: "heading", text: heading[1] });
+      // Closing hashes ("## Title ##") are dropped without a backtracking pattern.
+      blocks.push({ kind: "heading", text: heading[1].replace(/[#\s]+$/, "") });
       continue;
     }
     const item = /^[-*+]\s+(.*)$/.exec(line);
@@ -76,7 +91,8 @@ function safeHttpUrl(url: string): string | null {
   }
 }
 
-const INLINE_SOURCE = /\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>]+)/g;
+const INLINE_SOURCE =
+  /\*\*(.{1,300}?)\*\*|`([^`]{1,300})`|\[([^\]]{1,300})\]\(([^)\s]{1,2000})\)|(https?:\/\/[^\s<>]{1,2000})/g;
 const LINK_CLASS = "break-words text-status-update hover:underline";
 
 function externalLink(href: string, key: string, children: ReactNode) {
@@ -87,19 +103,23 @@ function externalLink(href: string, key: string, children: ReactNode) {
   );
 }
 
-function renderInline(text: string, keyPrefix: string, allowLinks = true): ReactNode[] {
+/** Formatted spans allowed in one notes box; the rest of the text stays plain. */
+const MAX_INLINE_SPANS = 400;
+
+function renderInline(text: string, keyPrefix: string, budget: { left: number }): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
   let n = 0;
   // A fresh regex per call: bold content recurses, and a shared lastIndex would be clobbered.
   const re = new RegExp(INLINE_SOURCE);
-  for (let m = re.exec(text); m; m = re.exec(text)) {
+  for (let m = re.exec(text); m && budget.left > 0; m = re.exec(text)) {
+    budget.left--;
     if (m.index > last) out.push(text.slice(last, m.index));
     const key = `${keyPrefix}-${n++}`;
     if (m[1] !== undefined) {
       out.push(
         <strong key={key} className="font-semibold text-foreground">
-          {renderInline(m[1], key, allowLinks)}
+          {renderInline(m[1], key, budget)}
         </strong>,
       );
     } else if (m[2] !== undefined) {
@@ -109,13 +129,13 @@ function renderInline(text: string, keyPrefix: string, allowLinks = true): React
         </code>,
       );
     } else if (m[3] !== undefined) {
-      const href = allowLinks ? safeHttpUrl(m[4]) : null;
+      const href = safeHttpUrl(m[4]);
       // Unsafe schemes (javascript:, data:, ...) stay as inert plain text.
       out.push(href ? externalLink(href, key, m[3]) : m[0]);
     } else {
       // Bare URL: keep trailing punctuation outside the link.
       const trimmed = m[5].replace(/[.,;:!?)\]]+$/, "");
-      const href = allowLinks ? safeHttpUrl(trimmed) : null;
+      const href = safeHttpUrl(trimmed);
       out.push(href ? externalLink(href, key, trimmed) : trimmed);
       re.lastIndex = m.index + trimmed.length;
       last = re.lastIndex;
@@ -130,8 +150,10 @@ function renderInline(text: string, keyPrefix: string, allowLinks = true): React
 }
 
 export function ReleaseNotes({ notes, className }: { notes: string; className?: string }) {
-  const blocks = parseBlocks(notes);
+  const truncated = notes.length > MAX_NOTES_CHARS;
+  const blocks = useMemo(() => parseBlocks(notes.slice(0, MAX_NOTES_CHARS)), [notes]);
   if (blocks.length === 0) return null;
+  const budget = { left: MAX_INLINE_SPANS };
   return (
     <div
       className={cn(
@@ -147,7 +169,7 @@ export function ReleaseNotes({ notes, className }: { notes: string; className?: 
               key={key}
               className="pt-1 text-xs font-semibold uppercase tracking-wide text-foreground first:pt-0"
             >
-              {renderInline(block.text, key)}
+              {renderInline(block.text, key, budget)}
             </h4>
           );
         }
@@ -155,13 +177,14 @@ export function ReleaseNotes({ notes, className }: { notes: string; className?: 
           return (
             <ul key={key} className="list-disc space-y-1 pl-4 marker:text-faint">
               {block.items.map((item, j) => (
-                <li key={`${key}-${j}`}>{renderInline(item, `${key}-${j}`)}</li>
+                <li key={`${key}-${j}`}>{renderInline(item, `${key}-${j}`, budget)}</li>
               ))}
             </ul>
           );
         }
-        return <p key={key}>{renderInline(block.text, key)}</p>;
+        return <p key={key}>{renderInline(block.text, key, budget)}</p>;
       })}
+      {truncated && <p className="text-faint">… The full notes are on the release page.</p>}
     </div>
   );
 }

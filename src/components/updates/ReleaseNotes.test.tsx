@@ -93,4 +93,30 @@ describe("ReleaseNotes", () => {
     expect(render("Keep\n<!-- virustotal:start -->\nsecret").textContent).toBe("Keep");
     expect(render("<!-- only a comment -->\n").innerHTML).toBe("");
   });
+
+  it("shows an unterminated comment opener as text instead of dropping the notes", () => {
+    const c = render("Before\n\n<!-- never closed\n\n- still here");
+    expect(c.textContent).toContain("Before");
+    expect(c.textContent).toContain("<!-- never closed");
+    expect(c.textContent).toContain("still here");
+  });
+
+  it("cuts very long notes and points to the release page", () => {
+    const c = render(`${"word ".repeat(10_000)}\n\nTAIL-MARKER`);
+    expect(c.textContent).not.toContain("TAIL-MARKER");
+    expect(c.textContent).toContain("full notes are on the release page");
+  });
+
+  it.each([
+    ["unclosed links", "[a](".repeat(40_000)],
+    ["heading with inner spaces", `# a${" ".repeat(160_000)}b`],
+    ["unclosed bold", "**a ".repeat(40_000)],
+    ["unclosed backticks", "`a ".repeat(50_000)],
+    ["unclosed comments", "<!-- a ".repeat(25_000)],
+    ["long bare url", `https://x.y/${"a".repeat(160_000)}`],
+  ])("renders adversarial %s quickly", (_name, input) => {
+    const start = performance.now();
+    render(input);
+    expect(performance.now() - start).toBeLessThan(200);
+  });
 });
