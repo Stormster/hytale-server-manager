@@ -33,14 +33,14 @@ function CommandRow({
       {showFavorite ? (
         <button
           type="button"
-          className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-amber-400"
+          className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-status-busy"
           onClick={(e) => {
             e.stopPropagation();
             onToggleFavorite();
           }}
           title={isFavorite ? "Remove from favorites" : "Add to favorites"}
         >
-          <Star className={cn("h-3.5 w-3.5", isFavorite && "fill-amber-500 text-amber-500")} />
+          <Star className={cn("h-3.5 w-3.5", isFavorite && "fill-status-busy text-status-busy")} />
         </button>
       ) : (
         <span className="w-6 shrink-0" aria-hidden />
@@ -80,14 +80,14 @@ function MainCommandRow({
     >
       <button
         type="button"
-        className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-amber-400"
+        className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-status-busy"
         onClick={(e) => {
           e.stopPropagation();
           onToggleFavorite(displayCmd);
         }}
         title={isFavorite ? "Remove from favorites" : "Add to favorites"}
       >
-        <Star className={cn("h-3.5 w-3.5", isFavorite && "fill-amber-500 text-amber-500")} />
+        <Star className={cn("h-3.5 w-3.5", isFavorite && "fill-status-busy text-status-busy")} />
       </button>
       <button
         type="button"

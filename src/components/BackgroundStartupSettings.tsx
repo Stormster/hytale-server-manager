@@ -1,7 +1,9 @@
+import { Power } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useSettings, useUpdateSettings } from "@/api/hooks/useSettings";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { SectionHeader } from "@/components/common/SectionHeader";
+import { StatusIndicator } from "@/components/StatusIndicator";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { autostartEnabled, isDesktopApp, setAutostart, trayAvailable } from "@/lib/desktopShell";
@@ -60,11 +62,14 @@ export function BackgroundStartupSettings() {
   };
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Background &amp; startup</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <section
+      aria-labelledby="settings-background-heading"
+      className="space-y-4 rounded-lg border border-border bg-card px-4 py-4"
+    >
+      <SectionHeader icon={Power}>
+        <span id="settings-background-heading">Background &amp; startup</span>
+      </SectionHeader>
+      <div className="space-y-4">
         {!desktop ? (
           <p className="text-xs text-muted-foreground">Available in the desktop app.</p>
         ) : null}
@@ -75,9 +80,11 @@ export function BackgroundStartupSettings() {
               Servers keep running. Quit from the tray icon's menu to stop them and exit.
             </p>
             {desktop && tray === false && closeToTray ? (
-              <p className="text-xs text-amber-500">
-                No tray found on this desktop, so closing the window quits the manager.
-              </p>
+              <StatusIndicator
+                state="warning"
+                label="No tray found on this desktop, so closing the window quits the manager."
+                className="items-start whitespace-normal font-medium"
+              />
             ) : null}
           </div>
           <Switch
@@ -118,7 +125,7 @@ export function BackgroundStartupSettings() {
             onCheckedChange={(v) => updateSettings.mutate({ desktop_notifications: v })}
           />
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

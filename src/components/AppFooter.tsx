@@ -49,7 +49,7 @@ export function AppFooter({
       title="Get access to experimental features"
       className={linkClass}
     >
-      Made with <Heart className="h-3 w-3 fill-red-500 text-red-500" /> by Stormster
+      Made with <Heart className="h-3 w-3 fill-status-crashed text-status-crashed" /> by Stormster
     </a>
   );
   const addonStatus = showAddonFooterStatus ? (
@@ -60,7 +60,7 @@ export function AppFooter({
         "inline-flex items-center rounded-sm text-left",
         sidebar ? "text-[11px]" : "px-2 py-1 text-xs",
         addonUpdateAvailable
-          ? "font-semibold text-status-busy hover:text-amber-300"
+          ? "font-semibold text-status-busy hover:text-foreground"
           : "text-muted-foreground hover:text-foreground",
       )}
       title="Open Experimental"

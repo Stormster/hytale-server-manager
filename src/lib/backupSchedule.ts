@@ -163,8 +163,11 @@ export function backupBeforeUpdateNote(
   names: readonly string[],
   list: BackupScheduleList | undefined,
 ): string | null {
-  if (!list || names.length === 0) return null;
-  const withBackup = names.filter((n) => list.instances[n]?.settings.backup_before_update === true);
+  // The list comes from a query that can error or return a partial body: trust nothing deeper.
+  if (!list?.instances || names.length === 0) return null;
+  const withBackup = names.filter(
+    (n) => list.instances[n]?.settings?.backup_before_update === true,
+  );
   if (withBackup.length === 0) return null;
   if (withBackup.length === names.length) return "A backup is taken first.";
   return `A backup is taken first for ${withBackup.join(", ")}.`;

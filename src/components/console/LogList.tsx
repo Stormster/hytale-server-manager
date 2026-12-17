@@ -16,15 +16,15 @@ const ROW_KEY_SPACE = 16384;
 
 const ROW_TINT: Record<LogLevel, string> = {
   info: "border-transparent",
-  warn: "border-amber-500 bg-amber-500/10",
-  error: "border-red-500 bg-red-500/10",
+  warn: "border-status-busy bg-status-busy/10",
+  error: "border-status-crashed bg-status-crashed/10",
   other: "border-transparent",
 };
 
 const LEVEL_TEXT: Record<LogLevel, string> = {
-  info: "text-sky-400",
-  warn: "text-amber-400",
-  error: "text-red-400",
+  info: "text-status-update",
+  warn: "text-status-busy",
+  error: "text-status-crashed",
   other: "text-muted-foreground",
 };
 
@@ -59,8 +59,8 @@ const LogRow = memo(function LogRow({
         <span
           className={cn(
             "min-w-0 flex-1 whitespace-pre-wrap break-words",
-            entry.level === "error" && "font-medium text-red-300",
-            entry.level === "warn" && "text-amber-200",
+            entry.level === "error" && "font-medium text-status-crashed",
+            entry.level === "warn" && "text-foreground",
             entry.level === "other" && entry.levelLabel && "text-muted-foreground",
             entry.level === "info" && "text-foreground/80",
             !entry.levelLabel && entry.level === "other" && "text-foreground/80",
@@ -73,7 +73,7 @@ const LogRow = memo(function LogRow({
                 href={p.url}
                 target="_blank"
                 rel="noreferrer noopener"
-                className="break-all text-sky-400 hover:underline"
+                className="break-all text-status-update hover:underline"
                 onClick={(e) => {
                   e.preventDefault();
                   void openExternalUrl(p.url as string);

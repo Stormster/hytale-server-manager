@@ -137,9 +137,13 @@ export function SchedulePanel({ instance }: { instance: string }) {
   if (!instance) return null;
   return (
     <div className="rounded-md border border-border bg-card p-3.5">
-      {isLoading || !status ? (
+      {isLoading || !status?.settings ? (
         <p className="text-sm text-muted-foreground">
-          {error ? (error as Error).message : "Loading schedule…"}
+          {error
+            ? (error as Error).message
+            : status
+              ? "The schedule is unavailable right now."
+              : "Loading schedule…"}
         </p>
       ) : (
         <ScheduleBody key={instance} instance={instance} status={status} />

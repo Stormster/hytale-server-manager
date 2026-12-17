@@ -176,7 +176,7 @@ export function InstancesModal({
       </Dialog>
 
       <Dialog open={renameDialogOpen} onOpenChange={setRenameDialogOpen}>
-        <DialogContent>
+        <DialogContent hideOverlay>
           <DialogHeader>
             <DialogTitle>Rename Instance</DialogTitle>
           </DialogHeader>

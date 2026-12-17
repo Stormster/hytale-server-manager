@@ -41,7 +41,7 @@ export function DeleteInstanceDialog({ open, onOpenChange, instanceName }: Props
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent>
+      <DialogContent hideOverlay>
         <DialogHeader>
           <DialogTitle>Remove Server Instance</DialogTitle>
           <DialogDescription>

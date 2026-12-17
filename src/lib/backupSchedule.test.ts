@@ -177,4 +177,17 @@ describe("backupBeforeUpdateNote", () => {
     expect(backupBeforeUpdateNote(["Z"], list({ A: true }))).toBeNull();
     expect(backupBeforeUpdateNote([], list({ A: true }))).toBeNull();
   });
+  it("says nothing when the schedule response is malformed (errored or partial query)", () => {
+    const bad = (v: unknown) => v as BackupScheduleList;
+    expect(backupBeforeUpdateNote(["A"], bad({}))).toBeNull();
+    expect(
+      backupBeforeUpdateNote(["A"], bad({ scheduler_running: true, instances: null })),
+    ).toBeNull();
+    expect(
+      backupBeforeUpdateNote(
+        ["A"],
+        bad({ scheduler_running: true, instances: { A: { enabled: false } } }),
+      ),
+    ).toBeNull();
+  });
 });
