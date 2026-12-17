@@ -31,6 +31,15 @@ describe("splitTrailingDetail", () => {
     });
   });
 
+  it("keeps parentheses inside the path and handles the too-old message", () => {
+    expect(
+      splitTrailingDetail("Java 25+ required, found 17 (C:\\Program Files (x86)\\j\\java.exe)"),
+    ).toEqual({
+      value: "Java 25+ required, found 17",
+      detail: "C:\\Program Files (x86)\\j\\java.exe",
+    });
+  });
+
   it("leaves text without a trailing parenthesis alone", () => {
     expect(splitTrailingDetail("Java not found")).toEqual({ value: "Java not found" });
     expect(splitTrailingDetail("...")).toEqual({ value: "..." });
