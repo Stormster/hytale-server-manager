@@ -76,19 +76,24 @@ export function AuthExpiredBanner({ onNavigateToSettings }: { onNavigateToSettin
       <div className="flex items-center gap-2">
         <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0 text-status-crashed" />
         <div className="min-w-0">
-          {/* A short window keeps the banner to one line; the rest is a tooltip. */}
+          {/* A short window keeps the banner to one line; the rest stays in a tooltip and for screen readers. */}
           <p
             className="text-sm"
-            title="Update checks and downloads will fail until you re-authenticate."
+            title={[
+              "Update checks and downloads will fail until you re-authenticate.",
+              authHealth?.error,
+            ]
+              .filter(Boolean)
+              .join("\n")}
           >
             Hytale auth expired.
-            <span className="[@media(max-height:700px)]:hidden">
+            <span className="[@media(max-height:700px)]:sr-only">
               {" "}
               Update checks and downloads will fail until you re-authenticate.
             </span>
           </p>
           {authHealth?.error && (
-            <p className="break-words text-xs text-muted-foreground [@media(max-height:700px)]:hidden">
+            <p className="break-words text-xs text-muted-foreground [@media(max-height:700px)]:sr-only">
               {authHealth.error}
             </p>
           )}
