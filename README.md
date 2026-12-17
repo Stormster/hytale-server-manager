@@ -22,16 +22,16 @@ Multiple instances, a live console, backups, mods, and port forwarding in one wi
 
 **Backups and updates**
 - **Backups** – Full instance backups and Hytale's own world snapshots, with rename, delete and restore. Restores are staged first so a failed copy does not take out a working server.
-- **Scheduled backups** – Run every N hours or daily at a set time, with retention by count and age. Retention only removes automatic backups; manual and before-update backups are never deleted for you.
+- **Scheduled backups** – Run every N hours or daily at a set time, with retention that keeps the newest N backups and anything younger than D days. Retention only removes automatic backups; manual and before-update backups are never deleted for you.
 - **Updates** – Check for server updates, update every instance at once, warn players and shut down gracefully first, and switch between the release and pre-release channels. A backup can be taken before each update.
 
 **Running it day to day**
 - **Tray and startup** – Closing the window can hide it to the tray. The manager can start with Windows (or at login on Linux), minimized, and each server can be set to start when the manager opens.
-- **Graceful stop** – Stopping gives the server a save window (configurable per server) before it is killed.
+- **Graceful stop** – Stopping gives the server a save window (90 s by default) before it is killed.
 - **Multiple instances** – Create, add or import as many servers as you like and switch between them.
 - **Mods** – Drag in `.jar` files, enable or disable mods, check for Nitrado plugin updates, and install the Nitrado mods that other features depend on.
 - **Configuration** – Edit `config.json`, `whitelist.json`, `bans.json` and world configs through form editors or raw JSON, with a warning before you leave unsaved changes.
-- **Port forwarding** – Per-port firewall status (one-click rules on Windows, ufw commands shown on Linux), UPnP discovery, local and public IP with a hide toggle for streaming, and copy-to-clipboard connection info.
+- **Port forwarding** – Per-port firewall status (one-click rules on Windows, which need admin; ufw, firewalld or iptables/nft commands shown on Linux), UPnP discovery, local and public IP with a hide toggle for streaming, and copy-to-clipboard connection info.
 
 **Safety**
 - **Self-updates** – The app offers new versions itself (**Updates → Update now**). Update packages are signed and verified before they are installed, and running servers are stopped safely first.
@@ -74,8 +74,8 @@ The app works fully without it. Nothing here is behind a paywall.
 - **.deb** is for Debian, Ubuntu and derivatives: `sudo apt install ./<file>.deb`.
 - Needs **Java 25+** installed on the system, same as on Windows.
 - **Tray:** needs `libayatana-appindicator3` (or `libappindicator3`) and a desktop with a StatusNotifier tray host, such as KDE or a GNOME with the AppIndicator extension. The `.deb` depends on `libayatana-appindicator3-1`, so it is installed with the package; you still need the tray host. Without a working tray the app still runs; the close button then quits it instead of hiding it.
-- **Firewall:** the app never changes firewall rules on Linux. Port Forwarding shows the commands to run for `ufw` (for example `sudo ufw allow 5520/udp`) or `firewalld`.
-- **Data:** settings are in `~/.config/HytaleServerManager`; addons and the downloader are in `~/.local/share/HytaleServerManager` (`XDG_CONFIG_HOME` and `XDG_DATA_HOME` are honored). A pre-existing `~/HytaleServerManager` keeps being used.
+- **Firewall:** the app never changes firewall rules on Linux. Port Forwarding shows the commands to run for `ufw` (for example `sudo ufw allow 5520/udp`), `firewalld` or iptables/nft.
+- **Data:** settings are in `~/.config/HytaleServerManager`; addons and the downloader are in `~/.local/share/HytaleServerManager` (`XDG_CONFIG_HOME` and `XDG_DATA_HOME` are honored). Data already in `~/HytaleServerManager` from older versions stays there.
 
 ## Where your data lives
 
