@@ -250,9 +250,9 @@
 
 /*
   Hytale art behind the shell. bg-backdrop.jpg is bg.jpg with the old softening, dimming and
-  overlay gradient baked into the file, so nothing here filters live: WebKitGTK is very slow
-  with CSS filters. In the main shell only the sidebar lets it show through; content
-  panels sit on the solid background.
+  overlay gradient baked into the file (3.2.1 look: 4px blur, brightness 0.22, dark gradient),
+  so nothing here filters live: WebKitGTK is very slow with CSS filters. It shows behind the
+  whole shell; cards and panels carry their own surface.
 */
 .hytale-bg {
   position: fixed;

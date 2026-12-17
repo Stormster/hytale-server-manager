@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/api/client";
 import type { AppSettings } from "@/api/types";
@@ -30,6 +31,9 @@ export function useUpdateSettings() {
       }),
     onSuccess: (_data, variables) => {
       qc.invalidateQueries({ queryKey: ["settings"] });
+      if (variables.root_dir !== undefined) {
+        qc.invalidateQueries({ queryKey: ["instances"] });
+      }
       if (
         variables.experimental_addon_feature_flags !== undefined ||
         variables.experimental_addon_license_key !== undefined
@@ -43,5 +47,21 @@ export function useUpdateSettings() {
       toast.success("Settings saved");
     },
     onError: (err) => toast.error((err as Error).message),
+  });
+}
+
+/** Whether a folder is inside a cloud-synced folder, checked before it is saved. Debounced. */
+export function useRootCheck(path: string) {
+  const trimmed = path.trim();
+  const [debounced, setDebounced] = useState(trimmed);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(trimmed), 300);
+    return () => clearTimeout(t);
+  }, [trimmed]);
+  return useQuery<{ cloud_sync: string | null }>({
+    queryKey: ["settings", "check-root", debounced],
+    queryFn: () => api(`/api/settings/check-root?path=${encodeURIComponent(debounced)}`),
+    enabled: debounced !== "",
+    staleTime: 60_000,
   });
 }

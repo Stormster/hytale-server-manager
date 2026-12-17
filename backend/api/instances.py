@@ -34,9 +34,25 @@ class ReorderInstancesRequest(BaseModel):
     names: list[str]
 
 
+class ForgetMissingRequest(BaseModel):
+    names: list[str]
+
+
 @router.get("")
 def list_instances():
     return inst_svc.list_instances()
+
+
+@router.get("/missing")
+def missing_instances():
+    """Servers in the saved list whose folder can't be found. Read-only."""
+    return inst_svc.missing_instances()
+
+
+@router.post("/missing/forget")
+def forget_missing_instances(body: ForgetMissingRequest):
+    """Clear saved settings for missing servers. Never touches files."""
+    return inst_svc.forget_missing_instances(body.names)
 
 
 @router.post("")

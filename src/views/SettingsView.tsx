@@ -7,10 +7,11 @@ import { useAuthStatus, useInvalidateAuth } from "@/api/hooks/useAuth";
 import { useAppInfo, useManagerUpdate } from "@/api/hooks/useInfo";
 import { useInstances, useRenameInstance } from "@/api/hooks/useInstances";
 import { useServerStatus } from "@/api/hooks/useServer";
-import { useSettings, useUpdateSettings } from "@/api/hooks/useSettings";
+import { useRootCheck, useSettings, useUpdateSettings } from "@/api/hooks/useSettings";
 import type { AppInfo } from "@/api/types";
 import { AuthFlowDisplay } from "@/components/AuthFlowDisplay";
 import { BackgroundStartupSettings } from "@/components/BackgroundStartupSettings";
+import { CloudSyncWarning } from "@/components/CloudSyncWarning";
 import { FormRow } from "@/components/common/FormRow";
 import { PageHeader } from "@/components/common/PageHeader";
 import { SectionHeader } from "@/components/common/SectionHeader";
@@ -28,6 +29,7 @@ import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { buildSignInUrl, parseAuthOutput } from "@/lib/authOutput";
 import { openExternalUrl } from "@/lib/openUrl";
+import { pickFolder } from "@/lib/pickFolder";
 
 export function SettingsView() {
   const { data: authStatus } = useAuthStatus();
@@ -46,6 +48,7 @@ export function SettingsView() {
   const authLinesRef = useRef<string[]>([]);
   const autoOpenedRef = useRef(false);
   const [rootDir, setRootDir] = useState("");
+  const { data: rootCheck } = useRootCheck(rootDir);
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameValue, setRenameValue] = useState("");
   const [fixingPerms, setFixingPerms] = useState(false);
@@ -114,15 +117,8 @@ export function SettingsView() {
   }, [invalidateAuth]);
 
   const handleBrowseRoot = async () => {
-    try {
-      const { open } = await import("@tauri-apps/plugin-dialog");
-      const selected = await open({ directory: true, multiple: false });
-      if (selected) {
-        setRootDir(selected as string);
-      }
-    } catch {
-      // Not in Tauri
-    }
+    const selected = await pickFolder();
+    if (selected) setRootDir(selected);
   };
 
   const handleSaveRoot = () => {
@@ -326,6 +322,7 @@ export function SettingsView() {
                     </Button>
                   </div>
                 </FormRow>
+                <CloudSyncWarning provider={rootCheck?.cloud_sync} />
                 <Button
                   size="sm"
                   onClick={handleSaveRoot}

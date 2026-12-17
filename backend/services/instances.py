@@ -197,6 +197,64 @@ def list_instances() -> list[dict]:
     return instances
 
 
+def _folder_exists(root: str, name: str) -> bool:
+    """A name that can never be a server folder (separators, "..", a drive) doesn't exist."""
+    try:
+        return os.path.isdir(_resolve_instance_path(root, name))
+    except ValueError:
+        return False
+
+
+def missing_instances() -> dict:
+    """Names the manager remembers (instance_order) whose folder is gone.
+
+    Read-only, and takes no lock: a dead network drive can make isdir slow, and that must
+    not stall other settings readers. Only instance_order counts: instance_ports keeps
+    stale names from old versions and would give false positives. A name that can never
+    be a server folder (path separators, "..", a drive) counts as missing without
+    touching the disk.
+    """
+    root = settings.get_root_dir()
+    if not root:
+        return {"root_dir": "", "root_exists": False, "missing": []}
+    if not os.path.isdir(root):
+        return {"root_dir": root, "root_exists": False, "missing": []}
+    ignored = set(settings.get_ignored_instances())
+    missing: list[str] = []
+    for name in settings.get_instance_order():
+        if name in ignored or name in missing:
+            continue
+        if not _folder_exists(root, name):
+            missing.append(name)
+    return {"root_dir": root, "root_exists": True, "missing": missing}
+
+
+def forget_missing_instances(names: list[str]) -> dict:
+    """Remove missing servers from the manager's list. Never touches the disk.
+
+    Only instance_order (and active_instance, if it is one of them) changes. Ports, server
+    settings and backup schedules are kept, so switching the root folder back and forth
+    loses nothing. The slow folder scan runs first, without the lock; the write then
+    re-checks the root and each candidate folder under the settings lock, so a name whose
+    folder exists at that moment is kept.
+    """
+    wanted = set(names)
+    candidates = wanted & set(missing_instances()["missing"])
+    if candidates:
+        with settings._lock:
+            root = settings.get_root_dir()
+            # A root that vanished since the scan would make every name look missing.
+            if root and os.path.isdir(root):
+                forget = {n for n in candidates if not _folder_exists(root, n)}
+                if forget:
+                    settings.set_instance_order(
+                        [n for n in settings.get_instance_order() if n not in forget]
+                    )
+                    if settings.get_active_instance() in forget:
+                        settings.set_active_instance("")
+    return missing_instances()
+
+
 def reorder_instances(names: list[str]) -> None:
     """Update the display order of instances."""
     root = settings.get_root_dir()

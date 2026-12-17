@@ -138,8 +138,9 @@ export default function App() {
           updatesPendingCount={updatesPendingCount}
           remoteEnabled={appInfo?.remote_enabled === true}
         />
-        {/* Solid page surface: the backdrop art shows behind the sidebar only. */}
-        <main className="relative z-0 flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
+        {/* No page fill: the backdrop art shows behind the whole shell. Cards and panels carry
+            their own surface. */}
+        <main className="relative z-0 flex min-w-0 flex-1 flex-col overflow-hidden">
           <AuthExpiredBanner onNavigateToSettings={() => handleNavigate("settings")} />
           <DownloaderMissingBanner onNavigateToSettings={() => handleNavigate("settings")} />
           <div className="flex-1 overflow-y-auto">

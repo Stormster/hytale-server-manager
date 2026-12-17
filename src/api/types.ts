@@ -15,6 +15,8 @@ export interface AppSettings {
   root_dir: string;
   active_instance: string;
   default_root_dir?: string;
+  /** Sync provider (e.g. "OneDrive") when root_dir sits inside a synced folder. */
+  root_dir_cloud_sync?: string | null;
   onboarding_completed?: boolean;
   instance_server_settings?: Record<string, InstanceServerSettings>;
   instance_ports?: Record<string, { game?: number; webserver?: number }>;
@@ -31,6 +33,12 @@ export interface AppSettings {
 }
 
 // ---- Instances ----
+export interface MissingInstances {
+  root_dir: string;
+  root_exists: boolean;
+  missing: string[];
+}
+
 export interface Instance {
   name: string;
   installed: boolean;

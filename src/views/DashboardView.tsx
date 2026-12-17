@@ -22,6 +22,8 @@ import { useSettings } from "@/api/hooks/useSettings";
 import { useAllInstancesUpdateStatus } from "@/api/hooks/useUpdater";
 import type { ViewName } from "@/components/AppSidebar";
 import { useAppUpdate } from "@/components/AppUpdateProvider";
+import { CloudSyncWarning } from "@/components/CloudSyncWarning";
+import { MissingServersNotice } from "@/components/dashboard/MissingServersNotice";
 import { ServerCard, shortVersion } from "@/components/dashboard/ServerCard";
 import { StatusSummary } from "@/components/dashboard/StatusSummary";
 import { InstallServerDialog } from "@/components/InstallServerDialog";
@@ -221,6 +223,9 @@ export function DashboardView({ onNavigate, onAddServer, onImportServer }: Dashb
               </Button>
             </div>
           </div>
+
+          <MissingServersNotice />
+          <CloudSyncWarning provider={settings?.root_dir_cloud_sync} />
 
           {/* Instance blocks */}
           <DndContext

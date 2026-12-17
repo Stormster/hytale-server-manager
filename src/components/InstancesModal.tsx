@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useInstances, useRenameInstance, useSetActiveInstance } from "@/api/hooks/useInstances";
 import { useSettings } from "@/api/hooks/useSettings";
 import { DeleteInstanceDialog } from "@/components/DeleteInstanceDialog";
+import { MissingServersNotice } from "@/components/dashboard/MissingServersNotice";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -85,6 +86,7 @@ export function InstancesModal({
           <DialogHeader>
             <DialogTitle>Manage Instances</DialogTitle>
           </DialogHeader>
+          <MissingServersNotice />
           {instances && instances.length > 0 ? (
             <div className="rounded-md border">
               <table className="w-full">
