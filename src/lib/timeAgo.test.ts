@@ -65,7 +65,11 @@ describe("isBackupOverdue", () => {
 
   it("is never overdue for a server that has no world yet", () => {
     expect(isBackupOverdue(null, false)).toBe(false);
-    expect(isBackupOverdue(ago(30 * 86_400_000), false)).toBe(false);
+  });
+
+  it("still warns when there is an old backup but no world folder (world moved with --universe)", () => {
+    expect(isBackupOverdue(ago(30 * 86_400_000), false)).toBe(true);
+    expect(isBackupOverdue(ago(2 * 86_400_000), false)).toBe(false);
   });
 
   it("is overdue once the server has a world and no recent backup", () => {
