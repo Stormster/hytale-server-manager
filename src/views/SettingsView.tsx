@@ -15,7 +15,7 @@ import { CloudSyncWarning } from "@/components/CloudSyncWarning";
 import { FormRow } from "@/components/common/FormRow";
 import { PageHeader } from "@/components/common/PageHeader";
 import { SectionHeader } from "@/components/common/SectionHeader";
-import { InfoRow } from "@/components/InfoRow";
+import { InfoRow, splitTrailingDetail } from "@/components/InfoRow";
 import { StatusIndicator } from "@/components/StatusIndicator";
 import { Button } from "@/components/ui/button";
 import {
@@ -420,7 +420,10 @@ export function SettingsView() {
                         : "checking..."
                     }
                   />
-                  <InfoRow label="Java" value={appInfo ? appInfo.java_version : "..."} />
+                  <InfoRow
+                    label="Java"
+                    {...splitTrailingDetail(appInfo ? appInfo.java_version : "...")}
+                  />
                   {appInfo && !appInfo.java_ok && (
                     <div className="pt-2">
                       <Button

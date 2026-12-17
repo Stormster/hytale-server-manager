@@ -214,3 +214,40 @@ def test_new_routes_require_backend_token(root_env):
         assert r.status_code == 200
     finally:
         set_expected_token(None)
+
+
+def test_reorder_keeps_missing_servers(root_env):
+    for n in ("A", "B", "C"):
+        (root_env / n).mkdir()
+    settings.set_instance_order(["A", "Gone", "B", "C", "Also Gone"])
+    inst_svc.reorder_instances(["C", "A", "B"])
+    order = settings.get_instance_order()
+    assert order[:3] == ["C", "A", "B"]
+    assert order[3:] == ["Gone", "Also Gone"]
+    assert inst_svc.missing_instances()["missing"] == ["Gone", "Also Gone"]
+
+
+def test_reorder_adds_no_duplicates(root_env):
+    for n in ("A", "B"):
+        (root_env / n).mkdir()
+    settings.set_instance_order(["A", "Gone", "B"])
+    inst_svc.reorder_instances(["B", "A", "B"])
+    order = settings.get_instance_order()
+    assert order == ["B", "A", "Gone"]
+    assert len(order) == len(set(order))
+
+
+def test_reorder_keeps_present_but_unlisted(root_env):
+    for n in ("A", "B", "C"):
+        (root_env / n).mkdir()
+    settings.set_instance_order(["A", "B", "C"])
+    inst_svc.reorder_instances(["C", "B"])
+    assert settings.get_instance_order() == ["C", "B", "A"]
+
+
+def test_reorder_still_rejects_unknown_name(root_env):
+    (root_env / "A").mkdir()
+    settings.set_instance_order(["A", "Gone"])
+    with pytest.raises(ValueError):
+        inst_svc.reorder_instances(["Gone"])
+    assert settings.get_instance_order() == ["A", "Gone"]
