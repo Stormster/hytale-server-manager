@@ -52,7 +52,7 @@ export function ManagerUpdateItem() {
             manager then restarts on the new version.
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={app.startUpdate} disabled={app.updating}>
+            <Button size="sm" onClick={app.startUpdate} disabled={app.updating || app.checking}>
               {app.updating ? "Updating…" : "Update now"}
             </Button>
             <Button size="sm" variant="outline" asChild>

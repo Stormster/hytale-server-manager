@@ -43,6 +43,13 @@ function trimTrailingHashes(text: string): string {
   return text.slice(0, end);
 }
 
+/** Strip trailing sentence punctuation from a bare URL with a backward scan. */
+function trimTrailingPunctuation(url: string): string {
+  let end = url.length;
+  while (end > 0 && ".,;:!?)]".includes(url[end - 1])) end--;
+  return url.slice(0, end);
+}
+
 export function parseBlocks(source: string): Block[] {
   const blocks: Block[] = [];
   let para: string[] = [];
@@ -99,7 +106,7 @@ function safeHttpUrl(url: string): string | null {
 }
 
 const INLINE_SOURCE =
-  /\*\*(.{1,300}?)\*\*|`([^`]{1,300})`|\[([^\]]{1,300})\]\(([^)\s]{1,2000})\)|(https?:\/\/[^\s<>]{1,2000})/g;
+  /\*\*(.{1,300}?)\*\*|`([^`]{1,300})`|\[([^\]]{1,300})\]\(([^)\s]{1,1000})\)|(https?:\/\/[^\s<>]{1,1000})/g;
 const LINK_CLASS = "break-words text-status-update hover:underline";
 
 function externalLink(href: string, key: string, children: ReactNode) {
@@ -111,9 +118,13 @@ function externalLink(href: string, key: string, children: ReactNode) {
 }
 
 /** Formatted spans allowed in one notes box; the rest of the text stays plain. */
-const MAX_INLINE_SPANS = 400;
+export const MAX_INLINE_SPANS = 400;
 
-function renderInline(text: string, keyPrefix: string, budget: { left: number }): ReactNode[] {
+export function renderInline(
+  text: string,
+  keyPrefix: string,
+  budget: { left: number },
+): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
   let n = 0;
@@ -141,7 +152,7 @@ function renderInline(text: string, keyPrefix: string, budget: { left: number })
       out.push(href ? externalLink(href, key, m[3]) : m[0]);
     } else {
       // Bare URL: keep trailing punctuation outside the link.
-      const trimmed = m[5].replace(/[.,;:!?)\]]+$/, "");
+      const trimmed = trimTrailingPunctuation(m[5]);
       const href = safeHttpUrl(trimmed);
       out.push(href ? externalLink(href, key, trimmed) : trimmed);
       re.lastIndex = m.index + trimmed.length;

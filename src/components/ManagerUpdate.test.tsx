@@ -158,6 +158,44 @@ describe("manager update fallback (Updates view)", () => {
   });
 });
 
+describe("Update now while a check runs", () => {
+  async function checkingWithUpdate(ui: React.ReactNode) {
+    h.checkForAppUpdate.mockResolvedValueOnce(found);
+    await mount(ui);
+    expect(button("Update now")?.disabled).toBe(false);
+    // A second check that never finishes keeps `checking` true.
+    h.checkForAppUpdate.mockReturnValueOnce(new Promise(() => {}));
+    return act(async () => {
+      button("Check for updates")?.click();
+    });
+  }
+
+  it("disables Update now on the Updates view", async () => {
+    await checkingWithUpdate(<ManagerUpdateItem />);
+    expect(button("Update now")?.disabled).toBe(true);
+  });
+
+  it("disables Update now on the Dashboard banner", async () => {
+    // The banner has no Check button once an update is known; start the check from a sibling.
+    h.checkForAppUpdate.mockResolvedValueOnce(found);
+    await mount(
+      <>
+        <ManagerUpdateItem />
+        <ManagerUpdateBanner onNavigate={() => {}} />
+      </>,
+    );
+    const banner = () =>
+      [...container.querySelectorAll("button")].filter((b) => b.textContent === "Update now");
+    expect(banner().every((b) => !b.disabled)).toBe(true);
+    h.checkForAppUpdate.mockReturnValueOnce(new Promise(() => {}));
+    await act(async () => {
+      button("Check for updates")?.click();
+    });
+    expect(banner()).toHaveLength(2);
+    expect(banner().every((b) => b.disabled)).toBe(true);
+  });
+});
+
 describe("manager update banner (Dashboard)", () => {
   it("desktop: auto-checks and shows Update now", async () => {
     h.checkForAppUpdate.mockResolvedValue(found);

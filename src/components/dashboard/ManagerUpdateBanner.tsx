@@ -35,7 +35,11 @@ export function ManagerUpdateBanner({ onNavigate }: { onNavigate: (view: ViewNam
           >
             What&apos;s new
           </button>
-          <Button size="sm" onClick={appUpdate.startUpdate} disabled={appUpdate.updating}>
+          <Button
+            size="sm"
+            onClick={appUpdate.startUpdate}
+            disabled={appUpdate.updating || appUpdate.checking}
+          >
             {appUpdate.updating ? "Updating…" : "Update now"}
           </Button>
         </div>
