@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useManagerUpdate } from "@/api/hooks/useInfo";
 import { useAppLifecycle } from "@/components/AppLifecycleProvider";
 import { Button } from "@/components/ui/button";
 import {
@@ -129,6 +130,20 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
       clearInterval(every);
     };
   }, [supported, runCheck]);
+
+  // The backend's GitHub release check can report a newer version before the in-app
+  // updater's own (hours-long) schedule notices it. Ask the updater right away, once per
+  // reported version, so "Update now" shows up without the user having to click anything.
+  const { data: managerUpdate } = useManagerUpdate();
+  const autoCheckedRef = useRef<string | null>(null);
+  const reportedVersion = managerUpdate?.update_available ? managerUpdate.latest_version : null;
+  const updatingNow = phase != null;
+  useEffect(() => {
+    if (!supported || !reportedVersion || update || checking || updatingNow) return;
+    if (autoCheckedRef.current === reportedVersion) return;
+    autoCheckedRef.current = reportedVersion;
+    void runCheck(false);
+  }, [supported, reportedVersion, update, checking, updatingNow, runCheck]);
 
   const run = useCallback(async () => {
     if (updatingRef.current) return;
