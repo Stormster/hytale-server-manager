@@ -46,7 +46,8 @@
 ; ${PRODUCTNAME}) to ...\CurrentVersion\Run, plus a matching value under
 ; ...\Explorer\StartupApproved\Run that Task Manager reads. It writes HKCU
 ; normally, but HKLM when the manager ran elevated. The template already removes
-; the HKCU Run value; this also removes the rest, so an uninstalled manager is
+; the HKCU Run value; this also removes the rest (HKLM only when it points at
+; this install), so an uninstalled manager is
 ; never started at login.
 ;
 ; Not in update mode (in-app updates pass /UPDATE): an update must keep the
@@ -59,8 +60,15 @@
   ${If} $UpdateMode <> 1
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${PRODUCTNAME}"
-    DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
-    DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${PRODUCTNAME}"
+    ; HKLM is machine-wide: only remove it when it starts this install's exe
+    ; (auto-launch writes "<exe>" --minimized). StartupApproved holds no command
+    ; line, so it follows the Run value.
+    Push $R0
+    ReadRegStr $R0 HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+    StrCmp $R0 "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" --minimized" 0 +3
+      DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+      DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${PRODUCTNAME}"
+    Pop $R0
     ClearErrors
   ${EndIf}
 !macroend
