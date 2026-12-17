@@ -31,6 +31,21 @@ _STAGING_PREFIX = ".incomplete-"
 _meta_lock = threading.Lock()
 # Backup folders whose size is being computed in the background right now.
 _sizing: set[str] = set()
+# Backup folders whose size could not be stored; not retried for this process.
+_size_failed: set[str] = set()
+# Backup folders being deleted right now. The size fill checks this under
+# _meta_lock, so it never writes into (or holds a handle in) a folder mid-delete.
+_deleting: set[str] = set()
+
+
+def _path_key(path: str) -> str:
+    return os.path.normcase(os.path.abspath(path))
+
+
+def _valid_size(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 # Backup types. Only SCHEDULED backups are ever deleted automatically (retention).
 BACKUP_TYPE_MANUAL = "manual"
 BACKUP_TYPE_PRE_UPDATE = "pre-update"
@@ -88,7 +103,7 @@ class BackupEntry:
             self.to_patchline = data.get("to_patchline")
             self.server_was_running = bool(data.get("server_was_running"))
             size = data.get("size_bytes")
-            if isinstance(size, int) and not isinstance(size, bool) and size >= 0:
+            if _valid_size(size):
                 self.size_bytes = size
             ts = data.get("created")
             if ts:
@@ -182,15 +197,17 @@ def _folder_size(path: str) -> int:
             with os.scandir(stack.pop()) as it:
                 for e in it:
                     try:
-                        if e.is_symlink():
+                        is_junction = getattr(e, "is_junction", None)
+                        if e.is_symlink() or (is_junction is not None and is_junction()):
                             continue
                         if e.is_dir(follow_symlinks=False):
                             stack.append(e.path)
                         elif e.is_file(follow_symlinks=False):
+                            # The top-level metadata file and its atomic-write temp files
+                            # are not part of the backup.
                             if (
-                                e.name == _META_FILE
-                                and os.path.normcase(os.path.dirname(e.path)) == root
-                            ):
+                                e.name == _META_FILE or e.name.startswith(_META_FILE + ".")
+                            ) and os.path.normcase(os.path.dirname(e.path)) == root:
                                 continue
                             total += e.stat(follow_symlinks=False).st_size
                     except OSError:
@@ -212,32 +229,49 @@ def fill_missing_sizes(entries: list[BackupEntry]) -> None:
     todo = []
     with _meta_lock:
         for e in entries:
-            if e.size_bytes is None and e.path not in _sizing:
-                if os.path.isfile(os.path.join(e.path, _META_FILE)):
-                    _sizing.add(e.path)
-                    todo.append(e.path)
+            key = _path_key(e.path)
+            if (
+                e.size_bytes is None
+                and key not in _sizing
+                and key not in _size_failed
+                and key not in _deleting
+                and os.path.isfile(os.path.join(e.path, _META_FILE))
+            ):
+                _sizing.add(key)
+                todo.append(e.path)
     if not todo:
         return
 
     def _run() -> None:
         for path in todo:
+            key = _path_key(path)
+            stored = False
             try:
                 size = _folder_size(path)
                 with _meta_lock:
                     meta_path = os.path.join(path, _META_FILE)
-                    # Server gone means the backup is being deleted: don't
-                    # recreate its metadata file.
-                    if os.path.isfile(meta_path) and os.path.isdir(os.path.join(path, "Server")):
+                    # A delete in progress, or Server gone (deleted outside the app):
+                    # don't touch or recreate its metadata file.
+                    if (
+                        key not in _deleting
+                        and os.path.isfile(meta_path)
+                        and os.path.isdir(os.path.join(path, "Server"))
+                    ):
                         with open(meta_path, encoding="utf-8") as f:
                             data = json.load(f)
-                        if isinstance(data, dict) and "size_bytes" not in data:
-                            data["size_bytes"] = size
-                            atomic_write_json(meta_path, data)
+                        if isinstance(data, dict):
+                            if not _valid_size(data.get("size_bytes")):
+                                data["size_bytes"] = size
+                                atomic_write_json(meta_path, data)
+                            stored = True
             except Exception:
-                pass  # best effort; stays null and is retried on a later list
+                pass  # best effort; the size stays unknown
             finally:
                 with _meta_lock:
-                    _sizing.discard(path)
+                    _sizing.discard(key)
+                    if not stored and key not in _deleting:
+                        # Don't walk it again on every list call.
+                        _size_failed.add(key)
 
     threading.Thread(target=_run, name="backup-size", daemon=True).start()
 
@@ -619,9 +653,22 @@ def _rename_backup_locked(entry: BackupEntry, meta_path: str, new_label: str) ->
     atomic_write_json(meta_path, data)
 
 
+def _rmtree_backup(path: str) -> None:
+    """Delete a backup folder, keeping the background size fill out of it."""
+    key = _path_key(path)
+    with _meta_lock:  # waits for a size write in progress to finish
+        _deleting.add(key)
+    try:
+        shutil.rmtree(path)
+    finally:
+        with _meta_lock:
+            _deleting.discard(key)
+            _size_failed.discard(key)
+
+
 def delete_backup(entry: BackupEntry) -> None:
     if os.path.isdir(entry.path):
-        shutil.rmtree(entry.path)
+        _rmtree_backup(entry.path)
 
 
 def _is_link_or_junction(path: str) -> bool:
@@ -660,7 +707,7 @@ def delete_scheduled_backup(instance_name: str, folder_name: str) -> None:
     entry = BackupEntry(path)
     if entry.backup_type != BACKUP_TYPE_SCHEDULED:
         raise ValueError(f"Refusing to delete backup {folder_name!r}: not a scheduled backup.")
-    shutil.rmtree(path)
+    _rmtree_backup(path)
 
 
 # ---------------------------------------------------------------------------

@@ -178,6 +178,105 @@ def _strip_size(entry):
         json.dump(data, f)
 
 
+@pytest.fixture(autouse=True)
+def _reset_size_state():
+    for name in ("_sizing", "_size_failed", "_deleting"):
+        getattr(bk, name).clear()
+    yield
+    for name in ("_sizing", "_size_failed", "_deleting"):
+        getattr(bk, name).clear()
+
+
+def _wait_idle():
+    for _ in range(200):
+        if not bk._sizing:
+            return
+        time.sleep(0.05)
+    raise AssertionError("background size fill did not finish")
+
+
+def _set_size_field(entry, value):
+    with open(_meta_path(entry), encoding="utf-8") as f:
+        data = json.load(f)
+    data["size_bytes"] = value
+    with open(_meta_path(entry), "w", encoding="utf-8") as f:
+        json.dump(data, f)
+
+
+@pytest.mark.parametrize("bad", [None, -5, "12", True])
+def test_invalid_stored_size_is_overwritten(instance_env, bad):
+    entry = bk.create_backup_for_instance("Alpha", "old")
+    real_size = entry.size_bytes
+    _set_size_field(entry, bad)
+    entry = bk.BackupEntry(entry.path)
+    assert entry.size_bytes is None
+    bk.fill_missing_sizes([entry])
+    _wait_idle()
+    assert bk.BackupEntry(entry.path).size_bytes == real_size
+
+
+def test_failed_fill_is_not_retried_on_every_list(instance_env, monkeypatch):
+    entry = bk.create_backup_for_instance("Alpha", "old")
+    _strip_size(entry)
+    entry = bk.BackupEntry(entry.path)
+    calls = []
+
+    def failing(path):
+        calls.append(path)
+        raise OSError("disk went away")
+
+    monkeypatch.setattr(bk, "_folder_size", failing)
+    bk.fill_missing_sizes([entry])
+    _wait_idle()
+    bk.fill_missing_sizes([entry])
+    _wait_idle()
+    assert len(calls) == 1
+    assert bk.BackupEntry(entry.path).size_bytes is None
+
+
+def test_fill_never_writes_into_a_backup_being_deleted(instance_env, monkeypatch):
+    entry = bk.create_backup_for_instance("Alpha", "old")
+    _strip_size(entry)
+    entry = bk.BackupEntry(entry.path)
+    walked = threading.Event()
+    release = threading.Event()
+    real = bk._folder_size
+
+    def slow(path):
+        walked.set()
+        release.wait(5)
+        return real(path)
+
+    monkeypatch.setattr(bk, "_folder_size", slow)
+    bk.fill_missing_sizes([entry])
+    assert walked.wait(5)
+    writes = []
+    monkeypatch.setattr(bk, "atomic_write_json", lambda *a, **k: writes.append(a))
+    real_rmtree = bk.shutil.rmtree
+
+    def rmtree_then_release(path, *a, **k):
+        # The walk finishes while the delete is in progress.
+        release.set()
+        time.sleep(0.2)
+        real_rmtree(path, *a, **k)
+
+    monkeypatch.setattr(bk.shutil, "rmtree", rmtree_then_release)
+    bk.delete_backup(entry)
+    _wait_idle()
+    assert writes == []
+    assert not os.path.exists(entry.path)
+    assert not bk._deleting
+
+
+def test_folder_size_ignores_metadata_temp_files(tmp_path):
+    root = tmp_path / "b"
+    (root / "Server").mkdir(parents=True)
+    (root / "Server" / "x.bin").write_bytes(b"x" * 100)
+    (root / "backup_info.json").write_text("{}")
+    (root / "backup_info.json.abc123.tmp").write_text("{" * 50)
+    assert bk._folder_size(str(root)) == 100
+
+
 def test_missing_size_lists_as_null_without_walking(instance_env, monkeypatch):
     entry = bk.create_backup_for_instance("Alpha", "old")
     _strip_size(entry)
@@ -218,10 +317,10 @@ def test_fill_missing_sizes_runs_in_background_and_persists(instance_env, monkey
         time.sleep(0.05)
     assert bk.BackupEntry(entry.path).size_bytes == real_size
     for _ in range(100):
-        if entry.path not in bk._sizing:
+        if bk._path_key(entry.path) not in bk._sizing:
             break
         time.sleep(0.05)
-    assert entry.path not in bk._sizing
+    assert bk._path_key(entry.path) not in bk._sizing
 
 
 def test_fill_missing_sizes_skips_folders_without_metadata(instance_env, tmp_path, monkeypatch):
