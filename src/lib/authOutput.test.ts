@@ -37,10 +37,22 @@ describe("parseAuthOutput", () => {
 });
 
 describe("buildSignInUrl", () => {
-  it("wraps Hytale OAuth URLs in the login flow with an encoded return_to", () => {
+  it("wraps Hytale device URLs in the login flow with an encoded return_to", () => {
     const url = `${VERIFY}?user_code=abcd-1234`;
     expect(buildSignInUrl(url)).toBe(
       `https://accounts.hytale.com/login?return_to=${encodeURIComponent(url)}`,
+    );
+  });
+
+  it("opens the server's browser-flow authorize URL exactly as printed", () => {
+    const url =
+      "https://oauth.accounts.hytale.com/oauth2/auth?response_type=code&client_id=hytale-server&redirect_uri=https%3A%2F%2Faccounts.hytale.com%2Fconsent%2Fclient&scope=openid+offline+auth%3Aserver&state=abc&code_challenge=xyz&code_challenge_method=S256";
+    expect(buildSignInUrl(url)).toBe(url);
+  });
+
+  it("wraps the bare device verify page too", () => {
+    expect(buildSignInUrl(VERIFY)).toBe(
+      `https://accounts.hytale.com/login?return_to=${encodeURIComponent(VERIFY)}`,
     );
   });
 

@@ -21,14 +21,21 @@ function userCodeFromUrl(url: string): string | null {
 }
 
 /**
- * Wrap a Hytale OAuth URL in the account login flow so that signing in returns
- * to the device page. Opening the verify URL directly while signed out drops
- * the user on /settings and orphans the code, because the identity provider
- * does not set return_to on its own. Non-Hytale URLs are passed through.
+ * Wrap a Hytale device-code URL (/oauth2/device/...) in the account login flow so that
+ * signing in returns to the device page. Opening the verify URL directly while signed out
+ * drops the user on /settings and orphans the code, because the identity provider does not
+ * set return_to on its own.
+ *
+ * Only device URLs are wrapped. A standard authorize URL (/oauth2/auth, printed by the
+ * server's "auth login browser" flow) already sends a signed-out user through login and
+ * back; wrapping it breaks the flow for a signed-in user, who lands on /settings instead.
+ * Non-Hytale URLs are passed through.
  */
 export function buildSignInUrl(url: string): string {
   try {
-    if (new URL(url).hostname !== "oauth.accounts.hytale.com") return url;
+    const u = new URL(url);
+    if (u.hostname !== "oauth.accounts.hytale.com") return url;
+    if (!u.pathname.startsWith("/oauth2/device")) return url;
   } catch {
     return url;
   }

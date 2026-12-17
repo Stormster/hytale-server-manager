@@ -111,7 +111,9 @@ export function ServerAuthModal({ open, onOpenChange, lines, running }: ServerAu
               : authSuccess
                 ? "Saving credentials to secure storage..."
                 : oauthUrl
-                  ? "Open the link below in your browser to sign in with your Hytale account. Confirm the verification code matches before approving."
+                  ? verificationCode
+                    ? "Open the link below in your browser to sign in with your Hytale account. Confirm the verification code matches before approving."
+                    : "Open the link below in your browser and sign in with your Hytale account. If you're already signed in, just approve the server."
                   : "Starting login flow. A link will appear shortly—open it in your browser to authenticate."}
           </DialogDescription>
         </DialogHeader>

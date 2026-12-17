@@ -68,6 +68,18 @@ export function AuthFlowDisplay({ lines, className }: AuthFlowDisplayProps) {
                   <Copy className="h-4 w-4" />
                 </Button>
               </div>
+              {buildSignInUrl(parsed.authUrl) !== parsed.authUrl && (
+                <p className="text-xs text-muted-foreground">
+                  Already signed in and ended up on your account page?{" "}
+                  <button
+                    type="button"
+                    onClick={() => openExternalUrl(parsed.authUrl!)}
+                    className="text-status-update hover:underline cursor-pointer font-medium"
+                  >
+                    Open the code page directly
+                  </button>
+                </p>
+              )}
             </div>
           )}
           {displayCode && (
