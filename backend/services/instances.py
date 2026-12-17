@@ -270,7 +270,13 @@ def reorder_instances(names: list[str]) -> None:
         _validate_instance_name(n)
         if n not in valid:
             raise ValueError(f"Instance '{n}' not found")
-    settings.set_instance_order(names)
+    # Names the caller did not send (servers whose folder is missing, or present ones the UI did
+    # not list) keep their place in instance_order after the submitted ones, so a drag cannot
+    # silently forget a missing server. Under the settings lock so it cannot race forget/create.
+    with settings._lock:
+        submitted = list(dict.fromkeys(names))
+        kept = [n for n in settings.get_instance_order() if n not in set(submitted)]
+        settings.set_instance_order(submitted + list(dict.fromkeys(kept)))
 
 
 def _ensure_instance_stopped(name: str) -> None:

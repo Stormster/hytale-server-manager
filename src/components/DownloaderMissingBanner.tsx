@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Download } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { subscribeSSE } from "@/api/client";
 import { useAppInfo } from "@/api/hooks/useInfo";
@@ -14,22 +14,8 @@ export function DownloaderMissingBanner({
   const { data: appInfo } = useAppInfo();
   const queryClient = useQueryClient();
   const [fetching, setFetching] = useState(false);
-  const notifiedRef = useRef(false);
 
   const missing = appInfo && !appInfo.has_downloader;
-
-  // Pop-up notification on first load when downloader is missing
-  useEffect(() => {
-    if (!missing || notifiedRef.current) return;
-    notifiedRef.current = true;
-    toast.warning("Hytale downloader not found", {
-      description: "Server installs and updates are disabled. Go to Settings to download it.",
-      duration: 8000,
-      action: onNavigateToSettings
-        ? { label: "Open Settings", onClick: onNavigateToSettings }
-        : undefined,
-    });
-  }, [missing, onNavigateToSettings]);
 
   const handleDownload = () => {
     if (fetching) return;
