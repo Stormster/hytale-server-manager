@@ -3,7 +3,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { LogConsole } from "@/components/LogConsole";
 import { Button } from "@/components/ui/button";
-import { buildSignInUrl, formatAuthCode, parseAuthOutput } from "@/lib/authOutput";
+import { buildSignInUrl, formatAuthCode, isDeviceUrl, parseAuthOutput } from "@/lib/authOutput";
 import { openExternalUrl } from "@/lib/openUrl";
 
 interface AuthFlowDisplayProps {
@@ -68,6 +68,18 @@ export function AuthFlowDisplay({ lines, className }: AuthFlowDisplayProps) {
                   <Copy className="h-4 w-4" />
                 </Button>
               </div>
+              {isDeviceUrl(parsed.authUrl) && (
+                <p className="text-xs text-muted-foreground">
+                  Already signed in and ended up on your account page?{" "}
+                  <button
+                    type="button"
+                    onClick={() => void openExternalUrl(parsed.authUrl!)}
+                    className="rounded-sm font-medium text-status-update hover:underline cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Open the code page directly
+                  </button>
+                </p>
+              )}
             </div>
           )}
           {displayCode && (

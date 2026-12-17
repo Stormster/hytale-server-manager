@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { AuthLineTracker, buildSignInUrl, formatAuthCode, parseAuthOutput } from "./authOutput";
+import {
+  AuthLineTracker,
+  buildSignInUrl,
+  formatAuthCode,
+  isDeviceUrl,
+  parseAuthOutput,
+} from "./authOutput";
 
 const VERIFY = "https://oauth.accounts.hytale.com/oauth2/device/verify";
 
@@ -37,11 +43,38 @@ describe("parseAuthOutput", () => {
 });
 
 describe("buildSignInUrl", () => {
-  it("wraps Hytale OAuth URLs in the login flow with an encoded return_to", () => {
+  it("wraps Hytale device URLs in the login flow with an encoded return_to", () => {
     const url = `${VERIFY}?user_code=abcd-1234`;
     expect(buildSignInUrl(url)).toBe(
       `https://accounts.hytale.com/login?return_to=${encodeURIComponent(url)}`,
     );
+  });
+
+  it("opens the server's browser-flow authorize URL exactly as printed", () => {
+    const url =
+      "https://oauth.accounts.hytale.com/oauth2/auth?response_type=code&client_id=hytale-server&redirect_uri=https%3A%2F%2Faccounts.hytale.com%2Fconsent%2Fclient&scope=openid+offline+auth%3Aserver&state=abc&code_challenge=xyz&code_challenge_method=S256";
+    expect(buildSignInUrl(url)).toBe(url);
+  });
+
+  it("wraps the bare device verify page too", () => {
+    expect(buildSignInUrl(VERIFY)).toBe(
+      `https://accounts.hytale.com/login?return_to=${encodeURIComponent(VERIFY)}`,
+    );
+  });
+
+  it("opens the URL from real server output unwrapped, end to end", () => {
+    const printed =
+      "https://oauth.accounts.hytale.com/oauth2/auth?response_type=code&client_id=hytale-server&redirect_uri=https%3A%2F%2Faccounts.hytale.com%2Fconsent%2Fclient&scope=openid+offline+auth%3Aserver&state=eyJzdGF0ZSI6IkRzcyIsInBvcnQiOiI2MTU0NyJ9&code_challenge=ihYQvoWE11n7IXWxEWxEecjy6O42GdD32NRAIBOgcNU&code_challenge_method=S256";
+    const lines = [
+      "[2026/12/17 19:43:19   INFO]                [CommandManager] Console executed command: auth login Browser",
+      "Starting OAuth2 browser flow. Check browser or console for URL.",
+      "[2026/12/17 19:43:19   INFO]               [AbstractCommand] Starting OAuth browser flow...",
+      `[2026/12/17 19:43:19   INFO]               [AbstractCommand] ${printed}`,
+    ];
+    const { authUrl, code } = parseAuthOutput(lines);
+    expect(authUrl).toBe(printed);
+    expect(code).toBeNull();
+    expect(buildSignInUrl(authUrl!)).toBe(printed);
   });
 
   it("passes other hosts through unchanged", () => {
@@ -50,6 +83,18 @@ describe("buildSignInUrl", () => {
 
   it("passes unparsable input through unchanged", () => {
     expect(buildSignInUrl("not a url")).toBe("not a url");
+  });
+});
+
+describe("isDeviceUrl", () => {
+  it("matches only the device path and its children", () => {
+    expect(isDeviceUrl(VERIFY)).toBe(true);
+    expect(isDeviceUrl("https://oauth.accounts.hytale.com/oauth2/device")).toBe(true);
+    expect(isDeviceUrl("https://oauth.accounts.hytale.com/OAuth2/Device/verify")).toBe(true);
+    expect(isDeviceUrl("https://oauth.accounts.hytale.com/oauth2/devicefoo")).toBe(false);
+    expect(isDeviceUrl("https://oauth.accounts.hytale.com/oauth2/auth?x=1")).toBe(false);
+    expect(isDeviceUrl("https://example.com/oauth2/device/verify")).toBe(false);
+    expect(isDeviceUrl("not a url")).toBe(false);
   });
 });
 

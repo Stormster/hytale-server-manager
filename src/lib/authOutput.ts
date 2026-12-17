@@ -21,18 +21,31 @@ function userCodeFromUrl(url: string): string | null {
 }
 
 /**
- * Wrap a Hytale OAuth URL in the account login flow so that signing in returns
- * to the device page. Opening the verify URL directly while signed out drops
- * the user on /settings and orphans the code, because the identity provider
- * does not set return_to on its own. Non-Hytale URLs are passed through.
+ * Wrap a Hytale device-code URL (/oauth2/device/...) in the account login flow so that
+ * signing in returns to the device page. Opening the verify URL directly while signed out
+ * drops the user on /settings and orphans the code, because the identity provider does not
+ * set return_to on its own.
+ *
+ * Only device URLs are wrapped. A standard authorize URL (/oauth2/auth, printed by the
+ * server's "auth login browser" flow) already sends a signed-out user through login and
+ * back; wrapping it breaks the flow for a signed-in user, who lands on /settings instead.
+ * Non-Hytale URLs are passed through.
  */
 export function buildSignInUrl(url: string): string {
-  try {
-    if (new URL(url).hostname !== "oauth.accounts.hytale.com") return url;
-  } catch {
-    return url;
-  }
+  if (!isDeviceUrl(url)) return url;
   return `https://accounts.hytale.com/login?return_to=${encodeURIComponent(url)}`;
+}
+
+/** True for a Hytale device-code URL (/oauth2/device or below), the only kind buildSignInUrl wraps. */
+export function isDeviceUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    if (u.hostname !== "oauth.accounts.hytale.com") return false;
+    const path = u.pathname.toLowerCase();
+    return path === "/oauth2/device" || path.startsWith("/oauth2/device/");
+  } catch {
+    return false;
+  }
 }
 
 /** Format an 8-char device code as XXXX-XXXX to match the Hytale authorize page. */
