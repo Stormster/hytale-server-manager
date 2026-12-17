@@ -138,9 +138,14 @@ fn fitted_outer_size(win: Rect, area: Rect) -> (i64, i64) {
     (win.w.min(area.w), win.h.min(area.h))
 }
 
-/// Top-left that centers a `w` x `h` window on `area`.
+/// Top-left that centers a `w` x `h` window on `area`. A window larger than the area
+/// keeps its top-left corner on it, so the overflow goes off the bottom and right and
+/// the title bar stays reachable.
 fn centered(area: Rect, w: i64, h: i64) -> (i64, i64) {
-    (area.x + (area.w - w) / 2, area.y + (area.h - h) / 2)
+    (
+        area.x + ((area.w - w) / 2).max(0),
+        area.y + ((area.h - h) / 2).max(0),
+    )
 }
 
 fn work_areas<R: Runtime>(win: &WebviewWindow<R>) -> Vec<Rect> {
@@ -179,21 +184,33 @@ fn outer_rect<R: Runtime>(win: &WebviewWindow<R>) -> Option<Rect> {
     })
 }
 
+/// Width and height the frame adds around the content (physical px). Zero off Windows,
+/// where the window manager draws the frame and the window cannot measure it yet.
+fn frame_size<R: Runtime>(win: &WebviewWindow<R>) -> (i64, i64) {
+    if !cfg!(windows) {
+        return (0, 0);
+    }
+    match (win.inner_size(), win.outer_size()) {
+        (Ok(inner), Ok(outer)) => (
+            (outer.width as i64 - inner.width as i64).max(0),
+            (outer.height as i64 - inner.height as i64).max(0),
+        ),
+        _ => (0, 0),
+    }
+}
+
 /// Set the window's outer size (physical px, fitted to `area`) and center it on `area`.
 fn place_centered<R: Runtime>(win: &WebviewWindow<R>, area: Rect, outer_w: i64, outer_h: i64) {
     // set_size takes the inner size; the frame is the difference between the two.
-    if let (Ok(inner), Ok(outer)) = (win.inner_size(), win.outer_size()) {
-        let frame_w = outer.width as i64 - inner.width as i64;
-        let frame_h = outer.height as i64 - inner.height as i64;
-        let scale = win.scale_factor().unwrap_or(1.0);
-        let min_inner_w = (MIN_W * scale).ceil() as i64;
-        let min_inner_h = (MIN_H * scale).ceil() as i64;
-        let inner_w = (outer_w - frame_w).max(min_inner_w);
-        let inner_h = (outer_h - frame_h).max(min_inner_h);
-        let _ = win.set_size(PhysicalSize::new(inner_w as u32, inner_h as u32));
-        let (x, y) = centered(area, inner_w + frame_w, inner_h + frame_h);
-        let _ = win.set_position(PhysicalPosition::new(x as i32, y as i32));
-    }
+    let (frame_w, frame_h) = frame_size(win);
+    let scale = win.scale_factor().unwrap_or(1.0);
+    let min_inner_w = (MIN_W * scale).ceil() as i64;
+    let min_inner_h = (MIN_H * scale).ceil() as i64;
+    let inner_w = (outer_w - frame_w).max(min_inner_w);
+    let inner_h = (outer_h - frame_h).max(min_inner_h);
+    let _ = win.set_size(PhysicalSize::new(inner_w as u32, inner_h as u32));
+    let (x, y) = centered(area, inner_w + frame_w, inner_h + frame_h);
+    let _ = win.set_position(PhysicalPosition::new(x as i32, y as i32));
 }
 
 /// Run once in `setup`, after the plugin has restored the saved state and before the
@@ -224,6 +241,12 @@ pub fn fit_main_window<R: Runtime>(app: &AppHandle<R>) {
             work.size.width as f64 / scale,
             work.size.height as f64 / scale,
         );
+        // Measure the frame before resizing, then center the size we asked for. Reading
+        // the size back after set_size is not reliable on Linux: the window manager
+        // applies it later, and a never-shown window reports stale geometry.
+        let (frame_w, frame_h) = frame_size(&win);
+        let outer_w = (w * scale).round() as i64 + frame_w;
+        let outer_h = (h * scale).round() as i64 + frame_h;
         let _ = win.set_size(LogicalSize::new(w, h));
         let area = Rect {
             x: work.position.x as i64,
@@ -231,10 +254,15 @@ pub fn fit_main_window<R: Runtime>(app: &AppHandle<R>) {
             w: work.size.width as i64,
             h: work.size.height as i64,
         };
-        if let Some(outer) = outer_rect(&win) {
-            let (x, y) = centered(area, outer.w, outer.h);
-            let _ = win.set_position(PhysicalPosition::new(x as i32, y as i32));
-        }
+        let (x, y) = centered(area, outer_w, outer_h);
+        let _ = win.set_position(PhysicalPosition::new(x as i32, y as i32));
+        return;
+    }
+
+    // Checking a restored window needs its real geometry before it is shown. Windows
+    // has it; on Linux the window manager has not placed the window yet, and the
+    // plugin's own restore is left as it is.
+    if !cfg!(windows) {
         return;
     }
 
@@ -422,5 +450,27 @@ mod tests {
     fn centering_uses_the_work_area_origin() {
         assert_eq!(centered(FHD, 1000, 600), (460, 220));
         assert_eq!(centered(RIGHT, 1000, 600), (1920 + 780, 400));
+    }
+
+    #[test]
+    fn a_window_taller_than_the_work_area_keeps_its_title_bar_on_screen() {
+        // 1366x768 at 150%: the minimum window is taller than the work area.
+        let small = Rect {
+            x: 0,
+            y: 0,
+            w: 1366,
+            h: 696,
+        };
+        let (x, y) = centered(small, 1400, 917);
+        assert_eq!((x, y), (0, 0));
+        let win = Rect {
+            x,
+            y,
+            w: 1400,
+            h: 917,
+        };
+        assert!(reachable(win, &[small]));
+        // On a second monitor the corner stays on that monitor.
+        assert_eq!(centered(RIGHT, 3000, 1500), (1920, 0));
     }
 }
