@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useManagerUpdate } from "@/api/hooks/useInfo";
 import { useAppLifecycle } from "@/components/AppLifecycleProvider";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,6 +27,7 @@ import {
   checkForAppUpdate,
   type DownloadProgress,
   downloadAndInstallAppUpdate,
+  isNewerVersion,
   isTauri,
   needsSystemPassword,
   releasePageUrl,
@@ -74,7 +76,7 @@ const PHASE_ORDER: UpdatePhase[] = ["downloading", "stopping", "installing", "re
 
 const PHASE_LABEL: Record<UpdatePhase, string> = {
   downloading: "Download the update",
-  stopping: "Stop your servers safely",
+  stopping: "Stop running servers, if any",
   installing: "Install",
   restarting: "Restart the manager",
 };
@@ -91,6 +93,8 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
   const [checkError, setCheckError] = useState<string | null>(null);
   const [lastChecked, setLastChecked] = useState<Date | null>(null);
   const [phase, setPhase] = useState<UpdatePhase | null>(null);
+  /** Whether the "stopping" phase happened; false means nothing was running and it was skipped. */
+  const [stoppedServers, setStoppedServers] = useState(false);
   const [progress, setProgress] = useState<DownloadProgress | null>(null);
   const [runError, setRunError] = useState<AppUpdateError | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -130,18 +134,39 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
     };
   }, [supported, runCheck]);
 
+  // The backend's GitHub release check can report a newer version before the in-app
+  // updater's own (hours-long) schedule notices it. Ask the updater right away, once per
+  // reported version, so "Update now" shows up without the user having to click anything.
+  const { data: managerUpdate } = useManagerUpdate();
+  const autoCheckedRef = useRef<string | null>(null);
+  const reportedVersion = managerUpdate?.update_available ? managerUpdate.latest_version : null;
+  const updatingNow = phase != null;
+  const knownVersion = update?.version ?? null;
+  useEffect(() => {
+    if (!supported || !reportedVersion || checking || updatingNow) return;
+    // Nothing to do when the updater already knows this version or a newer one.
+    if (knownVersion && !isNewerVersion(reportedVersion, knownVersion)) return;
+    if (autoCheckedRef.current === reportedVersion) return;
+    autoCheckedRef.current = reportedVersion;
+    void runCheck(false);
+  }, [supported, reportedVersion, knownVersion, checking, updatingNow, runCheck]);
+
   const run = useCallback(async () => {
     if (updatingRef.current) return;
     updatingRef.current = true;
     const abort = new AbortController();
     abortRef.current = abort;
     setRunError(null);
+    setStoppedServers(false);
     setProgress(null);
     setCancelling(false);
     setDialogOpen(true);
     try {
       await downloadAndInstallAppUpdate({
-        onPhase: setPhase,
+        onPhase: (p) => {
+          if (p === "stopping") setStoppedServers(true);
+          setPhase(p);
+        },
         onProgress: setProgress,
         signal: abort.signal,
       });
@@ -285,7 +310,13 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
                             state === "waiting" ? "text-muted-foreground" : "font-medium",
                           )}
                         >
-                          {state === "busy" ? PHASE_TEXT[p] : PHASE_LABEL[p]}
+                          {state === "busy"
+                            ? PHASE_TEXT[p]
+                            : p === "stopping" && state === "done"
+                              ? stoppedServers
+                                ? "Stop your servers safely"
+                                : "No servers were running"
+                              : PHASE_LABEL[p]}
                         </span>
                         <span className="text-xs text-muted-foreground">
                           {state === "done" ? "done" : state === "busy" ? "in progress" : "waiting"}
@@ -326,7 +357,7 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
           {!runError && phase === "downloading" && (
             <DialogFooter className="items-center border-t border-border bg-background/40 px-5 py-3">
               <p className="mr-auto text-xs text-muted-foreground">
-                Cancel is available until the download finishes.
+                Cancel is available until the install or server shutdown begins.
               </p>
               <Button variant="outline" onClick={cancelDownload} disabled={cancelling}>
                 {cancelling ? "Cancelling…" : "Cancel"}

@@ -9,20 +9,20 @@ import {
 } from "@dnd-kit/core";
 import { rectSortingStrategy, SortableContext } from "@dnd-kit/sortable";
 import { useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, FolderInput, GripVertical, Plus } from "lucide-react";
+import { FolderInput, GripVertical, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useBackupScheduleList } from "@/api/hooks/useBackupSchedule";
 import { useCreateBackup } from "@/api/hooks/useBackups";
-import { useAppInfo, useManagerUpdate, usePublicIp } from "@/api/hooks/useInfo";
+import { usePublicIp } from "@/api/hooks/useInfo";
 import { useInstances, useReorderInstances, useSetActiveInstance } from "@/api/hooks/useInstances";
 import { useSparklines } from "@/api/hooks/useMetrics";
 import { useServerStatus, useStartServer, useStopServer } from "@/api/hooks/useServer";
 import { useSettings } from "@/api/hooks/useSettings";
 import { useAllInstancesUpdateStatus } from "@/api/hooks/useUpdater";
 import type { ViewName } from "@/components/AppSidebar";
-import { useAppUpdate } from "@/components/AppUpdateProvider";
 import { CloudSyncWarning } from "@/components/CloudSyncWarning";
+import { ManagerUpdateBanner } from "@/components/dashboard/ManagerUpdateBanner";
 import { MissingServersNotice } from "@/components/dashboard/MissingServersNotice";
 import { ServerCard, shortVersion } from "@/components/dashboard/ServerCard";
 import { StatusSummary } from "@/components/dashboard/StatusSummary";
@@ -54,11 +54,8 @@ export function DashboardView({ onNavigate, onAddServer, onImportServer }: Dashb
   const { data: instances } = useInstances();
   const { data: serverStatus } = useServerStatus();
   const { data: allUpdateStatus } = useAllInstancesUpdateStatus();
-  const { data: appInfo } = useAppInfo();
-  const { data: managerUpdate } = useManagerUpdate();
   const { data: sparklines } = useSparklines({ points: 60, window: 1800 });
   const { data: scheduleList } = useBackupScheduleList();
-  const appUpdate = useAppUpdate();
   const startServer = useStartServer();
   const stopServer = useStopServer();
   const setActive = useSetActiveInstance();
@@ -184,46 +181,7 @@ export function DashboardView({ onNavigate, onAddServer, onImportServer }: Dashb
     <div className="flex h-full flex-col">
       <div className="flex-1 overflow-y-auto">
         <div className="page-wrap space-y-5 px-6 py-6">
-          {/* Manager update banner: in-app updater in the desktop app, release link otherwise */}
-          {appUpdate.update ? (
-            <div className="flex flex-col gap-2 rounded-lg border bg-accent/50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-sm">
-                Manager v{appUpdate.update.version} is available (current: v
-                {appInfo?.manager_version ?? appUpdate.update.current_version})
-              </p>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => onNavigate("updates")}
-                  className="text-sm font-medium text-status-update hover:underline"
-                >
-                  What&apos;s new
-                </button>
-                <Button size="sm" onClick={appUpdate.startUpdate} disabled={appUpdate.updating}>
-                  {appUpdate.updating ? "Updating…" : "Update now"}
-                </Button>
-              </div>
-            </div>
-          ) : (
-            managerUpdate?.update_available && (
-              <div className="flex flex-col gap-2 rounded-lg border bg-accent/50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-sm">
-                  Manager v{managerUpdate.latest_version} is available (current: v
-                  {appInfo?.manager_version})
-                </p>
-                {managerUpdate.download_url && (
-                  <a
-                    href={managerUpdate.download_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-sm font-medium text-status-update hover:underline"
-                  >
-                    View release <ExternalLink className="h-3 w-3 shrink-0" />
-                  </a>
-                )}
-              </div>
-            )
-          )}
+          <ManagerUpdateBanner onNavigate={onNavigate} />
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <h2 className="text-[22px] font-extrabold tracking-tight">Dashboard</h2>

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useAppInfo, useManagerUpdate } from "@/api/hooks/useInfo";
 import { useAppUpdate } from "@/components/AppUpdateProvider";
 import { Button } from "@/components/ui/button";
+import { ReleaseNotes } from "@/components/updates/ReleaseNotes";
 import { UpdateRow, UpdateStatus } from "@/components/updates/UpdateRow";
 import { needsSystemPassword, releasePageUrl } from "@/lib/appUpdater";
 
@@ -39,11 +40,7 @@ export function ManagerUpdateItem() {
     <UpdateRow icon={AppWindow} title="Hytale Server Manager (this app)" status={status}>
       {app.update && (
         <div className="space-y-2">
-          {app.update.notes?.trim() && (
-            <div className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-md border border-border bg-background/40 p-2 text-xs text-muted-foreground">
-              {app.update.notes.trim()}
-            </div>
-          )}
+          {app.update.notes?.trim() && <ReleaseNotes notes={app.update.notes} />}
           {needsSystemPassword(app.update) && (
             <p className="text-xs text-muted-foreground">
               Installing asks for your system password, because the manager was installed as a
@@ -51,11 +48,11 @@ export function ManagerUpdateItem() {
             </p>
           )}
           <p className="text-xs text-muted-foreground">
-            Running servers are stopped safely before the update installs, and the manager restarts
-            on the new version.
+            If any servers are running, they are stopped safely before the update installs. The
+            manager then restarts on the new version.
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={app.startUpdate} disabled={app.updating}>
+            <Button size="sm" onClick={app.startUpdate} disabled={app.updating || app.checking}>
               {app.updating ? "Updating…" : "Update now"}
             </Button>
             <Button size="sm" variant="outline" asChild>
@@ -72,16 +69,45 @@ export function ManagerUpdateItem() {
       )}
 
       {fallbackAvailable && (
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" asChild>
-            <a
-              href={`https://github.com/${repo}/releases/latest`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Download manager update
-            </a>
-          </Button>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {app.supported ? (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void app.checkNow()}
+                disabled={app.checking || app.updating}
+              >
+                {app.checking ? (
+                  <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                ) : (
+                  <RefreshCw className="mr-1 h-3 w-3" />
+                )}
+                Check for updates
+              </Button>
+              {/* The check finished and the updater still sees nothing: last resort. */}
+              {!app.checking && app.lastChecked && !app.checkError && (
+                <a
+                  href={releasePageUrl()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs text-status-update hover:underline"
+                >
+                  Open the releases page
+                </a>
+              )}
+            </>
+          ) : (
+            <Button size="sm" variant="outline" asChild>
+              <a
+                href={`https://github.com/${repo}/releases/latest`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Download manager update
+              </a>
+            </Button>
+          )}
         </div>
       )}
 
@@ -93,20 +119,22 @@ export function ManagerUpdateItem() {
 
       {app.supported && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-7 px-2"
-            onClick={() => void app.checkNow()}
-            disabled={app.checking || app.updating}
-          >
-            {app.checking ? (
-              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-            ) : (
-              <RefreshCw className="mr-1 h-3 w-3" />
-            )}
-            Check for updates
-          </Button>
+          {!fallbackAvailable && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2"
+              onClick={() => void app.checkNow()}
+              disabled={app.checking || app.updating}
+            >
+              {app.checking ? (
+                <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+              ) : (
+                <RefreshCw className="mr-1 h-3 w-3" />
+              )}
+              Check for updates
+            </Button>
+          )}
           {app.lastChecked && !app.checkError && (
             <span>Last checked {app.lastChecked.toLocaleTimeString()}</span>
           )}
