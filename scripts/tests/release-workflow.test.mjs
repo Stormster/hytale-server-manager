@@ -6,9 +6,17 @@
 
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { makeThrowawayKey } from "../throwaway-signing-key.mjs";
@@ -120,6 +128,215 @@ test("jobsOf finds every job", () => {
     "verify-release",
     "virustotal",
   ]);
+});
+
+test("create-release checks out the tag without keeping the token", () => {
+  const body = jobsOf(read(WORKFLOW))["create-release"];
+  assert.match(
+    body,
+    /^ {6}- uses: actions\/checkout@[0-9a-f]{40} # \S+\n {8}with:\n {10}persist-credentials: false$/m,
+  );
+  // The default ref: on a real release that is the tag (prepare refuses anything else).
+  assert.doesNotMatch(body, /^\s+ref:/m);
+  assert.doesNotMatch(body, SECRET_EXPR, "create-release needs no secret");
+});
+
+// --- The create-release "draft" step, run for real against a stub `gh` ---
+
+/** The `run: |` script of the step with `id: <id>` in `jobBody`, dedented. */
+export function stepScript(jobBody, id) {
+  const lines = jobBody.split("\n");
+  const at = lines.findIndex((l) => l.trim() === `id: ${id}`);
+  assert.ok(at >= 0, `no step with id ${id}`);
+  const run = lines.findIndex((l, i) => i > at && /^\s*run:\s*\|\s*$/.test(l));
+  assert.ok(run > at, `step ${id} has no run: | block`);
+  const indent = lines[run].search(/\S/);
+  const block = [];
+  for (const l of lines.slice(run + 1)) {
+    if (l.trim() !== "" && l.search(/\S/) <= indent) break;
+    block.push(l);
+  }
+  const pad = Math.min(...block.filter((l) => l.trim()).map((l) => l.search(/\S/)));
+  const script = block.map((l) => l.slice(pad)).join("\n");
+  return `${script.trimEnd()}\n`;
+}
+
+/** Git Bash on Windows (not WSL's bash.exe), plain bash elsewhere. Null if not found. */
+function findBash() {
+  if (process.platform !== "win32") return "bash";
+  const exec = execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim();
+  const bash = join(exec, "..", "..", "..", "bin", "bash.exe");
+  return existsSync(bash) ? bash : null;
+}
+
+/**
+ * Stub for the `gh api` calls the draft step makes. It prints what the real call
+ * would print after its --jq filter, per the scenario in STUB_SCENARIO, and
+ * logs each call (with the body file's text for a create) to STUB_LOG.
+ */
+const STUB_GH = `
+import { appendFileSync, readFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const s = JSON.parse(readFileSync(process.env.STUB_SCENARIO, "utf8"));
+const fields = {};
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === "-f" || args[i] === "-F") {
+    const [k, ...v] = args[++i].split("=");
+    const value = v.join("=");
+    fields[k] = value.startsWith("@") ? { file: readFileSync(value.slice(1), "utf8") } : value;
+  }
+}
+const post = args.includes("POST");
+const path = args.find((a) => a.startsWith("repos/"));
+appendFileSync(process.env.STUB_LOG, JSON.stringify({ post, path, fields }) + "\\n");
+const out = (t) => process.stdout.write(t + "\\n");
+if (path.includes("releases?per_page=")) out(s.matches ?? "");
+else if (post && path.endsWith("/releases/generate-notes")) {
+  if (s.changelog === undefined) { process.stderr.write("HTTP 500\\n"); process.exit(1); }
+  out(s.changelog);
+} else if (post && path.endsWith("/releases")) out(String(s.newId ?? 42));
+else if (!post && /\\/releases\\/\\d+$/.test(path)) out(s.body ?? "");
+else { process.stderr.write("unexpected gh call: " + args.join(" ") + "\\n"); process.exit(2); }
+`;
+
+/** GITHUB_OUTPUT text -> { name: value }, including name<<DELIM blocks. */
+function parseOutputs(text) {
+  const lines = text.split("\n");
+  const out = {};
+  for (let i = 0; i < lines.length; i++) {
+    const heredoc = lines[i].match(/^([\w-]+)<<(.+)$/);
+    if (heredoc) {
+      const end = lines.indexOf(heredoc[2], i + 1);
+      assert.ok(end > i, `no closing delimiter for ${heredoc[1]}`);
+      out[heredoc[1]] = lines.slice(i + 1, end).join("\n");
+      i = end;
+    } else if (lines[i].includes("=")) {
+      out[lines[i].slice(0, lines[i].indexOf("="))] = lines[i].slice(lines[i].indexOf("=") + 1);
+    }
+  }
+  return out;
+}
+
+const BASH = findBash();
+const draftTest = (name, fn) =>
+  test(`draft step: ${name}`, { skip: BASH ? false : "Git Bash not found" }, fn);
+
+/** Run the draft step in a temp checkout with `notesFile` (string, or null for none). */
+function runDraft({ notesFile = null, ...scenario }) {
+  const dir = mkdtempSync(join(tmpdir(), "hsm-draft-"));
+  try {
+    const stub = join(dir, "stub");
+    mkdirSync(stub);
+    writeFileSync(join(stub, "gh.mjs"), STUB_GH);
+    writeFileSync(join(stub, "gh"), '#!/bin/sh\nexec node "$STUB_JS" "$@"\n', { mode: 0o755 });
+    writeFileSync(join(dir, "scenario.json"), JSON.stringify(scenario));
+    writeFileSync(join(dir, "log.jsonl"), "");
+    writeFileSync(join(dir, "github_output"), "");
+    const work = join(dir, "work");
+    mkdirSync(join(work, "release-notes"), { recursive: true });
+    if (notesFile !== null) writeFileSync(join(work, "release-notes", "1.2.3.md"), notesFile);
+    const script = join(dir, "draft.sh");
+    writeFileSync(script, stepScript(jobsOf(read(WORKFLOW))["create-release"], "draft"));
+    const r = spawnSync(BASH, [script], {
+      cwd: work,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${stub}${delimiter}${process.env.PATH}`,
+        STUB_JS: join(stub, "gh.mjs"),
+        STUB_SCENARIO: join(dir, "scenario.json"),
+        STUB_LOG: join(dir, "log.jsonl"),
+        GITHUB_OUTPUT: join(dir, "github_output"),
+        RUNNER_TEMP: dir,
+        GH_TOKEN: "stub-token",
+        REPO: "owner/repo",
+        TAG: "v1.2.3",
+        VERSION: "1.2.3",
+      },
+    });
+    const calls = read(join(dir, "log.jsonl"))
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l));
+    return {
+      status: r.status,
+      log: r.stdout + r.stderr,
+      outputs: parseOutputs(read(join(dir, "github_output"))),
+      calls,
+      create: calls.find((c) => c.post && c.path === "repos/owner/repo/releases"),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const NOTES = "A fix release.\n\n### Better\n- Faster start.\n";
+const CHANGELOG = "**Full Changelog**: https://github.com/owner/repo/compare/v1.2.2...v1.2.3";
+
+draftTest("with a notes file, the draft body is the file plus the changelog link", () => {
+  const r = runDraft({ notesFile: NOTES, matches: "", changelog: CHANGELOG });
+  assert.equal(r.status, 0, r.log);
+  assert.equal(r.create.fields.generate_release_notes, "false");
+  assert.equal(r.create.fields.body.file, `${NOTES}\n${CHANGELOG}\n`);
+  assert.equal(r.outputs.release_id, "42");
+  assert.equal(r.outputs.notes, NOTES.trimEnd(), "in-app notes are the file only");
+  assert.doesNotMatch(r.log, /::warning::/);
+});
+
+draftTest("CRLF and no final newline in the file still give clean outputs", () => {
+  const r = runDraft({ notesFile: "Line one\r\n- Line two", matches: "", changelog: CHANGELOG });
+  assert.equal(r.status, 0, r.log);
+  assert.equal(r.outputs.notes, "Line one\n- Line two");
+  assert.equal(r.create.fields.body.file, `Line one\n- Line two\n\n${CHANGELOG}\n`);
+});
+
+draftTest("a failed generate-notes call only drops the changelog link", () => {
+  const r = runDraft({ notesFile: NOTES, matches: "" });
+  assert.equal(r.status, 0, r.log);
+  assert.equal(r.create.fields.body.file, NOTES);
+  assert.equal(r.outputs.notes, NOTES.trimEnd());
+});
+
+draftTest("without a notes file, generated notes are used and copied, with a warning", () => {
+  const generated = "## What's Changed\n* Thing by @someone";
+  const r = runDraft({ matches: "", body: generated });
+  assert.equal(r.status, 0, r.log);
+  assert.equal(r.create.fields.generate_release_notes, "true");
+  assert.equal(r.create.fields.body, undefined);
+  assert.ok(!r.calls.some((c) => c.path.endsWith("/generate-notes")));
+  assert.equal(r.outputs.notes, generated);
+  assert.match(r.log, /::warning::No release-notes\/1\.2\.3\.md .*generated PR list/);
+});
+
+draftTest("an empty notes file counts as missing", () => {
+  const r = runDraft({ notesFile: " \n\t\n", matches: "", body: "generated" });
+  assert.equal(r.status, 0, r.log);
+  assert.equal(r.create.fields.generate_release_notes, "true");
+  assert.equal(r.outputs.notes, "generated");
+  assert.match(r.log, /::warning::release-notes\/1\.2\.3\.md is empty/);
+});
+
+draftTest("a reused draft keeps its body; notes come from the file", () => {
+  const r = runDraft({ notesFile: NOTES, matches: "7 true", body: "edited by hand" });
+  assert.equal(r.status, 0, r.log);
+  assert.ok(!r.calls.some((c) => c.post), "no create, no generate-notes");
+  assert.equal(r.outputs.release_id, "7");
+  assert.equal(r.outputs.notes, NOTES.trimEnd());
+});
+
+draftTest("a reused draft without a file copies its body, as before", () => {
+  const r = runDraft({ matches: "7 true", body: "existing body\nline 2" });
+  assert.equal(r.status, 0, r.log);
+  assert.ok(!r.calls.some((c) => c.post));
+  assert.equal(r.outputs.notes, "existing body\nline 2");
+});
+
+draftTest("a published release for the tag stops the job", () => {
+  const r = runDraft({ notesFile: NOTES, matches: "7 false" });
+  assert.equal(r.status, 1);
+  assert.match(r.log, /already published/);
+  assert.ok(!r.calls.some((c) => c.post));
+  assert.equal(r.outputs.release_id, undefined);
 });
 
 test("throwaway key signs bundles that verify against it and not against the app's key", () => {
