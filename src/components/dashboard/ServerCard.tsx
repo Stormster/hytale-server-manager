@@ -199,7 +199,8 @@ export function ServerCard({
   const patchline = inst.patchline.charAt(0).toUpperCase() + inst.patchline.slice(1);
 
   const legacyExit = serverStatus?.last_exits?.[inst.name];
-  const legacyCrash = installed && !live && !view && legacyExit && legacyExit.exit_code !== 0;
+  const legacyCrash =
+    installed && !live && !view && !pendingStart && legacyExit && legacyExit.exit_code !== 0;
 
   const scheduleText = !schedule
     ? null
@@ -552,7 +553,7 @@ export function ServerCard({
         )}
       </div>
 
-      {view && (
+      {view && !(pendingStart && view.kind === "crashed") && (
         <div
           role="status"
           className={cn(

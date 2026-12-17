@@ -11,7 +11,7 @@ import { useStartServer, useStopServer } from "@/api/hooks/useServer";
 import type { Instance, ServerStatus } from "@/api/types";
 import type { ViewName } from "@/components/AppSidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { resetPendingStarts } from "@/lib/pendingStart";
+import { resetPendingStarts, setStartPending } from "@/lib/pendingStart";
 import { resetStatusPollingBoost } from "@/lib/statusPolling";
 import { ServerCard } from "./ServerCard";
 
@@ -205,6 +205,55 @@ describe("ServerCard Start feedback", () => {
         { name: "A", game_port: 5520, uptime_seconds: 1, ram_mb: 1, cpu_percent: 0 },
       ],
     };
+    mount("A");
+    expect(container.textContent).toContain("Running");
+    expect(container.textContent).not.toContain("Starting");
+  });
+
+  it("reads as Starting, not Crashed, when started again after a crash", async () => {
+    status = {
+      ...IDLE,
+      auto_restart: { A: { crashed: true } } as never,
+      last_exits: { A: { exit_time: new Date(Date.now() - 60_000).toISOString(), exit_code: 1 } },
+    };
+    mount("A");
+    expect(container.textContent).toContain("Crashed");
+
+    click(startButton() as Element);
+
+    expect(startButton()?.textContent?.trim()).toBe("Starting…");
+    expect(container.textContent).toContain("Starting");
+    expect(container.textContent).not.toContain("Crashed");
+    await flush();
+    await act(async () => startResolve({ ok: true }));
+  });
+
+  it("hides the previous run's non-zero exit once started again", async () => {
+    status = {
+      ...IDLE,
+      last_exits: { A: { exit_time: new Date(Date.now() - 60_000).toISOString(), exit_code: 1 } },
+    };
+    mount("A");
+    expect(container.textContent).toContain("Crashed");
+
+    click(startButton() as Element);
+
+    expect(startButton()?.textContent?.trim()).toBe("Starting…");
+    expect(container.textContent).not.toContain("Crashed");
+    await flush();
+    await act(async () => startResolve({ ok: true }));
+  });
+
+  it("does not hide a server that is running", async () => {
+    status = {
+      ...IDLE,
+      running: true,
+      running_instance: "A",
+      running_instances: [
+        { name: "A", game_port: 5520, uptime_seconds: 1, ram_mb: 1, cpu_percent: 0 },
+      ],
+    };
+    setStartPending("A");
     mount("A");
     expect(container.textContent).toContain("Running");
     expect(container.textContent).not.toContain("Starting");

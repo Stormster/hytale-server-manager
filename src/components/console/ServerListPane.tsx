@@ -22,9 +22,9 @@ function instanceState(
   if (status?.update_in_progress === name) return { text: "Updating", variant: "info" };
   if (status?.auto_restart?.[name]?.restart_pending)
     return { text: "Restarting", variant: "warning" };
+  if (startPending) return { text: "Starting", variant: "warning" };
   const exit = status?.last_exits?.[name];
   if (exit && exit.exit_code !== 0) return { text: "Crashed", variant: "error" };
-  if (startPending) return { text: "Starting", variant: "warning" };
   return { text: "Stopped", variant: "neutral" };
 }
 

@@ -275,6 +275,31 @@ describe("useServerStatus polling", () => {
       expect(getStartPending("A")).toBe("accepted");
     });
 
+    it("keeps waiting while the status still shows the previous crash", async () => {
+      await mount();
+      nextStatus = {
+        ...IDLE,
+        auto_restart: { A: { crashed: true } } as never,
+        last_exits: { A: { exit_time: new Date(Date.now() - 60_000).toISOString(), exit_code: 1 } },
+      };
+      await act(async () => {
+        await handles.start?.mutateAsync("A");
+      });
+      await advance(STATUS_POLL_TRANSITION_MS + 100);
+      expect(getStartPending("A")).toBe("accepted");
+      nextStatus = RUNNING;
+      await advance(STATUS_POLL_TRANSITION_MS + 100);
+      expect(getStartPending("A")).toBeUndefined();
+    });
+
+    it("does not mark anything without an instance name", async () => {
+      await mount();
+      await act(async () => {
+        await handles.start?.mutateAsync(undefined);
+      });
+      expect(getStartPending("")).toBeUndefined();
+    });
+
     it("never outlives its safety limit", async () => {
       await mount();
       await act(async () => {

@@ -113,6 +113,22 @@ describe("withPendingStart", () => {
     expect(withPendingStart(stopped, false).state).toBe("stopped");
   });
 
+  it("reads a crashed instance as starting while it is started again", () => {
+    const crashed = instanceStatusFromServerStatus(
+      status({ auto_restart: { A: { crashed: true } } as never }),
+      "A",
+    );
+    expect(crashed.state).toBe("crashed");
+    expect(withPendingStart(crashed, true).state).toBe("starting");
+    expect(withPendingStart(crashed, false).state).toBe("crashed");
+  });
+
+  it("does not override a crash restart that is waiting", () => {
+    expect(withPendingStart({ state: "restarting", countdownSeconds: 5 }, true).state).toBe(
+      "restarting",
+    );
+  });
+
   it("lets anything the status already knows win", () => {
     const running = instanceStatusFromServerStatus(
       status({

@@ -40,7 +40,9 @@ export function useServerStatus() {
       if (getStartPending(name) !== "accepted") continue;
       const exitedAt = Date.parse(data.last_exits?.[name]?.exit_time ?? "");
       const exitedSince = exitedAt >= (getStartPendingSince(name) ?? Number.POSITIVE_INFINITY);
-      if (exitedSince || instanceStatusFromServerStatus(data, name).state !== "stopped") {
+      // A crashed reading can be the previous run's; only a new exit ends the wait then.
+      const state = instanceStatusFromServerStatus(data, name).state;
+      if (exitedSince || (state !== "stopped" && state !== "crashed")) {
         clearStartPending(name);
       }
     }
@@ -60,17 +62,17 @@ export function useStartServer() {
       // Show "Starting" now, not when the status poll sees the process: the request
       // itself can take a while. Entry points that run first (switching the active
       // instance) mark it earlier; this keeps the rest honest.
-      setStartPending(instance ?? "", "requested");
+      if (instance) setStartPending(instance, "requested");
       boostStatusPolling();
     },
     onSuccess: (_data, instance) => {
       // Poll fast from now, and fetch right away so the UI doesn't lag the action.
-      setStartPending(instance ?? "", "accepted");
+      if (instance) setStartPending(instance, "accepted");
       boostStatusPolling();
       qc.invalidateQueries({ queryKey: ["server", "status"] });
     },
     onError: (err, instance) => {
-      clearStartPending(instance ?? "");
+      if (instance) clearStartPending(instance);
       toast.error("Failed to start server", {
         description: (err as Error).message,
       });
