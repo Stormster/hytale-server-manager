@@ -25,6 +25,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
@@ -45,6 +46,11 @@ jobs:
 
       - name: Install Python dependencies
         run: python -m pip install --require-hashes --only-binary=":all:" -r backend/requirements.txt -r backend/requirements-dev.txt
+
+      - name: Measure packaging impact (shadow only)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/package-impact.mjs
 
       - name: Biome (lint and format check)
         run: npx biome ci .
@@ -123,9 +129,18 @@ jobs:
           components: clippy
 
       - name: Rust cache
-        uses: swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        id: rust
         with:
+          workspaces: src-tauri -> target
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' }}
           key: ${{ matrix.os }}
+
+      - name: Record exact Rust cache hit
+        shell: bash
+        env:
+          EXACT: ${{ steps.rust.outputs.cache-hit }}
+        run: echo "Cargo cache ($RUNNER_OS, src-tauri) exact hit = ${EXACT:-unknown}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install npm dependencies
         run: npm ci
