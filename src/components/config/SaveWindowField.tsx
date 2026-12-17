@@ -27,11 +27,12 @@ interface SaveWindowFieldProps {
   /** Text in the box; empty means "use the default". */
   value: string;
   onChange: (value: string) => void;
+  /** The saved value (null = default); the "Current" line shows this, not the unsaved text. */
+  savedSeconds: number | null;
 }
 
-export function SaveWindowField({ value, onChange }: SaveWindowFieldProps) {
+export function SaveWindowField({ value, onChange, savedSeconds }: SaveWindowFieldProps) {
   const parsed = parseSaveWindow(value);
-  const effective = parsed.ok ? (parsed.seconds ?? SAVE_WINDOW_DEFAULT) : null;
   return (
     <FormRow
       htmlFor="save-window"
@@ -63,11 +64,10 @@ export function SaveWindowField({ value, onChange }: SaveWindowFieldProps) {
           Reset to default
         </Button>
       </div>
-      {parsed.ok ? (
-        <p className="text-xs text-muted-foreground" data-testid="save-window-effective">
-          Current: {effective} s{parsed.seconds === null ? " (default)" : ""}
-        </p>
-      ) : (
+      <p className="text-xs text-muted-foreground" data-testid="save-window-effective">
+        Current: {savedSeconds ?? SAVE_WINDOW_DEFAULT} s{savedSeconds === null ? " (default)" : ""}
+      </p>
+      {!parsed.ok && (
         <p className="text-xs text-destructive" role="alert">
           {parsed.error}
         </p>

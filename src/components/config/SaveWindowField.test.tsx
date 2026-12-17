@@ -20,11 +20,23 @@ afterEach(() => {
 });
 
 /** Mimics the editor: holds the text and passes the parsed value to onSave. */
-function Harness({ initial, onSave }: { initial: string; onSave: (s: number | null) => void }) {
+function Harness({
+  initial,
+  saved,
+  onSave,
+}: {
+  initial: string;
+  saved?: number | null;
+  onSave: (s: number | null) => void;
+}) {
   const [value, setValue] = useState(initial);
   return (
     <div>
-      <SaveWindowField value={value} onChange={setValue} />
+      <SaveWindowField
+        value={value}
+        onChange={setValue}
+        savedSeconds={saved === undefined ? (initial === "" ? null : Number(initial)) : saved}
+      />
       <button
         type="button"
         id="save"
@@ -62,6 +74,16 @@ describe("SaveWindowField", () => {
     expect(container.textContent).toContain(
       "How long the server gets to save the world when you stop it, before it is forced to close. Default 90 s.",
     );
+    expect(container.querySelector("[data-testid=save-window-effective]")?.textContent).toBe(
+      "Current: 120 s",
+    );
+  });
+
+  it("keeps showing the saved value while an unsaved one is typed", () => {
+    act(() => root.render(<Harness initial="120" onSave={() => {}} />));
+    const el = input();
+    if (!el) throw new Error("no input");
+    type(el, "200");
     expect(container.querySelector("[data-testid=save-window-effective]")?.textContent).toBe(
       "Current: 120 s",
     );

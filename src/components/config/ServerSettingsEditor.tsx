@@ -626,7 +626,11 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
               activeInstance && setAutoRestart.mutate({ instance: activeInstance, enabled })
             }
           />
-          <SaveWindowField value={saveWindow} onChange={setSaveWindow} />
+          <SaveWindowField
+            value={saveWindow}
+            onChange={setSaveWindow}
+            savedSeconds={instanceSettings.stop_timeout_seconds ?? null}
+          />
           <SwitchRow
             id="ram-custom"
             label="Custom RAM limits"
