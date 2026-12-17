@@ -114,6 +114,24 @@ describe("manager update fallback (Updates view)", () => {
     expect(h.checkForAppUpdate).toHaveBeenCalledTimes(2);
   });
 
+  it("auto-checks again when the backend reports a newer version than the updater knows", async () => {
+    h.managerUpdate = { update_available: false, latest_version: "4.0.1", download_url: "" };
+    h.checkForAppUpdate.mockResolvedValue({ ...found, version: "4.0.1" });
+    await mount(<ManagerUpdateItem />);
+    await act(async () => button("Check for updates")?.click());
+    expect(h.checkForAppUpdate).toHaveBeenCalledTimes(1);
+    // The updater knows 4.0.1; the backend now reports the same version: nothing to do.
+    h.managerUpdate = { update_available: true, latest_version: "4.0.1", download_url: "" };
+    await mount(<ManagerUpdateItem />);
+    expect(h.checkForAppUpdate).toHaveBeenCalledTimes(1);
+    // A newer 4.0.10 (numerically, not as a string) triggers one more check, only once.
+    h.checkForAppUpdate.mockResolvedValue({ ...found, version: "4.0.10" });
+    h.managerUpdate = { update_available: true, latest_version: "4.0.10", download_url: "" };
+    await mount(<ManagerUpdateItem />);
+    await mount(<ManagerUpdateItem />);
+    expect(h.checkForAppUpdate).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps the GitHub link and never checks in the browser build", async () => {
     h.tauri = false;
     await mount(<ManagerUpdateItem />);
@@ -145,6 +163,16 @@ describe("manager update banner (Dashboard)", () => {
     expect(links()).toContain("View release");
     await act(async () => button("Check for updates")?.click());
     expect(h.checkForAppUpdate).toHaveBeenCalledTimes(2);
+  });
+
+  it("desktop: a failed manual check shows the error and the releases link", async () => {
+    h.checkForAppUpdate.mockResolvedValueOnce(null);
+    await mount(<ManagerUpdateBanner onNavigate={() => {}} />);
+    h.checkForAppUpdate.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => button("Check for updates")?.click());
+    expect(container.textContent).toContain("Could not check for updates: offline");
+    expect(links().filter((l) => l === "Open the releases page")).toHaveLength(1);
+    expect(links()).not.toContain("View release");
   });
 
   it("browser build keeps the View release link only", async () => {

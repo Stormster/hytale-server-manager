@@ -51,13 +51,29 @@ export function ManagerUpdateBanner({ onNavigate }: { onNavigate: (view: ViewNam
     </a>
   );
   // Desktop: offer the link only once a check has finished without finding the update.
-  const checkedWithoutLuck = !appUpdate.checking && (appUpdate.lastChecked || appUpdate.checkError);
+  const checkedWithoutLuck = !appUpdate.checking && appUpdate.lastChecked && !appUpdate.checkError;
 
   return (
     <div className={BANNER}>
-      <p className="text-sm">
-        Manager v{managerUpdate.latest_version} is available (current: v{appInfo?.manager_version})
-      </p>
+      <div className="space-y-1">
+        <p className="text-sm">
+          Manager v{managerUpdate.latest_version} is available (current: v{appInfo?.manager_version}
+          )
+        </p>
+        {appUpdate.supported && !appUpdate.checking && appUpdate.checkError && (
+          <p className="text-xs text-destructive">
+            Could not check for updates: {appUpdate.checkError}.{" "}
+            <a
+              href={releasePageUrl()}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-status-update hover:underline"
+            >
+              Open the releases page
+            </a>
+          </p>
+        )}
+      </div>
       {appUpdate.supported ? (
         <div className="flex items-center gap-3">
           {checkedWithoutLuck && releaseLink(releaseUrl || releasePageUrl())}

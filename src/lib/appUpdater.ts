@@ -74,6 +74,23 @@ export function isTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+/** True when dotted version `a` is numerically newer than `b` ("4.0.10" > "4.0.9"; a "v" prefix and "-suffix" are ignored). */
+export function isNewerVersion(a: string, b: string): boolean {
+  const parts = (v: string) =>
+    v
+      .replace(/^v/i, "")
+      .split("-")[0]
+      .split(".")
+      .map((n) => Number.parseInt(n, 10) || 0);
+  const pa = parts(a);
+  const pb = parts(b);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d !== 0) return d > 0;
+  }
+  return false;
+}
+
 export function releasePageUrl(version?: string | null): string {
   return version ? `${RELEASES_URL}/tag/v${version.replace(/^v/, "")}` : `${RELEASES_URL}/latest`;
 }

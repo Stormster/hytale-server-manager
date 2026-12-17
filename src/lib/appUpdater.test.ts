@@ -22,6 +22,7 @@ import {
   AppUpdateCancelled,
   AppUpdateError,
   downloadAndInstallAppUpdate,
+  isNewerVersion,
   type UpdatePhase,
 } from "./appUpdater";
 
@@ -121,5 +122,51 @@ describe("downloadAndInstallAppUpdate phases", () => {
     expect(phases).toEqual(["downloading"]);
     expect(h.stopAll).not.toHaveBeenCalled();
     expect(h.invoke).not.toHaveBeenCalledWith("install_app_update");
+  });
+
+  it("honours Cancel pressed during the check on an idle manager, never installing", async () => {
+    const ctrl = new AbortController();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        ctrl.abort();
+        return { ok: true, json: async () => IDLE_STATUS };
+      }),
+    );
+    const phases: UpdatePhase[] = [];
+    await expect(
+      downloadAndInstallAppUpdate({
+        onPhase: (p) => phases.push(p),
+        onProgress: () => {},
+        signal: ctrl.signal,
+      }),
+    ).rejects.toBeInstanceOf(AppUpdateCancelled);
+    expect(phases).toEqual(["downloading"]);
+    expect(h.invoke).not.toHaveBeenCalledWith("install_app_update");
+  });
+
+  it("blocks the install when the check after stopping servers fails", async () => {
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        ++calls === 1 ? { ok: true, json: async () => BUSY_STATUS } : { ok: false, status: 503 },
+      ),
+    );
+    const { phases, result } = await run();
+    await expect(result).rejects.toThrow(/Could not confirm/);
+    expect(phases).toEqual(["downloading", "stopping"]);
+    expect(h.stopAll).toHaveBeenCalledTimes(1);
+    expect(h.invoke).not.toHaveBeenCalledWith("install_app_update");
+  });
+});
+
+describe("isNewerVersion", () => {
+  it("compares numerically, not as strings", () => {
+    expect(isNewerVersion("4.0.10", "4.0.9")).toBe(true);
+    expect(isNewerVersion("4.0.9", "4.0.10")).toBe(false);
+    expect(isNewerVersion("v4.1", "4.0.9")).toBe(true);
+    expect(isNewerVersion("4.0.1", "4.0.1")).toBe(false);
+    expect(isNewerVersion("4.0.1", "4.0.1-beta.1")).toBe(false);
   });
 });

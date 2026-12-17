@@ -27,6 +27,7 @@ import {
   checkForAppUpdate,
   type DownloadProgress,
   downloadAndInstallAppUpdate,
+  isNewerVersion,
   isTauri,
   needsSystemPassword,
   releasePageUrl,
@@ -140,12 +141,15 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
   const autoCheckedRef = useRef<string | null>(null);
   const reportedVersion = managerUpdate?.update_available ? managerUpdate.latest_version : null;
   const updatingNow = phase != null;
+  const knownVersion = update?.version ?? null;
   useEffect(() => {
-    if (!supported || !reportedVersion || update || checking || updatingNow) return;
+    if (!supported || !reportedVersion || checking || updatingNow) return;
+    // Nothing to do when the updater already knows this version or a newer one.
+    if (knownVersion && !isNewerVersion(reportedVersion, knownVersion)) return;
     if (autoCheckedRef.current === reportedVersion) return;
     autoCheckedRef.current = reportedVersion;
     void runCheck(false);
-  }, [supported, reportedVersion, update, checking, updatingNow, runCheck]);
+  }, [supported, reportedVersion, knownVersion, checking, updatingNow, runCheck]);
 
   const run = useCallback(async () => {
     if (updatingRef.current) return;
@@ -353,7 +357,7 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
           {!runError && phase === "downloading" && (
             <DialogFooter className="items-center border-t border-border bg-background/40 px-5 py-3">
               <p className="mr-auto text-xs text-muted-foreground">
-                Cancel is available until the download finishes.
+                Cancel is available until the install or server shutdown begins.
               </p>
               <Button variant="outline" onClick={cancelDownload} disabled={cancelling}>
                 {cancelling ? "Cancelling…" : "Cancel"}
