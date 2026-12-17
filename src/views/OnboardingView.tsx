@@ -1,14 +1,16 @@
 import { FolderOpen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useSettings, useUpdateSettings } from "@/api/hooks/useSettings";
+import { useRootCheck, useSettings, useUpdateSettings } from "@/api/hooks/useSettings";
 import { AppBackdrop } from "@/components/AppBackdrop";
 import { AppFooter } from "@/components/AppFooter";
+import { CloudSyncWarning } from "@/components/CloudSyncWarning";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { pickFolder } from "@/lib/pickFolder";
 
-const DEFAULT_PLACEHOLDER = "e.g. Documents / Hytale Servers";
+const DEFAULT_PLACEHOLDER = "e.g. C:\\Users\\You\\Hytale Servers";
 
 export function OnboardingView() {
   const { data: settings } = useSettings();
@@ -16,6 +18,7 @@ export function OnboardingView() {
   const defaultPath = settings?.default_root_dir ?? "";
   const [rootDir, setRootDir] = useState("");
   const initialized = useRef(false);
+  const { data: rootCheck } = useRootCheck(rootDir);
 
   useEffect(() => {
     if (defaultPath && !initialized.current) {
@@ -25,16 +28,9 @@ export function OnboardingView() {
   }, [defaultPath]);
 
   const handleBrowse = async () => {
-    try {
-      // Try Tauri dialog API
-      const { open } = await import("@tauri-apps/plugin-dialog");
-      const selected = await open({ directory: true, multiple: false });
-      if (selected) {
-        setRootDir(selected as string);
-      }
-    } catch {
-      // Not in Tauri – user types path manually
-    }
+    // Outside the desktop app the user types the path instead.
+    const selected = await pickFolder();
+    if (selected) setRootDir(selected);
   };
 
   const handleSubmit = () => {
@@ -73,6 +69,7 @@ export function OnboardingView() {
                   <FolderOpen className="h-4 w-4" />
                 </Button>
               </div>
+              <CloudSyncWarning provider={rootCheck?.cloud_sync} />
               <p className="text-xs text-muted-foreground">
                 This folder will contain all your Hytale server instances, as well as the shared
                 downloader and credentials.

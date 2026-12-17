@@ -197,6 +197,51 @@ def list_instances() -> list[dict]:
     return instances
 
 
+def missing_instances() -> dict:
+    """Names the manager remembers (instance_order) whose folder is gone.
+
+    Read-only. Only instance_order counts: instance_ports keeps stale names from
+    old versions and would give false positives.
+    """
+    root = settings.get_root_dir()
+    if not root:
+        return {"root_dir": "", "root_exists": False, "missing": []}
+    if not os.path.isdir(root):
+        return {"root_dir": root, "root_exists": False, "missing": []}
+    ignored = set(settings.get_ignored_instances())
+    missing = []
+    for name in settings.get_instance_order():
+        if name in ignored or name in missing:
+            continue
+        try:
+            path = _resolve_instance_path(root, name)
+        except ValueError:
+            continue
+        if not os.path.isdir(path):
+            missing.append(name)
+    return {"root_dir": root, "root_exists": True, "missing": missing}
+
+
+def forget_missing_instances(names: list[str]) -> dict:
+    """Drop saved settings for servers whose folder is gone. Never touches the disk.
+
+    A name whose folder exists right now is skipped, so a live server's settings
+    can't be wiped. Returns the updated missing_instances() payload.
+    """
+    current = missing_instances()
+    if current["root_exists"]:
+        forget = {n for n in names if n in set(current["missing"])}
+        if forget:
+            settings.set_instance_order(
+                [n for n in settings.get_instance_order() if n not in forget]
+            )
+            for name in forget:
+                settings.purge_instance_data(name)
+            if settings.get_active_instance() in forget:
+                settings.set_active_instance("")
+    return missing_instances()
+
+
 def reorder_instances(names: list[str]) -> None:
     """Update the display order of instances."""
     root = settings.get_root_dir()

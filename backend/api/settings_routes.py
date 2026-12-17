@@ -12,6 +12,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from services import settings
+from utils.cloud_sync import detect_cloud_sync
 from utils.process import child_env
 from utils.secret_redaction import sanitize_settings_for_api
 
@@ -88,10 +89,12 @@ def _extract(block: str, key: str) -> str:
 
 
 def get_default_root_dir() -> str:
-    """Return the default servers root folder. Windows: Documents/Hytale Servers. Linux/macOS: ~/Hytale Servers."""
+    """Return the suggested servers root folder: Hytale Servers in the home folder.
+
+    Not under Documents: Windows often moves that into OneDrive, and syncing live
+    server worlds corrupts them. Only used for new setups; an existing root_dir is never moved.
+    """
     base = os.environ.get("USERPROFILE", os.path.expanduser("~"))
-    if sys.platform == "win32":
-        return os.path.join(base, "Documents", "Hytale Servers")
     return os.path.join(base, "Hytale Servers")
 
 
@@ -262,6 +265,7 @@ def get_settings():
             os.environ.get("HSM_DEV_LICENSE_KEY") or ""
         ).strip()
     data["default_root_dir"] = get_default_root_dir()
+    data["root_dir_cloud_sync"] = detect_cloud_sync(data.get("root_dir", ""))
     data["onboarding_completed"] = settings.has_completed_onboarding()
     # Effective values, so the UI never repeats the defaults.
     data.update(settings.get_app_flags())
@@ -275,6 +279,13 @@ def get_settings():
             data["active_instance"] = ""
 
     return sanitize_settings_for_api(data)
+
+
+@router.get("/settings/check-root")
+def check_root(path: str):
+    """Check a folder before it is saved as the servers root. Returns { cloud_sync }:
+    the sync provider's name when the folder is inside a synced folder, else null."""
+    return {"cloud_sync": detect_cloud_sync(os.path.abspath(path)) if path.strip() else None}
 
 
 @router.put("/settings")
@@ -325,4 +336,5 @@ def update_settings(body: UpdateSettingsRequest):
                     set_webserver_port(server_dir, webserver)
     data = settings.get_all()
     data.update(settings.get_app_flags())
+    data["root_dir_cloud_sync"] = detect_cloud_sync(data.get("root_dir", ""))
     return sanitize_settings_for_api(data)

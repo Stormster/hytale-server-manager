@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useInstances, useRenameInstance, useSetActiveInstance } from "@/api/hooks/useInstances";
 import { useSettings } from "@/api/hooks/useSettings";
 import { DeleteInstanceDialog } from "@/components/DeleteInstanceDialog";
+import { MissingServersNotice } from "@/components/dashboard/MissingServersNotice";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -157,6 +158,7 @@ export function InstancesModal({
             </div>
           ) : (
             <div className="py-8 text-center space-y-3">
+              <MissingServersNotice />
               <p className="text-muted-foreground">
                 No instances yet. Add or import a server to get started.
               </p>
