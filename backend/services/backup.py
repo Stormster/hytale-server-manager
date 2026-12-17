@@ -169,8 +169,13 @@ def _short_version(v: str) -> str:
 
 
 def _folder_size(path: str) -> int:
-    """Total bytes of the regular files under ``path`` (symlinks are not followed)."""
+    """Total bytes of the regular files under ``path`` (symlinks are not followed).
+
+    The top-level backup_info.json is not counted, so the size recorded at
+    creation and a later background fill agree.
+    """
     total = 0
+    root = os.path.normcase(path)
     stack = [path]
     while stack:
         try:
@@ -182,6 +187,11 @@ def _folder_size(path: str) -> int:
                         if e.is_dir(follow_symlinks=False):
                             stack.append(e.path)
                         elif e.is_file(follow_symlinks=False):
+                            if (
+                                e.name == _META_FILE
+                                and os.path.normcase(os.path.dirname(e.path)) == root
+                            ):
+                                continue
                             total += e.stat(follow_symlinks=False).st_size
                     except OSError:
                         continue
@@ -215,7 +225,9 @@ def fill_missing_sizes(entries: list[BackupEntry]) -> None:
                 size = _folder_size(path)
                 with _meta_lock:
                     meta_path = os.path.join(path, _META_FILE)
-                    if os.path.isfile(meta_path):
+                    # Server gone means the backup is being deleted: don't
+                    # recreate its metadata file.
+                    if os.path.isfile(meta_path) and os.path.isdir(os.path.join(path, "Server")):
                         with open(meta_path, encoding="utf-8") as f:
                             data = json.load(f)
                         if isinstance(data, dict) and "size_bytes" not in data:

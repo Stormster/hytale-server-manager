@@ -140,6 +140,7 @@ def test_create_backup_records_size(instance_env):
     expected = sum(
         os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(entry.path) for f in fs
     ) - os.path.getsize(_meta_path(entry))
+    assert bk._folder_size(entry.path) == expected
     assert entry.size_bytes is not None
     assert entry.size_bytes >= 1000 + len(b"jar") + len(b"world-v1")
     assert entry.size_bytes == expected
@@ -215,10 +216,7 @@ def test_fill_missing_sizes_runs_in_background_and_persists(instance_env, monkey
         if bk.BackupEntry(entry.path).size_bytes is not None:
             break
         time.sleep(0.05)
-    # recorded size excludes the metadata file itself only at creation; just
-    # require it was persisted and is plausible.
-    got = bk.BackupEntry(entry.path).size_bytes
-    assert got is not None and got >= real_size
+    assert bk.BackupEntry(entry.path).size_bytes == real_size
     for _ in range(100):
         if entry.path not in bk._sizing:
             break
@@ -231,3 +229,42 @@ def test_fill_missing_sizes_skips_folders_without_metadata(instance_env, tmp_pat
     monkeypatch.setattr(bk, "_folder_size", lambda p: pytest.fail("walked"))
     bk.fill_missing_sizes([entry])
     assert not os.path.exists(_meta_path(entry))
+
+
+def test_list_endpoint_returns_size_and_never_blocks_on_a_walk(instance_env, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from api.backups import router
+
+    entry = bk.create_backup_for_instance("Alpha", "old")
+    real_size = entry.size_bytes
+    _strip_size(entry)
+
+    app = FastAPI()
+    app.include_router(router, prefix="/api/backups")
+    client = TestClient(app)
+
+    release = threading.Event()
+    real = bk._folder_size
+
+    def blocked(path):
+        release.wait(10)
+        return real(path)
+
+    monkeypatch.setattr(bk, "_folder_size", blocked)
+    try:
+        t0 = time.monotonic()
+        res = client.get("/api/backups")
+        assert time.monotonic() - t0 < 3
+        assert res.status_code == 200
+        assert [b["size_bytes"] for b in res.json()] == [None]
+    finally:
+        release.set()
+        for _ in range(200):
+            if not bk._sizing:
+                break
+            time.sleep(0.05)
+    assert not bk._sizing
+    res = client.get("/api/backups")
+    assert [b["size_bytes"] for b in res.json()] == [real_size]
