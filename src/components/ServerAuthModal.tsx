@@ -102,7 +102,7 @@ export function ServerAuthModal({ open, onOpenChange, lines, running }: ServerAu
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg overflow-hidden">
+      <DialogContent className="sm:max-w-lg overflow-x-hidden overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Server authentication required</DialogTitle>
           <DialogDescription>
