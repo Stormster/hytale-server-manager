@@ -32,7 +32,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { waitForServerStopped } from "@/lib/appLifecycle";
 import { summarizeStates } from "@/lib/dashboardSummary";
-import { instanceStatusFromServerStatus } from "@/lib/instanceStatus";
+import { instanceStatusFromServerStatus, withPendingStart } from "@/lib/instanceStatus";
+import { usePendingStartNames } from "@/lib/pendingStart";
 
 interface DashboardViewProps {
   onNavigate: (view: ViewName) => void;
@@ -84,9 +85,15 @@ export function DashboardView({ onNavigate, onAddServer, onImportServer }: Dashb
   const updateCount = (instances ?? []).filter(
     (i) => i.installed && allUpdateStatus?.instances?.[i.name]?.update_available,
   ).length;
+  const pendingStarts = usePendingStartNames();
   const summaryChips = summarizeStates(
     (instances ?? []).map((i) =>
-      i.installed ? instanceStatusFromServerStatus(serverStatus, i.name).state : "warning",
+      i.installed
+        ? withPendingStart(
+            instanceStatusFromServerStatus(serverStatus, i.name),
+            pendingStarts.has(i.name),
+          ).state
+        : "warning",
     ),
     updateCount,
   );
@@ -303,7 +310,10 @@ export function DashboardView({ onNavigate, onAddServer, onImportServer }: Dashb
                     const inst = instances.find((i) => i.name === activeId);
                     if (!inst) return null;
                     const { state } = inst.installed
-                      ? instanceStatusFromServerStatus(serverStatus, inst.name)
+                      ? withPendingStart(
+                          instanceStatusFromServerStatus(serverStatus, inst.name),
+                          pendingStarts.has(inst.name),
+                        )
                       : { state: "warning" as const };
                     return (
                       <Card className="cursor-grabbing opacity-90 shadow-xl ring-2 ring-primary/50 rotate-2">

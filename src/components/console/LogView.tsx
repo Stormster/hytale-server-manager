@@ -27,7 +27,14 @@ const LEVEL_LABEL: Record<LogLevel, string> = {
  * of the page does not re-render per log line, and typing in the command box
  * (state elsewhere) never reaches it.
  */
-export const LogView = memo(function LogView({ store }: { store: ConsoleStore }) {
+export const LogView = memo(function LogView({
+  store,
+  starting = false,
+}: {
+  store: ConsoleStore;
+  /** A start is pending: say so instead of "No output yet...". */
+  starting?: boolean;
+}) {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [text, setText] = useState("");
   const [regex, setRegex] = useState(false);
@@ -170,7 +177,13 @@ export const LogView = memo(function LogView({ store }: { store: ConsoleStore })
       )}
       <LogList
         entries={visible}
-        emptyText={total === 0 ? "No output yet..." : "No lines match the filter."}
+        emptyText={
+          total === 0
+            ? starting
+              ? "Starting server…"
+              : "No output yet..."
+            : "No lines match the filter."
+        }
       />
     </div>
   );

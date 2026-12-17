@@ -15,6 +15,8 @@ interface ServerConsoleProps {
   /** Instance whose charts are shown. */
   instance: string;
   running: boolean;
+  /** A start is pending (shown in the empty log). */
+  starting?: boolean;
   /** Show the right pane (charts, favorites, history). Hidden on narrow windows. */
   showSidePane: boolean;
   className?: string;
@@ -27,6 +29,7 @@ export function ServerConsole({
   store,
   instance,
   running,
+  starting,
   showSidePane,
   className,
   onAddCustomCommands,
@@ -65,7 +68,7 @@ export function ServerConsole({
   return (
     <div className={cn("flex min-h-0 min-w-0 flex-1", className)}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-        <LogView store={store} />
+        <LogView store={store} starting={starting} />
         <CommandBar
           ref={barRef}
           running={running}

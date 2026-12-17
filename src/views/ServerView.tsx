@@ -389,6 +389,7 @@ export function ServerView({
           store={store}
           instance={activeInstance}
           running={viewingRunningInstance && running}
+          starting={starting}
           showSidePane={wide}
           onAddCustomCommands={onNavigateToCustomCommands}
         />
