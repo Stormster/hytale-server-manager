@@ -91,8 +91,8 @@ Releases are built by GitHub Actions ([`.github/workflows/release.yml`](.github/
 
 About editing the notes: the workflow reads `release-notes/X.Y.Z.md` from the tagged commit and
 puts it in `latest.json` (the `notes` field), and the app's **Updates** page shows that copy.
-Edits you make to the draft later change only the release page (which the dashboard's
-**What's new** link opens), not the in-app text, so get the notes file right before tagging.
+Edits you make to the draft later change only the GitHub release page (which the app links to
+as **Release notes**), not the in-app text, so get the notes file right before tagging.
 
 To fix the in-app text after tagging, correct `release-notes/X.Y.Z.md` in your checkout and
 replace `latest.json` on the draft before publishing, once the workflow has finished (re-running
