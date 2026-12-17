@@ -39,7 +39,7 @@ import {
   withPendingStart,
 } from "@/lib/instanceStatus";
 import { clearStartPending, setStartPending, usePendingStart } from "@/lib/pendingStart";
-import { formatUptime, isStale, timeAgo } from "@/lib/timeAgo";
+import { formatUptime, isBackupOverdue, timeAgo } from "@/lib/timeAgo";
 import { cn } from "@/lib/utils";
 import { Sparkline } from "./Sparkline";
 import { useNow } from "./useNow";
@@ -209,7 +209,7 @@ export function ServerCard({
       : "off";
   const deferred = schedule?.enabled ? deferredText(schedule.deferred_reason) : null;
 
-  const stale = isStale(inst.last_backup_created ?? null);
+  const stale = isBackupOverdue(inst.last_backup_created ?? null, inst.has_world);
 
   const starting = installed && !restarting && state === "starting";
   const startStopDisabled =

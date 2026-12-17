@@ -186,6 +186,8 @@ def list_instances() -> list[dict]:
             {
                 "name": name,
                 "installed": installed,
+                # A world exists once the server has run; a new server can't be "overdue" for a backup.
+                "has_world": os.path.isdir(os.path.join(full, "Server", "universe")),
                 "version": version,
                 "patchline": patchline,
                 "game_port": game_port,

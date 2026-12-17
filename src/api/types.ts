@@ -42,6 +42,8 @@ export interface MissingInstances {
 export interface Instance {
   name: string;
   installed: boolean;
+  /** The server has created a world (it has run at least once). Absent from older backends. */
+  has_world?: boolean;
   version: string;
   patchline: string;
   game_port?: number;
