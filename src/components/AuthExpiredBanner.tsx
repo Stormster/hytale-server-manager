@@ -72,15 +72,25 @@ export function AuthExpiredBanner({ onNavigateToSettings }: { onNavigateToSettin
   if (!expired) return null;
 
   return (
-    <div className="mx-6 mt-4 flex flex-col gap-2 rounded-md border border-status-crashed/40 bg-status-crashed/10 px-3 py-2 text-foreground sm:flex-row sm:items-center sm:justify-between">
+    <div className="mx-6 mt-4 flex flex-col gap-2 rounded-md border border-status-crashed/40 bg-status-crashed/10 px-3 py-2 text-foreground [@media(max-height:700px)]:mt-2 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-center gap-2">
         <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0 text-status-crashed" />
         <div className="min-w-0">
-          <p className="text-sm">
-            Hytale auth expired. Update checks and downloads will fail until you re-authenticate.
+          {/* A short window keeps the banner to one line; the rest is a tooltip. */}
+          <p
+            className="text-sm"
+            title="Update checks and downloads will fail until you re-authenticate."
+          >
+            Hytale auth expired.
+            <span className="[@media(max-height:700px)]:hidden">
+              {" "}
+              Update checks and downloads will fail until you re-authenticate.
+            </span>
           </p>
           {authHealth?.error && (
-            <p className="break-words text-xs text-muted-foreground">{authHealth.error}</p>
+            <p className="break-words text-xs text-muted-foreground [@media(max-height:700px)]:hidden">
+              {authHealth.error}
+            </p>
           )}
         </div>
       </div>

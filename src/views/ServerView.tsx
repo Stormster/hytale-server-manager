@@ -19,8 +19,11 @@ import { clearStartPending, usePendingStart } from "@/lib/pendingStart";
 import { formatUptime } from "@/lib/timeAgo";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 
-/** Right pane (charts, favorites, history) shows from this window width up. */
-const WIDE_QUERY = "(min-width: 1200px)";
+/**
+ * Right pane (charts, favorites, history) shows from this window width up. Below it the log would
+ * drop under about 550 px next to the server list and the 288 px pane.
+ */
+const WIDE_QUERY = "(min-width: 1280px)";
 /** Left pane (server list) shows from this window width up. */
 const MEDIUM_QUERY = "(min-width: 960px)";
 
@@ -283,6 +286,23 @@ export function ServerView({
           {gamePort ? `Port ${gamePort}` : null}
           {running && uptime !== null ? ` · up ${formatUptime(uptime)}` : null}
         </span>
+        {/* Without the side pane, the live numbers sit in the header (no row of their own). */}
+        {installed && !wide && (
+          <div className="flex items-center gap-x-3 rounded-md border bg-card/60 px-2.5 py-1 text-sm">
+            <span className="flex items-center gap-1" title="RAM">
+              <HardDrive className="h-4 w-4" />
+              {displayRunInfo?.ram_mb ?? status?.ram_mb ?? 0} MB
+            </span>
+            <span className="flex items-center gap-1" title="CPU">
+              <Cpu className="h-4 w-4" />
+              {displayRunInfo?.cpu_percent ?? status?.cpu_percent ?? 0}%
+            </span>
+            <span className="flex items-center gap-1" title="Players">
+              <Users className="h-4 w-4" />
+              {status?.players ?? 0}
+            </span>
+          </div>
+        )}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {installed && (
             <Button
@@ -361,24 +381,6 @@ export function ServerView({
               </p>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* Without the side pane, keep the live numbers in one line */}
-      {installed && !wide && (
-        <div className="mx-6 mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border bg-card/60 px-3 py-2 text-sm">
-          <span className="flex items-center gap-1" title="RAM">
-            <HardDrive className="h-4 w-4" />
-            {displayRunInfo?.ram_mb ?? status?.ram_mb ?? 0} MB
-          </span>
-          <span className="flex items-center gap-1" title="CPU">
-            <Cpu className="h-4 w-4" />
-            {displayRunInfo?.cpu_percent ?? status?.cpu_percent ?? 0}%
-          </span>
-          <span className="flex items-center gap-1" title="Players">
-            <Users className="h-4 w-4" />
-            {status?.players ?? 0}
-          </span>
         </div>
       )}
 
