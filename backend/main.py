@@ -245,6 +245,13 @@ def create_app():
         except Exception as e:
             print(f"[Backend] Orphan reconciliation failed: {e}", file=sys.stderr, flush=True)
         try:
+            from utils import java as java_util
+
+            # Probing Java takes seconds on some machines; do it now, not on the first Start.
+            java_util.prewarm()
+        except Exception as e:
+            print(f"[Backend] Java prewarm failed: {e}", file=sys.stderr, flush=True)
+        try:
             from plugin_loader import run_experimental_startup_hooks
 
             await run_experimental_startup_hooks()

@@ -31,7 +31,9 @@ _BARE_VERSION_RE = re.compile(r"^(?:openjdk|java)\s+(\d[\w.+\-]*)", re.IGNORECAS
 
 _NOT_FOUND_MSG = "Java not found. Install Java 25+ from https://adoptium.net"
 
-_lock = threading.Lock()
+_lock = threading.Lock()  # guards _cache, _cached_at, _refreshing
+_detect_lock = threading.Lock()  # one detection at a time
+_refreshing = False
 _cache: Optional[dict] = None
 _cached_at = 0.0
 
@@ -255,18 +257,64 @@ def detect_java() -> dict:
     }
 
 
-def get_java_status(refresh: bool = False) -> dict:
-    """Cached :func:`detect_java`. ``refresh=True`` forces a new search."""
+def _usable(cached: Optional[dict]) -> bool:
+    """A cached good result whose java still exists (an uninstalled JDK must not be launched)."""
+    return bool(cached and cached.get("ok") and os.path.isfile(cached["path"]))
+
+
+def _fresh(cached: Optional[dict], age: float) -> bool:
+    return cached is not None and age <= _CACHE_TTL_S and (not cached["ok"] or _usable(cached))
+
+
+def _refresh_in_background() -> None:
+    """Re-detect on a daemon thread, at most one at a time. Never raises."""
+    global _refreshing
+    with _lock:
+        if _refreshing:
+            return
+        _refreshing = True
+
+    def run() -> None:
+        global _refreshing
+        try:
+            get_java_status(refresh=True)
+        except Exception as exc:
+            print(f"[java] Background detection failed: {exc}", file=sys.stderr, flush=True)
+        finally:
+            with _lock:
+                _refreshing = False
+
+    threading.Thread(target=run, name="java-detect", daemon=True).start()
+
+
+def get_java_status(refresh: bool = False, allow_stale: bool = False) -> dict:
+    """Cached :func:`detect_java`. ``refresh=True`` forces a new search.
+
+    ``allow_stale`` is for the Start path: probing every candidate with
+    ``java -version`` takes seconds on a machine with a slow virus scanner, so an
+    expired but still valid result is returned at once and re-detected in the
+    background (the next call sees the new answer).
+    """
     global _cache, _cached_at
     with _lock:
-        stale = _cache is None or (time.time() - _cached_at) > _CACHE_TTL_S
-        # A cached JDK that was uninstalled must not be launched.
-        if not stale and _cache and _cache.get("ok") and not os.path.isfile(_cache["path"]):
-            stale = True
-        if refresh or stale:
-            _cache = detect_java()
+        cached, age = _cache, time.time() - _cached_at
+    if not refresh:
+        if _fresh(cached, age):
+            return cached  # type: ignore[return-value]
+        if allow_stale and _usable(cached):
+            _refresh_in_background()
+            return cached  # type: ignore[return-value]
+    with _detect_lock:
+        with _lock:
+            current, current_age = _cache, time.time() - _cached_at
+        # Another caller may have finished a detection while this one waited.
+        if not refresh and _fresh(current, current_age):
+            return current  # type: ignore[return-value]
+        result = detect_java()
+        with _lock:
+            _cache = result
             _cached_at = time.time()
-        return _cache
+        return result
 
 
 def clear_cache() -> None:
@@ -275,9 +323,14 @@ def clear_cache() -> None:
         _cache = None
 
 
+def prewarm() -> None:
+    """Detect Java on a background thread (backend startup) so the first Start finds it cached."""
+    _refresh_in_background()
+
+
 def get_java_executable() -> Optional[str]:
     """Absolute path of a usable Java 25+, or None."""
-    status = get_java_status()
+    status = get_java_status(allow_stale=True)
     if not status["ok"]:
         # Maybe Java was installed since the last check.
         status = get_java_status(refresh=True)
