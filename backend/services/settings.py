@@ -346,7 +346,7 @@ def clamp_stop_timeout(value) -> Optional[float]:
         return None
     try:
         seconds = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     if seconds != seconds:  # NaN
         return None
