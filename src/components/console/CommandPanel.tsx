@@ -47,7 +47,7 @@ export function CommandPanel({
               <button
                 type="button"
                 onClick={() => onToggleFavorite(f.command)}
-                className="shrink-0 py-1 pr-1 pl-3 text-amber-500"
+                className="shrink-0 py-1 pr-1 pl-3 text-status-busy"
                 title="Remove from favorites"
                 aria-label={`Remove ${f.command.trim()} from favorites`}
               >

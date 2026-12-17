@@ -1,7 +1,8 @@
-import { ChevronDown, ChevronRight, Info, Server } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, Info, Server } from "lucide-react";
 import {
   type ForwardedRef,
   forwardRef,
+  type ReactNode,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -10,8 +11,11 @@ import {
   useState,
 } from "react";
 import { api } from "@/api/client";
+import { useSetAutoRestart } from "@/api/hooks/useAutoRestart";
 import { useSettings, useUpdateSettings } from "@/api/hooks/useSettings";
 import type { InstanceServerSettings } from "@/api/types";
+import { FormRow } from "@/components/common/FormRow";
+import { SectionHeader } from "@/components/common/SectionHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,6 +28,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 
 type ParsedArgs = {
   allowOp: boolean;
@@ -239,6 +244,121 @@ function buildStartupArgs(p: ParsedArgs): string[] {
   return out;
 }
 
+type BooleanArgKey = {
+  [K in keyof ParsedArgs]: ParsedArgs[K] extends boolean ? K : never;
+}[keyof ParsedArgs];
+
+const ADVANCED_FLAGS: { key: BooleanArgKey; flag: string; tip: string }[] = [
+  {
+    key: "allowOp",
+    flag: "--allow-op",
+    tip: "Allow /op self in server console to grant operator status",
+  },
+  { key: "help", flag: "--help", tip: "Print help and exit (useful for viewing all options)" },
+  {
+    key: "bare",
+    flag: "--bare",
+    tip: "Run without loading worlds, binding ports, or creating directories",
+  },
+  { key: "singleplayer", flag: "--singleplayer", tip: "Singleplayer mode" },
+  {
+    key: "skipModValidation",
+    flag: "--skip-mod-validation",
+    tip: "Skip mod validation to allow boot even if one fails",
+  },
+  {
+    key: "disableAssetCompare",
+    flag: "--disable-asset-compare",
+    tip: "Disable asset comparison",
+  },
+  {
+    key: "disableCpbBuild",
+    flag: "--disable-cpb-build",
+    tip: "Disable compact prefab buffer building",
+  },
+  { key: "disableFileWatcher", flag: "--disable-file-watcher", tip: "Disable file watching" },
+  { key: "disableSentry", flag: "--disable-sentry", tip: "Disable Sentry error reporting" },
+  { key: "eventDebug", flag: "--event-debug", tip: "Enable event debugging" },
+  {
+    key: "validateAssets",
+    flag: "--validate-assets",
+    tip: "Exit with error if assets are invalid",
+  },
+  {
+    key: "validatePrefabs",
+    flag: "--validate-prefabs",
+    tip: "Exit with error if prefabs are invalid",
+  },
+  {
+    key: "validateWorldGen",
+    flag: "--validate-world-gen",
+    tip: "Exit with error if default world gen is invalid",
+  },
+];
+
+/** Bordered Slate panel with a SectionHeader and an optional description. */
+function Panel({
+  id,
+  title,
+  description,
+  className,
+  children,
+}: {
+  id?: string;
+  title: string;
+  description?: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section id={id} className={cn("space-y-4 rounded-md border border-border p-4", className)}>
+      <div className="space-y-1">
+        <SectionHeader>{title}</SectionHeader>
+        {description && <p className="text-xs text-muted-foreground">{description}</p>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Switch with its label (and optional hint) on the left, tied together via htmlFor/id. */
+function SwitchRow({
+  id,
+  label,
+  hint,
+  mono,
+  checked,
+  onCheckedChange,
+}: {
+  id: string;
+  label: string;
+  hint?: string;
+  mono?: boolean;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0 space-y-0.5">
+        <Label htmlFor={id} className={cn(mono && "font-mono text-xs")}>
+          {label}
+        </Label>
+        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      </div>
+      <Switch id={id} checked={checked} onCheckedChange={onCheckedChange} />
+    </div>
+  );
+}
+
+function ConflictNote({ name }: { name: string }) {
+  return (
+    <p className="flex items-center gap-1 text-xs text-destructive">
+      <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+      In use by {name}
+    </p>
+  );
+}
+
 export interface ServerSettingsEditorRef {
   save: () => void;
   isSaving: boolean;
@@ -255,6 +375,7 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
 ) {
   const { data: settings } = useSettings();
   const updateSettings = useUpdateSettings();
+  const setAutoRestart = useSetAutoRestart();
   const activeInstance = settings?.active_instance ?? "";
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [saveMsg, setSaveMsg] = useState("");
@@ -292,6 +413,7 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
   const [form, setForm] = useState<ParsedArgs>(parsed);
   const [startOnLaunch, setStartOnLaunch] = useState(instanceSettings.start_on_launch === true);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the fields it reads plus the instance, so an immediate auto-restart toggle (settings refetch) does not wipe unsaved edits
   useEffect(() => {
     const hasRam = instanceSettings.ram_min_gb != null || instanceSettings.ram_max_gb != null;
     setRamUseCustom(hasRam);
@@ -299,7 +421,13 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
     setRamMax(String(instanceSettings.ram_max_gb ?? 8));
     setForm(parsed);
     setStartOnLaunch(instanceSettings.start_on_launch === true);
-  }, [instanceSettings, parsed]);
+  }, [
+    activeInstance,
+    instanceSettings.ram_min_gb,
+    instanceSettings.ram_max_gb,
+    instanceSettings.start_on_launch,
+    parsed,
+  ]);
 
   useEffect(() => {
     const gp = settings?.instance_ports?.[activeInstance]?.game ?? 5520;
@@ -441,243 +569,210 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <Server className="h-4 w-4 text-muted-foreground" />
-        <h3 className="text-sm font-medium">Server settings</h3>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Info className="h-3.5 w-3.5 text-muted-foreground cursor-help" />
-          </TooltipTrigger>
-          <TooltipContent className="max-w-xs">
-            These settings apply to the Java process and startup arguments. Changes take effect
-            after restarting the server.
-          </TooltipContent>
-        </Tooltip>
-      </div>
-
-      <div className="flex items-center justify-between gap-3">
-        <div className="space-y-0.5">
-          <Label htmlFor="start-on-launch" className="text-xs font-normal">
-            Start when the manager opens
-          </Label>
-          <p className="text-[11px] text-muted-foreground">
-            Once per launch, also when the manager starts with your computer.
-          </p>
-        </div>
-        <Switch id="start-on-launch" checked={startOnLaunch} onCheckedChange={setStartOnLaunch} />
-      </div>
-
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <Label htmlFor="ram-custom" className="text-xs font-normal">
-            RAM limits
-          </Label>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">
-              {ramUseCustom ? "Custom" : "Auto (Java default)"}
-            </span>
-            <Switch id="ram-custom" checked={ramUseCustom} onCheckedChange={setRamUseCustom} />
-          </div>
-        </div>
-        {ramUseCustom && (
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="ram-min" className="text-xs">
-                Min (GB)
-              </Label>
-              <Input
-                id="ram-min"
-                type="number"
-                min={1}
-                max={128}
-                value={ramMin}
-                onChange={(e) => setRamMin(e.target.value)}
-                className="h-8"
-                placeholder="4"
+      <SectionHeader
+        icon={Server}
+        trailing={
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Info
+                className="h-3.5 w-3.5 cursor-help text-muted-foreground"
+                aria-label="About server settings"
               />
+            </TooltipTrigger>
+            <TooltipContent className="max-w-xs">
+              These settings apply to the Java process and startup arguments. Changes take effect
+              after restarting the server.
+            </TooltipContent>
+          </Tooltip>
+        }
+      >
+        Server settings
+      </SectionHeader>
+
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <Panel title="Startup & memory">
+          <SwitchRow
+            id="start-on-launch"
+            label="Start when the manager opens"
+            hint="Once per launch, also when the manager starts with your computer."
+            checked={startOnLaunch}
+            onCheckedChange={setStartOnLaunch}
+          />
+          <SwitchRow
+            id="auto-restart"
+            label="Restart after a crash"
+            hint="Brings this server back up on its own. Applies immediately; turning it off also cancels a pending restart."
+            checked={instanceSettings.auto_restart !== false}
+            onCheckedChange={(enabled) =>
+              activeInstance && setAutoRestart.mutate({ instance: activeInstance, enabled })
+            }
+          />
+          <SwitchRow
+            id="ram-custom"
+            label="Custom RAM limits"
+            hint={ramUseCustom ? "Custom -Xms / -Xmx." : "Auto (Java default)."}
+            checked={ramUseCustom}
+            onCheckedChange={setRamUseCustom}
+          />
+          {ramUseCustom && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormRow htmlFor="ram-min" label="Min (GB)">
+                <Input
+                  id="ram-min"
+                  type="number"
+                  min={1}
+                  max={128}
+                  value={ramMin}
+                  onChange={(e) => setRamMin(e.target.value)}
+                  className="h-8"
+                  placeholder="4"
+                />
+              </FormRow>
+              <FormRow htmlFor="ram-max" label="Max (GB)">
+                <Input
+                  id="ram-max"
+                  type="number"
+                  min={1}
+                  max={128}
+                  value={ramMax}
+                  onChange={(e) => setRamMax(e.target.value)}
+                  className="h-8"
+                  placeholder="8"
+                />
+              </FormRow>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="ram-max" className="text-xs">
-                Max (GB)
-              </Label>
-              <Input
-                id="ram-max"
-                type="number"
-                min={1}
-                max={128}
-                value={ramMax}
-                onChange={(e) => setRamMax(e.target.value)}
-                className="h-8"
-                placeholder="8"
-              />
-            </div>
-          </div>
-        )}
-      </div>
+          )}
+        </Panel>
 
-      <div className="space-y-3">
-        <Label className="text-xs">Ports</Label>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Label htmlFor="game-port" className="text-xs cursor-help">
-                  Bind port (--bind)
-                </Label>
-              </TooltipTrigger>
-              <TooltipContent>Game server port (default: 5520)</TooltipContent>
-            </Tooltip>
-            <Input
-              id="game-port"
-              type="number"
-              min={1}
-              max={65535}
-              value={gamePort}
-              onChange={(e) => handleGamePortChange(e.target.value)}
-              placeholder="5520"
-              className="h-8 font-mono text-xs"
-            />
-            {portConflict && <p className="text-xs text-destructive">In use by {portConflict}</p>}
-          </div>
-          <div className="space-y-1.5">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Label htmlFor="webserver-port" className="text-xs cursor-help">
-                  Nitrado web port
-                </Label>
-              </TooltipTrigger>
-              <TooltipContent>Nitrado WebServer BindPort (default: game + 100)</TooltipContent>
-            </Tooltip>
-            <Input
-              id="webserver-port"
-              type="number"
-              min={1}
-              max={65535}
-              value={webserverPort}
-              onChange={(e) => handleWebserverPortChange(e.target.value)}
-              placeholder="5620"
-              className="h-8 font-mono text-xs"
-            />
-            {webPortConflict && (
-              <p className="text-xs text-destructive">In use by {webPortConflict}</p>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="space-y-3">
-        <Label className="text-xs">Startup arguments</Label>
-        <p className="text-xs text-muted-foreground -mt-1">Applied on restart.</p>
-        <div className="rounded-md border bg-muted/30 px-3 py-2 font-mono text-xs">
-          <div className="text-muted-foreground mb-1">Effective arguments:</div>
-          <div className="flex flex-wrap gap-x-2 gap-y-0.5">
-            {effectiveArgs.map((arg, i) => {
-              const tip = arg.tooltip ?? (arg.required ? "Required" : null);
-              return tip ? (
-                <Tooltip key={i}>
-                  <TooltipTrigger asChild>
-                    <span className="cursor-help text-foreground/90">{arg.text}</span>
-                  </TooltipTrigger>
-                  <TooltipContent className="max-w-xs">{tip}</TooltipContent>
-                </Tooltip>
-              ) : (
-                <span key={i} className="text-foreground/90">
-                  {arg.text}
-                </span>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Common args */}
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Label htmlFor="assets-path" className="text-xs cursor-help">
-                  --assets
-                </Label>
-              </TooltipTrigger>
-              <TooltipContent>Asset path (default: ..\HytaleAssets)</TooltipContent>
-            </Tooltip>
-            <Input
-              id="assets-path"
-              value={form.assetsPath}
-              onChange={(e) => update({ assetsPath: e.target.value })}
-              placeholder="../Assets.zip"
-              className="h-8 font-mono text-xs"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Label htmlFor="auth-mode" className="text-xs cursor-help">
-                  --auth-mode
-                </Label>
-              </TooltipTrigger>
-              <TooltipContent>Authentication mode</TooltipContent>
-            </Tooltip>
-            <Select
-              value={form.authMode || "default"}
-              onValueChange={(v) =>
-                update({ authMode: v === "default" ? "" : (v as ParsedArgs["authMode"]) })
-              }
+        <Panel title="Network">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormRow
+              htmlFor="game-port"
+              label="Bind port (--bind)"
+              hint="Game server port (default: 5520)"
             >
-              <SelectTrigger id="auth-mode" className="h-8">
-                <SelectValue placeholder="Default (authenticated)" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="default">Default (authenticated)</SelectItem>
-                <SelectItem value="authenticated">authenticated</SelectItem>
-                <SelectItem value="offline">offline</SelectItem>
-                <SelectItem value="insecure">insecure</SelectItem>
-              </SelectContent>
-            </Select>
+              <Input
+                id="game-port"
+                type="number"
+                min={1}
+                max={65535}
+                value={gamePort}
+                onChange={(e) => handleGamePortChange(e.target.value)}
+                placeholder="5520"
+                className="h-8 font-mono text-xs"
+              />
+              {portConflict && <ConflictNote name={portConflict} />}
+            </FormRow>
+            <FormRow
+              htmlFor="webserver-port"
+              label="Nitrado web port"
+              hint="Nitrado WebServer BindPort (default: game + 100)"
+            >
+              <Input
+                id="webserver-port"
+                type="number"
+                min={1}
+                max={65535}
+                value={webserverPort}
+                onChange={(e) => handleWebserverPortChange(e.target.value)}
+                placeholder="5620"
+                className="h-8 font-mono text-xs"
+              />
+              {webPortConflict && <ConflictNote name={webPortConflict} />}
+            </FormRow>
+          </div>
+        </Panel>
+
+        <Panel
+          title="Startup arguments"
+          description="Applied on restart."
+          className="lg:col-span-2"
+        >
+          <div className="rounded-md border border-border bg-muted/30 px-3 py-2 font-mono text-xs">
+            <div className="mb-1 text-muted-foreground">Effective arguments:</div>
+            <div className="flex flex-wrap gap-x-2 gap-y-0.5">
+              {effectiveArgs.map((arg, i) => {
+                const tip = arg.tooltip ?? (arg.required ? "Required" : null);
+                return tip ? (
+                  <Tooltip key={i}>
+                    <TooltipTrigger asChild>
+                      <span className="cursor-help text-foreground/90">{arg.text}</span>
+                    </TooltipTrigger>
+                    <TooltipContent className="max-w-xs">{tip}</TooltipContent>
+                  </Tooltip>
+                ) : (
+                  <span key={i} className="text-foreground/90">
+                    {arg.text}
+                  </span>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="space-y-1.5">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Label htmlFor="owner-name" className="text-xs cursor-help">
-                  --owner-name
-                </Label>
-              </TooltipTrigger>
-              <TooltipContent>Server owner display name</TooltipContent>
-            </Tooltip>
-            <Input
-              id="owner-name"
-              value={form.ownerName}
-              onChange={(e) => update({ ownerName: e.target.value })}
-              placeholder="Owner name (optional)"
-              className="h-8 font-mono text-xs"
-            />
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <FormRow
+              htmlFor="assets-path"
+              label="--assets"
+              hint="Asset path (default: ..\HytaleAssets)"
+            >
+              <Input
+                id="assets-path"
+                value={form.assetsPath}
+                onChange={(e) => update({ assetsPath: e.target.value })}
+                placeholder="../Assets.zip"
+                className="h-8 font-mono text-xs"
+              />
+            </FormRow>
+            <FormRow htmlFor="auth-mode" label="--auth-mode" hint="Authentication mode">
+              <Select
+                value={form.authMode || "default"}
+                onValueChange={(v) =>
+                  update({ authMode: v === "default" ? "" : (v as ParsedArgs["authMode"]) })
+                }
+              >
+                <SelectTrigger id="auth-mode" className="h-8">
+                  <SelectValue placeholder="Default (authenticated)" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="default">Default (authenticated)</SelectItem>
+                  <SelectItem value="authenticated">authenticated</SelectItem>
+                  <SelectItem value="offline">offline</SelectItem>
+                  <SelectItem value="insecure">insecure</SelectItem>
+                </SelectContent>
+              </Select>
+            </FormRow>
+            <FormRow htmlFor="owner-name" label="--owner-name" hint="Server owner display name">
+              <Input
+                id="owner-name"
+                value={form.ownerName}
+                onChange={(e) => update({ ownerName: e.target.value })}
+                placeholder="Owner name (optional)"
+                className="h-8 font-mono text-xs"
+              />
+            </FormRow>
           </div>
-        </div>
+        </Panel>
 
-        <div id="backup-settings" className="space-y-3 rounded-md border border-border/60 p-3">
-          <Label className="text-xs">Hytale world backups</Label>
-          <p className="text-xs text-muted-foreground -mt-1">
-            Automatic universe/world snapshots. Requires --backup-dir for both scheduled backups and
-            the /backup console command. Defaults: every 30 min, 5 kept, 5 archived.
-          </p>
-          <div className="flex items-center justify-between">
-            <Label className="text-xs font-normal">--backup</Label>
-            <Switch checked={form.backup} onCheckedChange={(c) => update({ backup: c })} />
-          </div>
+        <Panel
+          id="backup-settings"
+          title="Hytale world backups"
+          description="Automatic universe/world snapshots. Requires --backup-dir for both scheduled backups and the /backup console command. Defaults: every 30 min, 5 kept, 5 archived."
+          className="lg:col-span-2"
+        >
+          <SwitchRow
+            id="backup-enabled"
+            label="--backup"
+            mono
+            checked={form.backup}
+            onCheckedChange={(c) => update({ backup: c })}
+          />
           {form.backup && (
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Label htmlFor="backup-dir" className="text-xs cursor-help">
-                      --backup-dir
-                    </Label>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    Required for /backup. Path relative to Server/ folder.
-                  </TooltipContent>
-                </Tooltip>
+              <FormRow
+                htmlFor="backup-dir"
+                label="--backup-dir"
+                hint="Required for /backup. Path relative to Server/ folder."
+              >
                 <Input
                   id="backup-dir"
                   value={form.backupDir}
@@ -685,16 +780,12 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
                   placeholder="backups"
                   className="h-8 font-mono text-xs"
                 />
-              </div>
-              <div className="space-y-1.5">
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Label htmlFor="backup-frequency" className="text-xs cursor-help">
-                      --backup-frequency
-                    </Label>
-                  </TooltipTrigger>
-                  <TooltipContent>Minutes between backups (default: 30)</TooltipContent>
-                </Tooltip>
+              </FormRow>
+              <FormRow
+                htmlFor="backup-frequency"
+                label="--backup-frequency"
+                hint="Minutes between backups (default: 30)"
+              >
                 <Input
                   id="backup-frequency"
                   type="number"
@@ -703,16 +794,12 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
                   onChange={(e) => update({ backupFrequency: e.target.value })}
                   className="h-8"
                 />
-              </div>
-              <div className="space-y-1.5">
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Label htmlFor="backup-max-count" className="text-xs cursor-help">
-                      --backup-max-count
-                    </Label>
-                  </TooltipTrigger>
-                  <TooltipContent>Max backups to keep (default: 5)</TooltipContent>
-                </Tooltip>
+              </FormRow>
+              <FormRow
+                htmlFor="backup-max-count"
+                label="--backup-max-count"
+                hint="Max backups to keep (default: 5)"
+              >
                 <Input
                   id="backup-max-count"
                   type="number"
@@ -721,16 +808,12 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
                   onChange={(e) => update({ backupMaxCount: e.target.value })}
                   className="h-8"
                 />
-              </div>
-              <div className="space-y-1.5">
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Label htmlFor="backup-archive-max-count" className="text-xs cursor-help">
-                      --backup-archive-max-count
-                    </Label>
-                  </TooltipTrigger>
-                  <TooltipContent>Max archived backups (default: 5)</TooltipContent>
-                </Tooltip>
+              </FormRow>
+              <FormRow
+                htmlFor="backup-archive-max-count"
+                label="--backup-archive-max-count"
+                hint="Max archived backups (default: 5)"
+              >
                 <Input
                   id="backup-archive-max-count"
                   type="number"
@@ -739,269 +822,103 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
                   onChange={(e) => update({ backupArchiveMaxCount: e.target.value })}
                   className="h-8"
                 />
-              </div>
+              </FormRow>
             </div>
           )}
-        </div>
+        </Panel>
+      </div>
 
-        <button
-          type="button"
-          onClick={() => setAdvancedOpen(!advancedOpen)}
-          className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground py-1"
-        >
-          {advancedOpen ? (
-            <ChevronDown className="h-3.5 w-3.5" />
-          ) : (
-            <ChevronRight className="h-3.5 w-3.5" />
-          )}
-          Advanced
-        </button>
+      <button
+        type="button"
+        onClick={() => setAdvancedOpen(!advancedOpen)}
+        aria-expanded={advancedOpen}
+        className="flex items-center gap-1.5 rounded-sm py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {advancedOpen ? (
+          <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+        ) : (
+          <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+        )}
+        Advanced
+      </button>
 
-        {advancedOpen && (
-          <div className="space-y-3 rounded-md border border-border/60 p-3">
-            <p className="text-xs text-muted-foreground">
-              Rarely used options. Changes apply after restart.
-            </p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="flex items-center justify-between">
-                    <Label htmlFor="allow-op" className="text-xs font-normal cursor-help">
-                      --allow-op
-                    </Label>
-                    <Switch
-                      id="allow-op"
-                      checked={form.allowOp}
-                      onCheckedChange={(c) => update({ allowOp: c })}
-                    />
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent>
-                  Allow /op self in server console to grant operator status
-                </TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-normal cursor-help">--help</Label>
-                    <Switch checked={form.help} onCheckedChange={(c) => update({ help: c })} />
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent>
-                  Print help and exit (useful for viewing all options)
-                </TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-normal cursor-help">--bare</Label>
-                    <Switch checked={form.bare} onCheckedChange={(c) => update({ bare: c })} />
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent>
-                  Run without loading worlds, binding ports, or creating directories
-                </TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-normal cursor-help">--singleplayer</Label>
-                    <Switch
-                      checked={form.singleplayer}
-                      onCheckedChange={(c) => update({ singleplayer: c })}
-                    />
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent>Singleplayer mode</TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-normal cursor-help">--skip-mod-validation</Label>
-                    <Switch
-                      checked={form.skipModValidation}
-                      onCheckedChange={(c) => update({ skipModValidation: c })}
-                    />
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent>Skip mod validation to allow boot even if one fails</TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-normal cursor-help">
-                      --disable-asset-compare
-                    </Label>
-                    <Switch
-                      checked={form.disableAssetCompare}
-                      onCheckedChange={(c) => update({ disableAssetCompare: c })}
-                    />
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent>Disable asset comparison</TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-normal cursor-help">--disable-cpb-build</Label>
-                    <Switch
-                      checked={form.disableCpbBuild}
-                      onCheckedChange={(c) => update({ disableCpbBuild: c })}
-                    />
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent>Disable compact prefab buffer building</TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-normal cursor-help">
-                      --disable-file-watcher
-                    </Label>
-                    <Switch
-                      checked={form.disableFileWatcher}
-                      onCheckedChange={(c) => update({ disableFileWatcher: c })}
-                    />
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent>Disable file watching</TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-normal cursor-help">--disable-sentry</Label>
-                    <Switch
-                      checked={form.disableSentry}
-                      onCheckedChange={(c) => update({ disableSentry: c })}
-                    />
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent>Disable Sentry error reporting</TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-normal cursor-help">--event-debug</Label>
-                    <Switch
-                      checked={form.eventDebug}
-                      onCheckedChange={(c) => update({ eventDebug: c })}
-                    />
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent>Enable event debugging</TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-normal cursor-help">--validate-assets</Label>
-                    <Switch
-                      checked={form.validateAssets}
-                      onCheckedChange={(c) => update({ validateAssets: c })}
-                    />
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent>Exit with error if assets are invalid</TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-normal cursor-help">--validate-prefabs</Label>
-                    <Switch
-                      checked={form.validatePrefabs}
-                      onCheckedChange={(c) => update({ validatePrefabs: c })}
-                    />
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent>Exit with error if prefabs are invalid</TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-normal cursor-help">--validate-world-gen</Label>
-                    <Switch
-                      checked={form.validateWorldGen}
-                      onCheckedChange={(c) => update({ validateWorldGen: c })}
-                    />
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent>Exit with error if default world gen is invalid</TooltipContent>
-              </Tooltip>
+      {advancedOpen && (
+        <div className="space-y-4">
+          <Panel
+            title="Advanced flags"
+            description="Rarely used options. Changes apply after restart."
+          >
+            <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+              {ADVANCED_FLAGS.map((f) => (
+                <SwitchRow
+                  key={f.key}
+                  id={`adv-${f.flag.slice(2)}`}
+                  label={f.flag}
+                  hint={f.tip}
+                  mono
+                  checked={form[f.key]}
+                  onCheckedChange={(c) => update({ [f.key]: c } as Partial<ParsedArgs>)}
+                />
+              ))}
             </div>
-            <div className="border-t border-border/60 pt-3 mt-3">
-              <div className="space-y-2 pb-3 border-b border-border/60">
-                <Label className="text-xs font-medium">Token passthrough (automated auth)</Label>
-                <p className="text-xs text-muted-foreground -mt-1">
-                  For headless/automated deployments. Use all three together to skip manual OAuth.
-                </p>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Label htmlFor="owner-uuid" className="text-xs cursor-help">
-                          --owner-uuid
-                        </Label>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        Profile UUID. Must match the profile that created the tokens.
-                      </TooltipContent>
-                    </Tooltip>
-                    <Input
-                      id="owner-uuid"
-                      value={form.ownerUuid}
-                      onChange={(e) => update({ ownerUuid: e.target.value })}
-                      placeholder="Profile UUID"
-                      className="h-8 font-mono text-xs"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Label htmlFor="session-token" className="text-xs cursor-help">
-                          --session-token
-                        </Label>
-                      </TooltipTrigger>
-                      <TooltipContent>Pre-generated game session token</TooltipContent>
-                    </Tooltip>
-                    <Input
-                      id="session-token"
-                      type="password"
-                      value={form.sessionToken}
-                      onChange={(e) => update({ sessionToken: e.target.value })}
-                      placeholder="Session token"
-                      className="h-8 font-mono text-xs"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Label htmlFor="identity-token" className="text-xs cursor-help">
-                          --identity-token
-                        </Label>
-                      </TooltipTrigger>
-                      <TooltipContent>Pre-generated identity token</TooltipContent>
-                    </Tooltip>
-                    <Input
-                      id="identity-token"
-                      type="password"
-                      value={form.identityToken}
-                      onChange={(e) => update({ identityToken: e.target.value })}
-                      placeholder="Identity token"
-                      className="h-8 font-mono text-xs"
-                    />
-                  </div>
-                </div>
-              </div>
+          </Panel>
+
+          <Panel
+            title="Token passthrough (automated auth)"
+            description="For headless/automated deployments. Use all three together to skip manual OAuth."
+          >
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              <FormRow
+                htmlFor="owner-uuid"
+                label="--owner-uuid"
+                hint="Profile UUID. Must match the profile that created the tokens."
+              >
+                <Input
+                  id="owner-uuid"
+                  value={form.ownerUuid}
+                  onChange={(e) => update({ ownerUuid: e.target.value })}
+                  placeholder="Profile UUID"
+                  className="h-8 font-mono text-xs"
+                />
+              </FormRow>
+              <FormRow
+                htmlFor="session-token"
+                label="--session-token"
+                hint="Pre-generated game session token"
+              >
+                <Input
+                  id="session-token"
+                  type="password"
+                  value={form.sessionToken}
+                  onChange={(e) => update({ sessionToken: e.target.value })}
+                  placeholder="Session token"
+                  className="h-8 font-mono text-xs"
+                />
+              </FormRow>
+              <FormRow
+                htmlFor="identity-token"
+                label="--identity-token"
+                hint="Pre-generated identity token"
+              >
+                <Input
+                  id="identity-token"
+                  type="password"
+                  value={form.identityToken}
+                  onChange={(e) => update({ identityToken: e.target.value })}
+                  placeholder="Identity token"
+                  className="h-8 font-mono text-xs"
+                />
+              </FormRow>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2 pt-3">
-              <div className="space-y-1.5">
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Label htmlFor="boot-command" className="text-xs cursor-help">
-                      --boot-command
-                    </Label>
-                  </TooltipTrigger>
-                  <TooltipContent>Run command on boot (executed synchronously)</TooltipContent>
-                </Tooltip>
+          </Panel>
+
+          <Panel title="Paths & custom arguments">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              <FormRow
+                htmlFor="boot-command"
+                label="--boot-command"
+                hint="Run command on boot (executed synchronously)"
+              >
                 <Input
                   id="boot-command"
                   value={form.bootCommand}
@@ -1009,11 +926,8 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
                   placeholder="Command"
                   className="h-8 font-mono text-xs"
                 />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="early-plugins" className="text-xs">
-                  --early-plugins
-                </Label>
+              </FormRow>
+              <FormRow htmlFor="early-plugins" label="--early-plugins">
                 <Input
                   id="early-plugins"
                   value={form.earlyPlugins}
@@ -1021,11 +935,8 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
                   placeholder="Path"
                   className="h-8 font-mono text-xs"
                 />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="mods" className="text-xs">
-                  --mods
-                </Label>
+              </FormRow>
+              <FormRow htmlFor="mods" label="--mods">
                 <Input
                   id="mods"
                   value={form.mods}
@@ -1033,11 +944,8 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
                   placeholder="Additional mods directory"
                   className="h-8 font-mono text-xs"
                 />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="universe" className="text-xs">
-                  --universe
-                </Label>
+              </FormRow>
+              <FormRow htmlFor="universe" label="--universe">
                 <Input
                   id="universe"
                   value={form.universe}
@@ -1045,11 +953,8 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
                   placeholder="Path"
                   className="h-8 font-mono text-xs"
                 />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="world-gen" className="text-xs">
-                  --world-gen
-                </Label>
+              </FormRow>
+              <FormRow htmlFor="world-gen" label="--world-gen">
                 <Input
                   id="world-gen"
                   value={form.worldGen}
@@ -1057,16 +962,12 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
                   placeholder="World gen directory"
                   className="h-8 font-mono text-xs"
                 />
-              </div>
-              <div className="space-y-1.5">
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Label htmlFor="transport" className="text-xs cursor-help">
-                      -t, --transport
-                    </Label>
-                  </TooltipTrigger>
-                  <TooltipContent>Transport type (default: QUIC)</TooltipContent>
-                </Tooltip>
+              </FormRow>
+              <FormRow
+                htmlFor="transport"
+                label="-t, --transport"
+                hint="Transport type (default: QUIC)"
+              >
                 <Input
                   id="transport"
                   value={form.transport}
@@ -1074,16 +975,12 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
                   placeholder="QUIC"
                   className="h-8 font-mono text-xs"
                 />
-              </div>
-              <div className="space-y-1.5">
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Label htmlFor="force-network-flush" className="text-xs cursor-help">
-                      --force-network-flush
-                    </Label>
-                  </TooltipTrigger>
-                  <TooltipContent>Force network flush (default: true)</TooltipContent>
-                </Tooltip>
+              </FormRow>
+              <FormRow
+                htmlFor="force-network-flush"
+                label="--force-network-flush"
+                hint="Force network flush (default: true)"
+              >
                 <Input
                   id="force-network-flush"
                   value={form.forceNetworkFlush}
@@ -1091,27 +988,30 @@ const ServerSettingsEditorBase = forwardRef(function ServerSettingsEditor(
                   placeholder="true"
                   className="h-8 font-mono text-xs"
                 />
-              </div>
+              </FormRow>
+              <FormRow htmlFor="custom-args" label="Custom arguments" className="xl:col-span-2">
+                <Input
+                  id="custom-args"
+                  value={form.customRaw}
+                  onChange={(e) => update({ customRaw: e.target.value })}
+                  placeholder="e.g. --some-arg value"
+                  className="h-8 font-mono text-xs"
+                />
+              </FormRow>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="custom-args" className="text-xs">
-                Custom arguments
-              </Label>
-              <Input
-                id="custom-args"
-                value={form.customRaw}
-                onChange={(e) => update({ customRaw: e.target.value })}
-                placeholder="e.g. --some-arg value"
-                className="h-8 font-mono text-xs"
-              />
-            </div>
-          </div>
-        )}
-      </div>
+          </Panel>
+        </div>
+      )}
 
       {!noFooter && (
-        <div className="flex items-center justify-between pt-1">
-          <span className="text-xs text-muted-foreground">
+        <div className="flex items-center justify-between gap-3 pt-1">
+          <span
+            className={cn(
+              "text-xs",
+              saveMsg.startsWith("Error") ? "text-destructive" : "text-muted-foreground",
+            )}
+            role="status"
+          >
             {saveMsg || "Changes apply after restart"}
           </span>
           <Button

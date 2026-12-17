@@ -314,18 +314,18 @@ export function ServerView({
       </div>
 
       {installed && nitradoPluginUpdatePending && (
-        <div className="mx-6 mb-3 rounded-lg border border-amber-500/50 bg-amber-500/15 px-4 py-3 text-sm">
+        <div className="mx-6 mb-3 rounded-lg border border-status-busy/50 bg-status-busy/10 px-4 py-3 text-sm">
           <div className="flex flex-wrap items-start gap-2">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-busy" />
             <div className="min-w-0 flex-1 space-y-2">
-              <p className="font-medium text-amber-100">
+              <p className="font-medium text-foreground">
                 Nitrado WebServer / Query plugin update available
               </p>
               <p className="text-muted-foreground">
                 Stop the server, then update from{" "}
                 <button
                   type="button"
-                  className="font-medium text-foreground underline decoration-amber-400/80 underline-offset-2 hover:text-amber-100"
+                  className="font-medium text-foreground underline decoration-status-busy/80 underline-offset-2 hover:text-status-busy"
                   onClick={() => onNavigate?.("mods")}
                 >
                   Mods
@@ -333,7 +333,7 @@ export function ServerView({
                 or see all pending items on{" "}
                 <button
                   type="button"
-                  className="font-medium text-foreground underline decoration-amber-400/80 underline-offset-2 hover:text-amber-100"
+                  className="font-medium text-foreground underline decoration-status-busy/80 underline-offset-2 hover:text-status-busy"
                   onClick={() => onNavigate?.("updates")}
                 >
                   Updates

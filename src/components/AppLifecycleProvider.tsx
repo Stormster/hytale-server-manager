@@ -1,5 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  Download,
+  LoaderCircle,
+  type LucideIcon,
+  Power,
+  RotateCw,
+  TriangleAlert,
+} from "lucide-react";
+import {
   createContext,
   type ReactNode,
   useCallback,
@@ -57,6 +65,7 @@ import {
   mergeActivity,
   type ServerActivity,
 } from "@/lib/serverActivity";
+import { cn } from "@/lib/utils";
 
 type AppLifecycleContextValue = {
   /** Restart the manager app (prompts if game servers are running). */
@@ -394,20 +403,21 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
           if (!open) setStopAllPrompt(null);
         }}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Stop all servers?</DialogTitle>
-            <DialogDescription asChild>
-              <div className="space-y-2">
-                <p>{describeActivity(stopAllPrompt ?? IDLE)}.</p>
-                <p className="text-xs">
-                  Players will be disconnected. Each server gets time to save its world first. The
-                  manager keeps running.
-                </p>
-              </div>
-            </DialogDescription>
+        <DialogContent className="max-w-xl gap-0 overflow-hidden p-0">
+          <DialogHeader className="flex-row items-center gap-3 p-5 pb-4 text-left">
+            <IconTile icon={Power} tone="warning" />
+            <DialogTitle className="text-xl">Stop all servers?</DialogTitle>
           </DialogHeader>
-          <DialogFooter>
+          <DialogDescription asChild>
+            <div className="space-y-3 px-5 pb-5 text-sm">
+              <Callout>{describeActivity(stopAllPrompt ?? IDLE)}.</Callout>
+              <p className="text-muted-foreground">
+                Players will be disconnected. Each server gets time to save its world first. The
+                manager keeps running.
+              </p>
+            </div>
+          </DialogDescription>
+          <DialogFooter className="border-t border-border bg-background/40 px-5 py-3">
             <Button variant="outline" onClick={() => setStopAllPrompt(null)}>
               Cancel
             </Button>
@@ -421,46 +431,51 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
           if (!open && !busy && phase !== "stopping") closeDialog();
         }}
       >
-        <DialogContent hideClose={busy}>
+        <DialogContent hideClose={busy} className="max-w-xl gap-0 overflow-hidden p-0">
           {waiting && lifecycleAction ? (
             <>
-              <DialogHeader>
-                <DialogTitle>
+              <DialogHeader className="flex-row items-center gap-3 p-5 pb-4 text-left">
+                <IconTile
+                  icon={phase === "stopping" ? LoaderCircle : TriangleAlert}
+                  tone={phase === "stopping" ? "busy" : "warning"}
+                  spin={phase === "stopping"}
+                />
+                <DialogTitle className="text-xl">
                   {phase === "stopping"
                     ? `${actionGerund} manager…`
                     : phase === "timed_out"
                       ? "Servers haven't stopped"
                       : "Can't reach the manager's backend"}
                 </DialogTitle>
-                <DialogDescription asChild>
-                  <div className="space-y-2">
-                    {phase === "stopping" ? (
-                      <p>
-                        Waiting for your servers to save their worlds and shut down. The manager{" "}
-                        {lifecycleAction === "restart" ? "restarts" : "closes"} as soon as they have
-                        stopped. If you keep the manager open, they still finish stopping.
-                      </p>
-                    ) : phase === "timed_out" ? (
-                      <p>
-                        These servers are still running after their full shutdown time. You can keep
-                        waiting, or force them to stop.
-                      </p>
-                    ) : (
-                      <p>
-                        The manager can't confirm that your servers have stopped. {actionGerund}{" "}
-                        anyway may cut a world save short.
-                      </p>
-                    )}
-                    <StopProgressList progress={progress} />
-                    {phase !== "unreachable" ? (
-                      <p className="text-xs">
-                        Force stopping skips the world save and can lose recent progress.
-                      </p>
-                    ) : null}
-                  </div>
-                </DialogDescription>
               </DialogHeader>
-              <DialogFooter>
+              <DialogDescription asChild>
+                <div className="space-y-3 px-5 pb-5 text-sm text-muted-foreground">
+                  {phase === "stopping" ? (
+                    <p>
+                      Waiting for your servers to save their worlds and shut down. The manager{" "}
+                      {lifecycleAction === "restart" ? "restarts" : "closes"} as soon as they have
+                      stopped. If you keep the manager open, they still finish stopping.
+                    </p>
+                  ) : phase === "timed_out" ? (
+                    <p>
+                      These servers are still running after their full shutdown time. You can keep
+                      waiting, or force them to stop.
+                    </p>
+                  ) : (
+                    <p>
+                      The manager can't confirm that your servers have stopped. {actionGerund}{" "}
+                      anyway may cut a world save short.
+                    </p>
+                  )}
+                  <StopProgressList progress={progress} />
+                  {phase !== "unreachable" ? (
+                    <p className="text-xs">
+                      Force stopping skips the world save and can lose recent progress.
+                    </p>
+                  ) : null}
+                </div>
+              </DialogDescription>
+              <DialogFooter className="border-t border-border bg-background/40 px-5 py-3">
                 {phase === "stopping" ? (
                   <Button
                     variant="outline"
@@ -506,11 +521,17 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
             </>
           ) : (
             <>
-              <DialogHeader>
-                <DialogTitle>{title}</DialogTitle>
-                <DialogDescription asChild>
-                  <div className="space-y-2">
-                    <p>{describeActivity(activity)}.</p>
+              <DialogHeader className="flex-row items-center gap-3 p-5 pb-4 text-left">
+                <IconTile
+                  icon={isUpdate ? Download : dialog?.action === "restart" ? RotateCw : Power}
+                  tone="update"
+                />
+                <DialogTitle className="text-xl">{title}</DialogTitle>
+              </DialogHeader>
+              <DialogDescription asChild>
+                <div className="space-y-3 px-5 pb-5 text-sm">
+                  <Callout>{describeActivity(activity)}.</Callout>
+                  <div className="space-y-2 text-muted-foreground">
                     {activity.running > 0 ? (
                       <p>
                         {actionGerund} the manager will safely shut{" "}
@@ -537,9 +558,9 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
                       prefer.
                     </p>
                   </div>
-                </DialogDescription>
-              </DialogHeader>
-              <DialogFooter>
+                </div>
+              </DialogDescription>
+              <DialogFooter className="border-t border-border bg-background/40 px-5 py-3">
                 <Button variant="outline" onClick={closeDialog} disabled={busy}>
                   Cancel
                 </Button>
@@ -555,12 +576,49 @@ export function AppLifecycleProvider({ children }: { children: ReactNode }) {
   );
 }
 
+const TILE_TONE = {
+  update: "text-status-update",
+  busy: "text-status-busy",
+  warning: "text-status-busy",
+} as const;
+
+/** Icon tile that leads a dialog header (same look as the self-update dialog). */
+function IconTile({
+  icon: Icon,
+  tone,
+  spin,
+}: {
+  icon: LucideIcon;
+  tone: keyof typeof TILE_TONE;
+  spin?: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-border bg-background",
+        TILE_TONE[tone],
+      )}
+    >
+      <Icon className={cn("h-5 w-5", spin && "motion-safe:animate-spin")} aria-hidden="true" />
+    </div>
+  );
+}
+
+/** Bordered lead line that states what is running right now. */
+function Callout({ children }: { children: ReactNode }) {
+  return (
+    <p className="rounded-md border border-border bg-background px-3 py-2.5 font-semibold text-foreground">
+      {children}
+    </p>
+  );
+}
+
 /** Which servers are still up while the manager waits for them to stop. */
 function StopProgressList({ progress }: { progress: StopProgress | null }) {
   if (!progress) return null;
   const stopping = new Map(progress.stopping.map((s) => [s.name, s]));
   return (
-    <ul className="space-y-1 rounded-md border bg-muted/40 px-3 py-2 text-sm text-foreground">
+    <ul className="space-y-1 rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground">
       {progress.remaining.map((name) => {
         const s = stopping.get(name);
         return (

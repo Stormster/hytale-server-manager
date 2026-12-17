@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Download, Folder, FolderOpen, Pencil, Wrench } from "lucide-react";
+import { Download, Folder, FolderOpen, Info, KeyRound, Pencil, Server, Wrench } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, subscribeSSE } from "@/api/client";
@@ -11,9 +11,12 @@ import { useSettings, useUpdateSettings } from "@/api/hooks/useSettings";
 import type { AppInfo } from "@/api/types";
 import { AuthFlowDisplay } from "@/components/AuthFlowDisplay";
 import { BackgroundStartupSettings } from "@/components/BackgroundStartupSettings";
+import { FormRow } from "@/components/common/FormRow";
+import { PageHeader } from "@/components/common/PageHeader";
+import { SectionHeader } from "@/components/common/SectionHeader";
 import { InfoRow } from "@/components/InfoRow";
+import { StatusIndicator } from "@/components/StatusIndicator";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -21,7 +24,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { buildSignInUrl, parseAuthOutput } from "@/lib/authOutput";
 import { openExternalUrl } from "@/lib/openUrl";
@@ -219,265 +222,281 @@ export function SettingsView() {
     );
   }, [fetchingDownloader, queryClient]);
 
+  const PANEL = "space-y-4 rounded-lg border border-border bg-card px-4 py-4";
+
   return (
     <div className="flex h-full flex-col">
       <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-4xl space-y-6 px-6 py-8">
-          <h2 className="text-xl font-bold">Settings</h2>
+        <div className="space-y-5 px-6 py-6">
+          <PageHeader title="Settings" />
 
-          {/* Current instance card */}
-          {activeInstance && activeInstance !== "None" && (
-            <Card>
-              <CardHeader>
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <CardTitle className="text-lg">{activeInstance}</CardTitle>
-                    <p className="mt-1 text-sm text-muted-foreground">Active server instance</p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleRenameClick}
-                    className="shrink-0"
+          <div className="grid items-start gap-5 xl:grid-cols-2">
+            <div className="space-y-5">
+              {/* Current instance */}
+              {activeInstance && activeInstance !== "None" && (
+                <section aria-labelledby="settings-instance-heading" className={PANEL}>
+                  <SectionHeader
+                    icon={Server}
+                    trailing={
+                      <Button variant="outline" size="sm" onClick={handleRenameClick}>
+                        <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                        Rename
+                      </Button>
+                    }
                   >
-                    <Pencil className="mr-1.5 h-3.5 w-3.5" />
-                    Rename
-                  </Button>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-5">
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                    Location
-                  </Label>
-                  <div className="flex gap-2">
-                    <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-white/10 bg-muted/20 px-3 py-2.5">
-                      <Folder className="h-4 w-4 shrink-0 text-muted-foreground" />
-                      <span className="truncate text-sm text-foreground">
-                        {instancePath || "—"}
-                      </span>
+                    <span id="settings-instance-heading">Active instance</span>
+                  </SectionHeader>
+                  <p className="text-lg font-bold">{activeInstance}</p>
+                  <FormRow htmlFor="settings-instance-location" label="Location">
+                    <div className="flex gap-2">
+                      <div className="relative min-w-0 flex-1">
+                        <Folder
+                          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        <Input
+                          id="settings-instance-location"
+                          readOnly
+                          value={instancePath || "\u2014"}
+                          className="truncate pl-9"
+                        />
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        onClick={handleOpenInstanceFolder}
+                        title="Open folder"
+                        aria-label="Open folder"
+                        className="shrink-0"
+                      >
+                        <FolderOpen className="h-4 w-4" />
+                      </Button>
                     </div>
+                  </FormRow>
+
+                  {instance && (
+                    <dl className="grid grid-cols-2 gap-4 rounded-md border border-border bg-background px-4 py-3">
+                      <div>
+                        <dt className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                          Version
+                        </dt>
+                        <dd className="mt-0.5 text-sm font-medium tabular-nums">
+                          {instance.installed ? `v${instance.version}` : "Not installed"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                          Channel
+                        </dt>
+                        <dd className="mt-0.5 text-sm font-medium capitalize">
+                          {instance.patchline}
+                        </dd>
+                      </div>
+                    </dl>
+                  )}
+                </section>
+              )}
+
+              {/* Root directory */}
+              <section aria-labelledby="settings-root-heading" className={PANEL}>
+                <SectionHeader icon={Folder}>
+                  <span id="settings-root-heading">Servers root folder</span>
+                </SectionHeader>
+                <FormRow
+                  htmlFor="settings-root"
+                  label="Path"
+                  hint="The directory where all server instances are stored."
+                >
+                  <div className="flex gap-2">
+                    <Input
+                      id="settings-root"
+                      type="text"
+                      value={rootDir}
+                      onChange={(e) => setRootDir(e.target.value)}
+                      className="flex-1"
+                    />
                     <Button
                       variant="outline"
                       size="icon"
-                      onClick={handleOpenInstanceFolder}
-                      title="Open folder"
-                      className="shrink-0"
+                      onClick={handleBrowseRoot}
+                      title="Browse"
+                      aria-label="Browse for folder"
                     >
                       <FolderOpen className="h-4 w-4" />
                     </Button>
                   </div>
-                </div>
+                </FormRow>
+                <Button
+                  size="sm"
+                  onClick={handleSaveRoot}
+                  disabled={rootDir.trim() === currentRoot || updateSettings.isPending}
+                >
+                  {updateSettings.isPending ? "Saving..." : "Save"}
+                </Button>
+              </section>
 
-                {instance && (
-                  <div className="grid grid-cols-2 gap-4 rounded-lg border border-white/10 bg-muted/10 px-4 py-3">
-                    <div>
-                      <Label className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                        Version
-                      </Label>
-                      <p className="mt-0.5 text-sm font-medium">
-                        {instance.installed ? `v${instance.version}` : "Not installed"}
-                      </p>
-                    </div>
-                    <div>
-                      <Label className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                        Channel
-                      </Label>
-                      <p className="mt-0.5 text-sm font-medium capitalize">{instance.patchline}</p>
-                    </div>
+              {/* Nitrado plugins troubleshooting */}
+              {activeInstance && (
+                <section aria-labelledby="settings-nitrado-heading" className={PANEL}>
+                  <SectionHeader icon={Wrench}>
+                    <span id="settings-nitrado-heading">Nitrado plugins</span>
+                  </SectionHeader>
+                  <p className="text-sm text-muted-foreground">
+                    Fix common issues with Nitrado WebServer and Query plugins.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={handleEnsureWebserverPort}
+                      disabled={running || fixingPort}
+                      className="gap-2"
+                      title="Assign a unique WebServer port. Use when switching instances to avoid port conflicts."
+                    >
+                      <Wrench className="h-4 w-4" />
+                      {fixingPort ? "Updating..." : "Fix port conflict"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={handleEnsureQueryPermissions}
+                      disabled={fixingPerms}
+                      className="gap-2"
+                      title="Add nitrado.query.web.read.basic to ANONYMOUS. Restart the server for changes to apply."
+                    >
+                      {fixingPerms ? "Updating..." : "Fix player count"}
+                    </Button>
                   </div>
-                )}
-              </CardContent>
-            </Card>
-          )}
+                </section>
+              )}
+            </div>
 
-          {/* Root directory card */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Servers Root Folder</CardTitle>
-              <p className="text-sm text-muted-foreground">
-                The directory where all server instances are stored.
-              </p>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="space-y-2">
-                <Label htmlFor="settings-root">Path</Label>
-                <div className="flex gap-2">
-                  <input
-                    id="settings-root"
-                    type="text"
-                    value={rootDir}
-                    onChange={(e) => setRootDir(e.target.value)}
-                    className="flex-1 rounded-md border bg-transparent px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                  />
-                  <Button variant="outline" size="icon" onClick={handleBrowseRoot}>
-                    <FolderOpen className="h-4 w-4" />
+            <div className="space-y-5">
+              {/* Auth */}
+              <section aria-labelledby="settings-auth-heading" className={PANEL}>
+                <SectionHeader icon={KeyRound}>
+                  <span id="settings-auth-heading">Authentication</span>
+                </SectionHeader>
+                <p className="text-sm text-muted-foreground">
+                  Delete stored credentials and re-authenticate with your Hytale account.
+                </p>
+                <StatusIndicator
+                  state={authStatus?.has_credentials ? "running" : "warning"}
+                  label={
+                    authStatus?.has_credentials
+                      ? "Credentials found"
+                      : "No credentials \u2013 auth required"
+                  }
+                  size="md"
+                />
+                <div>
+                  <Button onClick={handleRefreshAuth} disabled={authRunning}>
+                    {authRunning ? "Authenticating..." : "Refresh Auth"}
                   </Button>
                 </div>
-              </div>
-              <Button
-                size="sm"
-                onClick={handleSaveRoot}
-                disabled={rootDir.trim() === currentRoot || updateSettings.isPending}
-              >
-                {updateSettings.isPending ? "Saving..." : "Save"}
-              </Button>
-            </CardContent>
-          </Card>
+                {authLines.length > 0 && (
+                  <AuthFlowDisplay lines={authLines} className="space-y-3" />
+                )}
+              </section>
 
-          {/* Nitrado plugins troubleshooting */}
-          {activeInstance && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Nitrado Plugins</CardTitle>
-                <p className="text-sm text-muted-foreground">
-                  Fix common issues with Nitrado WebServer and Query plugins.
-                </p>
-              </CardHeader>
-              <CardContent className="flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={handleEnsureWebserverPort}
-                  disabled={running || fixingPort}
-                  className="gap-2"
-                  title="Assign a unique WebServer port. Use when switching instances to avoid port conflicts."
-                >
-                  <Wrench className="h-4 w-4" />
-                  {fixingPort ? "Updating..." : "Fix port conflict"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={handleEnsureQueryPermissions}
-                  disabled={fixingPerms}
-                  className="gap-2"
-                  title="Add nitrado.query.web.read.basic to ANONYMOUS. Restart the server for changes to apply."
-                >
-                  {fixingPerms ? "Updating..." : "Fix player count"}
-                </Button>
-              </CardContent>
-            </Card>
-          )}
+              <BackgroundStartupSettings />
 
-          {/* Auth card */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Authentication</CardTitle>
-              <p className="text-sm text-muted-foreground">
-                Delete stored credentials and re-authenticate with your Hytale account.
-              </p>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <p
-                className={`text-sm font-medium ${
-                  authStatus?.has_credentials ? "text-emerald-500" : "text-red-500"
-                }`}
-              >
-                {authStatus?.has_credentials
-                  ? "Credentials found"
-                  : "No credentials \u2013 auth required"}
-              </p>
-              <Button onClick={handleRefreshAuth} disabled={authRunning}>
-                {authRunning ? "Authenticating..." : "Refresh Auth"}
-              </Button>
-              {authLines.length > 0 && <AuthFlowDisplay lines={authLines} className="space-y-3" />}
-            </CardContent>
-          </Card>
+              {/* About */}
+              <section aria-labelledby="settings-about-heading" className={PANEL}>
+                <SectionHeader icon={Info}>
+                  <span id="settings-about-heading">About</span>
+                </SectionHeader>
+                <div className="space-y-1">
+                  <InfoRow
+                    label="Manager version"
+                    value={`v${appInfo?.manager_version ?? "..."}`}
+                  />
+                  <InfoRow
+                    label="Latest version"
+                    value={
+                      managerUpdate
+                        ? managerUpdate.check_failed
+                          ? `Could not check (${managerUpdate.error ?? "network error"})`
+                          : managerUpdate.update_available
+                            ? `v${managerUpdate.latest_version} (update available!)`
+                            : `v${managerUpdate.latest_version} (up to date)`
+                        : "checking..."
+                    }
+                  />
+                  <InfoRow label="Java" value={appInfo ? appInfo.java_version : "..."} />
+                  {appInfo && !appInfo.java_ok && (
+                    <div className="pt-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={handleRecheckJava}
+                        disabled={checkingJava}
+                      >
+                        {checkingJava ? "Checking..." : "Re-check Java"}
+                      </Button>
+                    </div>
+                  )}
+                  <InfoRow
+                    label="Downloader"
+                    value={appInfo ? (appInfo.has_downloader ? "Found" : "Not found") : "..."}
+                  />
+                  {appInfo && !appInfo.has_downloader && (
+                    <div className="pt-2">
+                      <Button
+                        size="sm"
+                        onClick={handleFetchDownloader}
+                        disabled={fetchingDownloader}
+                        className="gap-1.5"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        {fetchingDownloader ? "Downloading..." : "Download Hytale downloader"}
+                      </Button>
+                    </div>
+                  )}
+                </div>
 
-          <BackgroundStartupSettings />
-
-          {/* About card */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">About</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              <InfoRow label="Manager version" value={`v${appInfo?.manager_version ?? "..."}`} />
-              <InfoRow
-                label="Latest version"
-                value={
-                  managerUpdate
-                    ? managerUpdate.check_failed
-                      ? `Could not check (${managerUpdate.error ?? "network error"})`
-                      : managerUpdate.update_available
-                        ? `v${managerUpdate.latest_version} (update available!)`
-                        : `v${managerUpdate.latest_version} (up to date)`
-                    : "checking..."
-                }
-              />
-              <InfoRow label="Java" value={appInfo ? appInfo.java_version : "..."} />
-              {appInfo && !appInfo.java_ok && (
-                <div className="pt-2">
+                <div>
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={handleRecheckJava}
-                    disabled={checkingJava}
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const data = await api<Record<string, unknown>>("/api/debug/diagnostics");
+                        const blob = new Blob([JSON.stringify(data, null, 2)], {
+                          type: "application/json",
+                        });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = `hsm-diagnostics-${Date.now()}.json`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                        toast.success("Diagnostics exported");
+                      } catch (e) {
+                        toast.error((e as Error).message);
+                      }
+                    }}
                   >
-                    {checkingJava ? "Checking..." : "Re-check Java"}
+                    Export diagnostic logs
                   </Button>
                 </div>
-              )}
-              <InfoRow
-                label="Downloader"
-                value={appInfo ? (appInfo.has_downloader ? "Found" : "Not found") : "..."}
-              />
-              {appInfo && !appInfo.has_downloader && (
-                <div className="pt-2">
-                  <Button
-                    size="sm"
-                    onClick={handleFetchDownloader}
-                    disabled={fetchingDownloader}
-                    className="gap-1.5"
+
+                <Separator />
+
+                <p className="text-xs text-muted-foreground">
+                  <a
+                    href="https://github.com/Stormster/hytale-server-manager/issues"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-foreground hover:underline"
                   >
-                    <Download className="h-3.5 w-3.5" />
-                    {fetchingDownloader ? "Downloading..." : "Download Hytale downloader"}
-                  </Button>
-                </div>
-              )}
-
-              <div className="pt-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      const data = await api<Record<string, unknown>>("/api/debug/diagnostics");
-                      const blob = new Blob([JSON.stringify(data, null, 2)], {
-                        type: "application/json",
-                      });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement("a");
-                      a.href = url;
-                      a.download = `hsm-diagnostics-${Date.now()}.json`;
-                      a.click();
-                      URL.revokeObjectURL(url);
-                      toast.success("Diagnostics exported");
-                    } catch (e) {
-                      toast.error((e as Error).message);
-                    }
-                  }}
-                >
-                  Export diagnostic logs
-                </Button>
-              </div>
-
-              <Separator className="my-3" />
-
-              <p className="text-xs text-muted-foreground">
-                <a
-                  href="https://github.com/Stormster/hytale-server-manager/issues"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-foreground hover:underline"
-                >
-                  Report issues on GitHub
-                </a>
-              </p>
-            </CardContent>
-          </Card>
+                    Report issues on GitHub
+                  </a>
+                </p>
+              </section>
+            </div>
+          </div>
 
           {/* Rename instance dialog */}
           <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
@@ -486,19 +505,19 @@ export function SettingsView() {
                 <DialogTitle>Rename Instance</DialogTitle>
               </DialogHeader>
               <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="instance-rename-input">Name</Label>
-                  <input
+                <FormRow htmlFor="instance-rename-input" label="Name">
+                  <Input
                     id="instance-rename-input"
                     type="text"
                     value={renameValue}
                     onChange={(e) => setRenameValue(e.target.value)}
                     placeholder="My Survival Server"
-                    className="w-full rounded-md border bg-transparent px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
                   />
-                </div>
+                </FormRow>
                 {renameInstance.isError && (
-                  <p className="text-sm text-red-500">{(renameInstance.error as Error).message}</p>
+                  <p className="text-sm text-destructive">
+                    {(renameInstance.error as Error).message}
+                  </p>
                 )}
                 <DialogFooter>
                   <Button variant="outline" onClick={() => setRenameOpen(false)}>
