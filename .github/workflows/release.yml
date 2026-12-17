@@ -138,6 +138,12 @@ jobs:
           set -euo pipefail
           notes_file="release-notes/$VERSION.md"
           notes=""
+          # A symlink could point the notes (and so the draft and latest.json) at
+          # any file on the runner.
+          if [ -L release-notes ] || [ -L "$notes_file" ]; then
+            echo "::error::$notes_file (or release-notes/) is a symlink. Commit the notes as a regular file."
+            exit 1
+          fi
           if [ -f "$notes_file" ]; then
             # $(...) drops trailing newlines; printf adds exactly one back below.
             notes="$(tr -d '\r' < "$notes_file")"
@@ -169,7 +175,7 @@ jobs:
             # Best effort: the "Full Changelog" compare link from GitHub's
             # generated notes. If that call fails the link is left out.
             changelog="$(gh api -X POST "repos/$REPO/releases/generate-notes" -f tag_name="$TAG" \
-              --jq '.body | split("\n") | map(sub("\r$"; "")) | map(select(startswith("**Full Changelog**"))) | first // ""' \
+              --jq '.body // "" | split("\n") | map(sub("\r$"; "")) | map(select(startswith("**Full Changelog**"))) | first // ""' \
               2>/dev/null)" || changelog=""
             body="$RUNNER_TEMP/release-body.md"
             if [ -n "$changelog" ]; then
@@ -199,8 +205,10 @@ jobs:
           fi
           echo "release_id=$id" >> "$GITHUB_OUTPUT"
           if [ -z "$notes" ]; then
-            # No file: the draft's (generated) body is the in-app text, as before.
-            notes="$(gh api "repos/$REPO/releases/$id" --jq .body)"
+            # No file: the draft's (generated) body is the in-app text, as before,
+            # minus the VirusTotal section a re-run finds in a reused draft.
+            notes="$(gh api "repos/$REPO/releases/$id" --jq '.body // ""' | tr -d '\r' |
+              sed '/<!-- virustotal:start -->/,/<!-- virustotal:end -->/d')"
           fi
           delim="NOTES_$(openssl rand -hex 8)"
           printf 'notes<<%s\n%s\n%s\n' "$delim" "$notes" "$delim" >> "$GITHUB_OUTPUT"
