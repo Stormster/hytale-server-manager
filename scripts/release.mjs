@@ -17,7 +17,7 @@
  * --generated-notes releases without it (the app then shows GitHub's PR list).
  */
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { copyFileSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -41,6 +41,19 @@ const USAGE =
 /** Repo-relative path of a version's notes file (forward slashes, as git prints it). */
 export function notesPath(version) {
   return `release-notes/${version}.md`;
+}
+
+/**
+ * `argv` with a relative --notes path made absolute against `cwd`, for a
+ * wrapper that runs this script from another directory (scripts/hsm.mjs).
+ * Handles `--notes <path>` and `--notes=<path>`; leaves everything else alone.
+ */
+export function absoluteNotesArgs(argv, cwd) {
+  return argv.map((arg, i) => {
+    if (argv[i - 1] === "--notes" && argv[i - 2] !== "--notes") return resolve(cwd, arg);
+    if (arg.startsWith("--notes=")) return `--notes=${resolve(cwd, arg.slice(8))}`;
+    return arg;
+  });
 }
 
 /** Throws with the usage line on anything it doesn't understand. */
@@ -75,18 +88,49 @@ export function parseReleaseArgs(argv) {
   };
 }
 
-const hasText = (file) => /\S/.test(readFileSync(file, "utf8"));
+/**
+ * The text of a notes file, or throws saying what is wrong with it: missing, a
+ * symlink (it could pull in any file), UTF-16 or binary (NUL bytes), or empty.
+ * `label` names the file in the message.
+ */
+export function readNotes(file, label = file) {
+  let st;
+  try {
+    st = lstatSync(file);
+  } catch {
+    throw new Error(`${label}: no such file (${file}).`);
+  }
+  if (st.isSymbolicLink()) throw new Error(`${label} is a symlink. Use a regular file.`);
+  if (!st.isFile()) throw new Error(`${label}: not a file (${file}).`);
+  const bytes = readFileSync(file);
+  if (bytes.includes(0)) {
+    throw new Error(`${label} contains NUL bytes (UTF-16?). Save it as UTF-8.`);
+  }
+  const text = bytes.toString("utf8");
+  if (!/\S/.test(text)) throw new Error(`${label} is empty. Write the notes first.`);
+  return text;
+}
+/** Like existsSync, but true for a symlink too, even a dangling one. */
+const present = (path) => {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+};
 const samePath = (a, b) =>
   process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
 
 /**
- * Where the release notes for `next` come from. `tracked(path)` says whether git
- * tracks a repo-relative path; `notes` is the --notes value, resolved against `cwd`.
+ * Where the release notes for `next` come from. `tracked(path)` gives git's mode
+ * for a tracked repo-relative path ("100644", "120000" for a symlink) or "" if
+ * untracked; `notes` is the --notes value, resolved against `cwd`.
  *   committed  release-notes/<next>.md is committed: use it as it is
  *   copy       --notes <file>: copy it there and commit it with the bump
  *   own        --notes names that path itself (untracked): commit it with the bump
  *   generated  --generated-notes and no file: GitHub's generated notes
- * Throws with what to do otherwise, and for an empty or whitespace-only file.
+ * Throws with what to do otherwise, and for a file readNotes refuses.
  */
 export function resolveNotes({ root, cwd, next, notes, generatedNotes, tracked }) {
   const target = notesPath(next);
@@ -99,25 +143,30 @@ export function resolveNotes({ root, cwd, next, notes, generatedNotes, tracked }
     `    GitHub's generated list of PR titles).\n` +
     `See release-notes/README.md.`;
   const from = notes === undefined ? null : resolve(cwd, notes);
+  const dir = resolve(root, "release-notes");
+  if (present(dir) && lstatSync(dir).isSymbolicLink()) {
+    throw new Error("release-notes/ is a symlink. Use a regular folder.");
+  }
 
-  if (tracked(target)) {
+  const mode = tracked(target);
+  if (mode) {
     if (from && !samePath(from, abs)) {
       throw new Error(
         `${target} is already committed, so --notes ${notes} would be ignored. ` +
           `Run again without --notes, or change the committed file first.`,
       );
     }
-    if (!hasText(abs)) throw new Error(`${target} is committed but empty. Write the notes first.`);
+    // Git records a symlink as mode 120000 even where the checkout is a plain file.
+    if (mode === "120000")
+      throw new Error(`${target} is committed as a symlink. Commit a regular file.`);
+    readNotes(abs, `${target} (committed)`);
     return { source: "committed", target };
   }
 
   if (from) {
-    if (!existsSync(from) || !statSync(from).isFile()) {
-      throw new Error(`--notes ${notes}: no such file (${from}).`);
-    }
-    if (!hasText(from)) throw new Error(`--notes ${notes} is empty. Write the notes first.`);
+    readNotes(from, `--notes ${notes}`);
     if (samePath(from, abs)) return { source: "own", target, from };
-    if (existsSync(abs)) {
+    if (present(abs)) {
       throw new Error(
         `${target} already exists (not committed) and --notes would overwrite it. ` +
           `Delete it, or pass --notes ${target} to use it.`,
@@ -126,7 +175,7 @@ export function resolveNotes({ root, cwd, next, notes, generatedNotes, tracked }
     return { source: "copy", target, from };
   }
 
-  if (existsSync(abs)) {
+  if (present(abs)) {
     throw new Error(
       `${target} exists but is not committed, so the release would not include it.\n${options}`,
     );
@@ -311,7 +360,7 @@ function main(argv) {
       next,
       notes: args.notes,
       generatedNotes: args.generatedNotes,
-      tracked: (path) => git(["ls-files", "--", path]) !== "",
+      tracked: (path) => git(["ls-files", "--stage", "--", path]).split(" ")[0],
     });
   } catch (e) {
     fail(e.message);

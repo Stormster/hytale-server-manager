@@ -10,15 +10,23 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { bumpVersion, parseReleaseArgs, pushArgs, undoHint } from "../release.mjs";
+import {
+  absoluteNotesArgs,
+  bumpVersion,
+  parseReleaseArgs,
+  pushArgs,
+  undoHint,
+} from "../release.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const VERSION_FILES = [
@@ -69,13 +77,32 @@ function sandbox() {
 }
 
 function release(work, ...args) {
-  // No npm_lifecycle_event: --notes paths resolve against cwd, not an outer INIT_CWD.
+  return releaseWithEnv(work, {}, ...args);
+}
+
+/**
+ * Runs the script with `extra` env on top of a clean one. Without
+ * npm_lifecycle_event, --notes paths resolve against cwd, not an outer INIT_CWD.
+ */
+function releaseWithEnv(work, extra, ...args) {
   const { npm_lifecycle_event, INIT_CWD, ...env } = process.env;
   return spawnSync(process.execPath, [join(work, "scripts", "release.mjs"), ...args], {
     cwd: work,
     encoding: "utf8",
-    env,
+    env: { ...env, ...extra },
   });
+}
+
+/** Make a symlink, or skip the test where the OS doesn't allow it. */
+function symlinkOrSkip(t, target, path, type) {
+  try {
+    symlinkSync(target, path, type);
+    return true;
+  } catch (e) {
+    if (e.code !== "EPERM") throw e;
+    t.skip("symlinks not permitted here");
+    return false;
+  }
 }
 
 const NOTES = "A small fix release.\n\n- Faster start.\n";
@@ -354,7 +381,7 @@ test("an empty or whitespace-only notes file is refused, committed or passed", (
       commitNotes(s, text);
       const c = release(s.work, "patch");
       assert.equal(c.status, 1);
-      assert.match(c.stderr, /is committed but empty/);
+      assert.match(c.stderr, /\(committed\) is empty/);
       assert.equal(git(s.work, "rev-parse", "HEAD"), s.base);
     } finally {
       rmSync(s.dir, { recursive: true, force: true });
@@ -491,6 +518,111 @@ test("after a refused push, the undo removes copied notes; the user's own file i
     for (const cmd of undoCommands(own.stderr)) git(s.work, ...cmd);
     assertUntouched(s);
     assert.equal(readFileSync(notesIn(s), "utf8"), NOTES, "the user's notes are kept");
+  } finally {
+    rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test("absoluteNotesArgs makes only the --notes path absolute", () => {
+  const cwd = resolve("/home/me/notes-dir");
+  assert.deepEqual(absoluteNotesArgs(["patch", "--notes", "n.md", "--dry-run"], cwd), [
+    "patch",
+    "--notes",
+    join(cwd, "n.md"),
+    "--dry-run",
+  ]);
+  assert.deepEqual(absoluteNotesArgs(["--notes=../n.md", "minor"], cwd), [
+    `--notes=${resolve(cwd, "../n.md")}`,
+    "minor",
+  ]);
+  const abs = resolve("/elsewhere/n.md");
+  assert.deepEqual(absoluteNotesArgs(["patch", "--notes", abs], cwd), ["patch", "--notes", abs]);
+  assert.deepEqual(absoluteNotesArgs(["patch", "--generated-notes"], cwd), [
+    "patch",
+    "--generated-notes",
+  ]);
+});
+
+test("under npm, a relative --notes resolves against INIT_CWD (where you typed it)", () => {
+  const s = sandbox();
+  try {
+    notesFile(s); // s.dir/my-notes.md; the script runs with cwd = s.work
+    const npm = { npm_lifecycle_event: "release", INIT_CWD: s.dir };
+    const r = releaseWithEnv(s.work, npm, "patch", "--dry-run", "--notes", "my-notes.md");
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.ok(r.stdout.includes(`copy ${join(s.dir, "my-notes.md")} to`), r.stdout);
+
+    // INIT_CWD only counts for npm's "release" script.
+    const other = { npm_lifecycle_event: "test", INIT_CWD: s.dir };
+    const o = releaseWithEnv(s.work, other, "patch", "--dry-run", "--notes", "my-notes.md");
+    assert.equal(o.status, 1);
+    assert.match(o.stderr, /no such file/);
+    assertUntouched(s);
+  } finally {
+    rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test("a UTF-16 notes file is refused with a hint to save it as UTF-8", () => {
+  const s = sandbox();
+  try {
+    const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(NOTES, "utf16le")]);
+    const r = release(s.work, "patch", "--notes", notesFile(s, utf16));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /contains NUL bytes \(UTF-16\?\)\. Save it as UTF-8/);
+    assertUntouched(s);
+  } finally {
+    rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test("a notes file committed as a symlink is refused, whatever the checkout made of it", () => {
+  const s = sandbox();
+  try {
+    // Mode 120000 in git; a plain file holding the target path where symlinks are off.
+    const blob = execFileSync("git", ["hash-object", "-w", "--stdin"], {
+      cwd: s.work,
+      input: "../../outside.md",
+      encoding: "utf8",
+    }).trim();
+    git(
+      s.work,
+      "update-index",
+      "--add",
+      "--cacheinfo",
+      `120000,${blob},release-notes/${s.next}.md`,
+    );
+    git(s.work, "commit", "-q", "-m", "symlinked notes");
+    git(s.work, "checkout", "--", `release-notes/${s.next}.md`);
+    git(s.work, "push", "-q", "origin", "main");
+    s.base = git(s.work, "rev-parse", "HEAD");
+    const r = release(s.work, "patch");
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /committed as a symlink/);
+    assertUntouched(s);
+  } finally {
+    rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test("a symlinked --notes file or release-notes/ folder is refused", (t) => {
+  const s = sandbox();
+  try {
+    const real = notesFile(s);
+    if (!symlinkOrSkip(t, real, join(s.dir, "link.md"))) return;
+    const r = release(s.work, "patch", "--notes", join(s.dir, "link.md"));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /--notes .*link\.md is a symlink/);
+    assertUntouched(s);
+
+    mkdirSync(join(s.dir, "elsewhere"));
+    if (!symlinkOrSkip(t, join(s.dir, "elsewhere"), join(s.work, "release-notes"), "junction"))
+      return;
+    const d = release(s.work, "patch", "--notes", real);
+    assert.equal(d.status, 1);
+    assert.match(d.stderr, /release-notes\/ is a symlink/);
+    assert.deepEqual(readdirSync(join(s.dir, "elsewhere")), [], "nothing copied through it");
+    assertUntouched(s);
   } finally {
     rmSync(s.dir, { recursive: true, force: true });
   }
