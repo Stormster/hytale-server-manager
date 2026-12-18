@@ -58,33 +58,56 @@ To upgrade everything, add `--upgrade`. Commit the `.in` and `.txt` files togeth
 
 Releases are built by GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)), not on your PC.
 
-1. On an up-to-date `main` with no uncommitted changes, run `npm run release -- patch` (or `minor` / `major`).
+1. Write the release notes for users in `release-notes/X.Y.Z.md` (the version you are about to
+   release; see [`release-notes/README.md`](release-notes/README.md)). Either merge the file to
+   `main` in a PR, or keep it anywhere and pass it to the release script in the next step.
+2. On an up-to-date `main` with no uncommitted changes, run `npm run release -- patch` (or `minor` / `major`),
+   adding `--notes path/to/notes.md` if the notes file is not committed yet.
    - It refuses to run unless you are on `main`, tracked files are unchanged (untracked files are
      fine), and `main` matches `origin/main`.
+   - It needs the notes: `release-notes/X.Y.Z.md` already committed, or `--notes <file>`, which it
+     copies to `release-notes/X.Y.Z.md` and commits with the version bump. It refuses an empty file.
+     `--generated-notes` releases without notes; the app then shows GitHub's generated list of PR titles.
    - It bumps the version in `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`,
      `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` and `backend/config.py`.
    - It commits `Release vX.Y.Z`, tags `vX.Y.Z`, pushes both in one atomic push, and prints the Actions link.
    - If a step fails after the bump, it prints the exact `git` commands that undo it (and, for a
      failed push, the command to retry). Nothing reaches GitHub unless the push succeeds.
-   - Add `--dry-run` to see what it would do without changing anything.
-2. Wait for the **Release** workflow to go green (about 30 minutes; Windows and Linux build one after the other).
+   - Add `--dry-run` to see what it would do, including where the notes come from, without changing anything.
+3. Wait for the **Release** workflow to go green (about 30 minutes; Windows and Linux build one after the other).
    It creates a **draft** release containing:
    - `Hytale.Server.Manager_X.Y.Z_x64-setup.exe` (Windows),
    - `.AppImage` and `.deb` (Linux x86_64),
    - their `.sig` files and `latest.json` (the in-app updater reads these),
-   - generated release notes, plus VirusTotal links once that job finishes.
-3. Open [Releases](https://github.com/Stormster/hytale-server-manager/releases), review the draft
+   - the notes from `release-notes/X.Y.Z.md` followed by GitHub's **Full Changelog** link
+     (or, without the file, GitHub's generated notes and a warning on the run), plus VirusTotal
+     links once that job finishes.
+4. Open [Releases](https://github.com/Stormster/hytale-server-manager/releases), review the draft
    (edit the notes if you like, see below), and click **Publish release**.
    Nobody sees anything until then: the app and `/releases/latest` ignore drafts.
    Never tick **Set as a pre-release**: `/releases/latest` skips pre-releases, so users would not get it.
    Never create a release by hand either: without the workflow's `latest.json` the in-app update check
    fails, and installed copies only show a link to the release page.
 
-About editing the notes: the workflow copies the generated notes into `latest.json` when it
-creates the draft, and the app's **Updates** page shows that copy. Edits you make to the draft
-later change the release page (which the dashboard's **What's new** link opens) but not the in-app text.
-To change the in-app text too, fix the notes before tagging (for example in the PR titles they
-are generated from).
+About editing the notes: the workflow reads `release-notes/X.Y.Z.md` from the tagged commit and
+puts it in `latest.json` (the `notes` field), and the app's **Updates** page shows that copy.
+Edits you make to the draft later change only the GitHub release page (which the app links to
+as **Release notes**), not the in-app text, so get the notes file right before tagging.
+
+To fix the in-app text after tagging, correct `release-notes/X.Y.Z.md` in your checkout and
+replace `latest.json` on the draft before publishing, once the workflow has finished (re-running
+its build jobs writes `latest.json` again). From the repo root, in any shell:
+
+```bash
+gh release download vX.Y.Z --repo Stormster/hytale-server-manager --pattern latest.json
+node scripts/set-update-notes.mjs latest.json release-notes/X.Y.Z.md
+gh release upload vX.Y.Z latest.json --repo Stormster/hytale-server-manager --clobber
+```
+
+The script changes only `notes`, trimmed as the workflow does it, and refuses anything that would
+leave a broken `latest.json` (which would break the update check for everyone once published).
+Delete the downloaded `latest.json` afterwards, edit the draft's text on the release page to
+match, and commit the corrected notes file to `main`.
 
 Once published, installed copies (3.3.0 and later) offer the update in the app within 6 hours,
 or straight away from **Updates → Check for updates**.

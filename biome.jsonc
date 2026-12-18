@@ -11,6 +11,9 @@
       "!**/src-tauri",
       "!**/backend",
       "!**/release",
+      // Release notes reach users as written (4.0.1 and earlier show them as raw text
+      // in the update dialog), so the formatter must not rewrite them.
+      "!release-notes",
       "!package-lock.json"
     ]
   },

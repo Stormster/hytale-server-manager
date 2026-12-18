@@ -8,6 +8,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { config } from "dotenv";
+import { absoluteNotesArgs } from "./release.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const appRoot = join(__dirname, "..");
@@ -62,6 +63,7 @@ Daily
 
 Release
   release patch|minor|major   Bump, commit, tag and push; GitHub Actions builds a draft release
+                              Needs release-notes/X.Y.Z.md (or --notes <file>, --generated-notes)
   build:local         Build an unsigned installer on this machine (no VirusTotal)
   build:local:vt      Same, then scan it with VirusTotal
   bump:patch|minor|major   Bump the version locally only (no commit, tag or push)
@@ -104,7 +106,16 @@ switch (cmd) {
     npmScript("dev:remote");
     break;
   case "release":
-    npmScript("release", rest);
+    // Run the script directly (no npm, no shell): --notes is made absolute here,
+    // because the script runs from the repo root, not from where you typed it,
+    // and a shell would split a path with spaces.
+    runOrExit(
+      process.execPath,
+      [join(__dirname, "release.mjs"), ...absoluteNotesArgs(rest, process.cwd())],
+      {
+        shell: false,
+      },
+    );
     break;
   case "build:local":
   case "build:local:vt":

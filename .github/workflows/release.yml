@@ -101,8 +101,33 @@ jobs:
       release_id: ${{ steps.draft.outputs.release_id }}
       notes: ${{ steps.draft.outputs.notes }}
     steps:
+      # The hand-written notes (release-notes/X.Y.Z.md) come from the tagged
+      # commit: a real release only runs on a vX.Y.Z tag (see prepare), so the
+      # default ref is that tag, the same commit the build job checks out.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
       # One job creates the draft and the builds upload to it by id. Letting each
       # matrix job create it races and can leave two drafts for one tag.
+      #
+      # Notes: the `notes` output becomes latest.json `notes`, the text the app's
+      # update dialog shows. With release-notes/$VERSION.md it is that file alone;
+      # a new draft gets the file plus GitHub's "Full Changelog" link as its body.
+      # Without the file, the draft gets GitHub's generated notes (PR titles) and
+      # `notes` is a copy of them, with a warning. A reused draft (re-run) keeps
+      # its body as it is.
+      #
+      # tauri-action v1.0.0 (pinned below) with a releaseId never writes the
+      # release body: src/index.ts:32 reads releaseBody, and src/index.ts:102 only
+      # creates or updates a release (getOrCreateRelease) when tagName is set and
+      # releaseId is not. With a releaseId, index.ts:128-138 uploads the assets and
+      # passes releaseBody to uploadVersionJSON, which writes it only as latest.json
+      # `notes` (src/upload-version-json.ts:32,52). Even getOrCreateRelease only
+      # rewrites published releases, never drafts (src/create-release.ts:138-149).
+      # So the body set here stays, and the virustotal job's append (read body,
+      # replace its section, PATCH) is the only other writer of it. (Lines are in
+      # the action's src/ at the pinned commit; it runs the dist/ bundle of it.)
       - name: Create or reuse the draft
         id: draft
         env:
@@ -111,6 +136,26 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
+          notes_file="release-notes/$VERSION.md"
+          notes=""
+          # A symlink could point the notes (and so the draft and latest.json) at
+          # any file on the runner.
+          if [ -L release-notes ] || [ -L "$notes_file" ]; then
+            echo "::error::$notes_file (or release-notes/) is a symlink. Commit the notes as a regular file."
+            exit 1
+          fi
+          if [ -f "$notes_file" ]; then
+            # $(...) drops trailing newlines; printf adds exactly one back below.
+            notes="$(tr -d '\r' < "$notes_file")"
+            if ! [[ "$notes" =~ [^[:space:]] ]]; then
+              echo "::warning::$notes_file is empty; treating it as missing."
+              notes=""
+            fi
+          fi
+          if [ -z "$notes" ]; then
+            echo "::warning::No $notes_file in $TAG: the app's update dialog will show the draft's body (GitHub's generated PR list). Add the file before tagging next time (see release-notes/README.md)."
+          fi
+
           # No `| head`: under pipefail a closed pipe could fail the lookup, and a
           # failed lookup must stop the job rather than create a second draft.
           matches="$(gh api --paginate "repos/$REPO/releases?per_page=100" \
@@ -125,27 +170,48 @@ jobs:
               echo "::error::Release $TAG is already published. Bump the version instead of rebuilding a published release."
               exit 1
             fi
-            echo "Reusing draft release $id for $TAG"
+            echo "Reusing draft release $id for $TAG (its body is left as it is)"
+          elif [ -n "$notes" ]; then
+            # Best effort: the "Full Changelog" compare link from GitHub's
+            # generated notes. If that call fails the link is left out.
+            changelog="$(gh api -X POST "repos/$REPO/releases/generate-notes" -f tag_name="$TAG" \
+              --jq '.body // "" | split("\n") | map(sub("\r$"; "")) | map(select(startswith("**Full Changelog**"))) | first // ""' \
+              2>/dev/null)" || changelog=""
+            body="$RUNNER_TEMP/release-body.md"
+            if [ -n "$changelog" ]; then
+              printf '%s\n\n%s\n' "$notes" "$changelog" > "$body"
+            else
+              echo "::notice::Could not get the Full Changelog link; the draft has the notes only."
+              printf '%s\n' "$notes" > "$body"
+            fi
+            id="$(gh api -X POST "repos/$REPO/releases" \
+              -f tag_name="$TAG" \
+              -f name="Hytale Server Manager v$VERSION" \
+              -F body=@"$body" \
+              -F draft=true -F prerelease=false -F generate_release_notes=false \
+              --jq .id)"
+            echo "Created draft release $id for $TAG with $notes_file"
           else
             id="$(gh api -X POST "repos/$REPO/releases" \
               -f tag_name="$TAG" \
               -f name="Hytale Server Manager v$VERSION" \
               -F draft=true -F prerelease=false -F generate_release_notes=true \
               --jq .id)"
-            echo "Created draft release $id for $TAG"
+            echo "Created draft release $id for $TAG with generated notes"
           fi
           if ! [[ "$id" =~ ^[0-9]+$ ]]; then
             echo "::error::Could not get a release id for $TAG (got '$id')."
             exit 1
           fi
           echo "release_id=$id" >> "$GITHUB_OUTPUT"
-          # The generated notes also go into latest.json (shown in the app).
+          if [ -z "$notes" ]; then
+            # No file: the draft's (generated) body is the in-app text, as before,
+            # minus the VirusTotal section a re-run finds in a reused draft.
+            notes="$(gh api "repos/$REPO/releases/$id" --jq '.body // ""' | tr -d '\r' |
+              sed '/<!-- virustotal:start -->/,/<!-- virustotal:end -->/d')"
+          fi
           delim="NOTES_$(openssl rand -hex 8)"
-          {
-            echo "notes<<$delim"
-            gh api "repos/$REPO/releases/$id" --jq .body
-            echo "$delim"
-          } >> "$GITHUB_OUTPUT"
+          printf 'notes<<%s\n%s\n%s\n' "$delim" "$notes" "$delim" >> "$GITHUB_OUTPUT"
 
   # Dry run (workflow_dispatch with dry_run): no `release` environment, so no
   # access to the real signing key. Signs with a throwaway key instead.
