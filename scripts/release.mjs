@@ -50,7 +50,9 @@ export function notesPath(version) {
  */
 export function absoluteNotesArgs(argv, cwd) {
   return argv.map((arg, i) => {
-    if (argv[i - 1] === "--notes" && argv[i - 2] !== "--notes") return resolve(cwd, arg);
+    // A value that looks like a flag is left alone, so parseArgs rejects the missing path.
+    if (argv[i - 1] === "--notes" && argv[i - 2] !== "--notes" && !arg.startsWith("-"))
+      return resolve(cwd, arg);
     if (arg.startsWith("--notes=")) return `--notes=${resolve(cwd, arg.slice(8))}`;
     return arg;
   });

@@ -523,6 +523,12 @@ test("after a refused push, the undo removes copied notes; the user's own file i
   }
 });
 
+test("absoluteNotesArgs leaves a flag after a bare --notes alone", () => {
+  const args = ["patch", "--notes", "--dry-run"];
+  assert.deepEqual(absoluteNotesArgs(args, "/somewhere"), args);
+  assert.throws(() => parseReleaseArgs(args));
+});
+
 test("absoluteNotesArgs makes only the --notes path absolute", () => {
   const cwd = resolve("/home/me/notes-dir");
   assert.deepEqual(absoluteNotesArgs(["patch", "--notes", "n.md", "--dry-run"], cwd), [
