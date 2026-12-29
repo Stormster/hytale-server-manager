@@ -116,6 +116,8 @@ def _get_experimental_addon_update_snapshot() -> dict:
 @router.get("/info")
 def info(refresh_java: bool = False):
     java = get_java_status(refresh=refresh_java)
+    # A rejected update check may disable Pro during this request.
+    addon_update = _get_experimental_addon_update_snapshot()
     try:
         from plugin_loader import experimental_addon_features, experimental_addon_loaded
     except ImportError:
@@ -127,7 +129,6 @@ def info(refresh_java: bool = False):
         feature_flags = settings.get_experimental_addon_feature_flags()
     except Exception:
         feature_flags = {}
-    addon_update = _get_experimental_addon_update_snapshot()
     addon_installed = _is_addon_file_installed()
     try:
         from plugin_loader import get_installed_experimental_addon_version

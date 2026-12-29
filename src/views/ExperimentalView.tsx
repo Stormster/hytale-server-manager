@@ -101,6 +101,21 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
   const hasLicenseInput = Boolean(licenseKey.trim() || savedKeySet);
   const canDownload = savedKeySet && !licenseKey.trim() && !verifyingLicense && !installingFromSite;
 
+  const handleRejection = useCallback(
+    (reason: string) => {
+      if (reason !== "invalid_license" && reason !== "activation_limit") return false;
+      setLicenseVerified(false);
+      setLicenseError(
+        reason === "activation_limit"
+          ? "All five installations are in use. Contact support for an activation reset."
+          : "License invalid or inactive. Check your key or recover it on the website.",
+      );
+      void refetchAppInfo();
+      return true;
+    },
+    [refetchAppInfo],
+  );
+
   /** Call verify API and update licenseVerified state. Returns true if valid. */
   const runVerify = useCallback(
     async (explicitKey?: string): Promise<boolean> => {
@@ -119,25 +134,22 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
           body: JSON.stringify(body),
         });
         const valid = res.valid === true;
-        setLicenseError(valid ? "" : "License invalid or inactive.");
+        if (res.valid === false) handleRejection("invalid_license");
+        else setLicenseError(valid ? "" : "Could not verify your license. Try again.");
         setLicenseVerified(valid);
         verifiedKeyRef.current = key || "__stored__";
         return valid;
       } catch (err) {
         const reason = (err as Error).message;
-        setLicenseError(
-          reason === "activation_limit"
-            ? "All five installations are in use. Contact support for an activation reset."
-            : reason === "invalid_license"
-              ? "License invalid or inactive. Check your key or recover it on the website."
-              : "Could not verify your license. Check your connection and try again.",
-        );
+        if (!handleRejection(reason)) {
+          setLicenseError("Could not verify your license. Check your connection and try again.");
+        }
         setLicenseVerified(false);
         verifiedKeyRef.current = key || "__stored__";
         return false;
       }
     },
-    [licenseKey, savedKeySet],
+    [licenseKey, savedKeySet, handleRejection],
   );
 
   // Verify saved keys only. Typing a key must never consume an activation.
@@ -370,12 +382,17 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
           await refetchAppInfo();
         }
       } catch (err) {
-        toast.error((err as Error).message);
+        if (!handleRejection((err as Error).message)) toast.error((err as Error).message);
       } finally {
         setInstallingFromSite(false);
       }
     },
-    [ensureLicenseValid, refetchAppInfo, appInfo?.experimental_addon_installed_version],
+    [
+      ensureLicenseValid,
+      handleRejection,
+      refetchAppInfo,
+      appInfo?.experimental_addon_installed_version,
+    ],
   );
 
   const checkForUpdates = useCallback(async () => {
@@ -409,11 +426,11 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
         toast.info("Addon is up to date.");
       }
     } catch (err) {
-      toast.error((err as Error).message);
+      if (!handleRejection((err as Error).message)) toast.error((err as Error).message);
     } finally {
       setCheckingForUpdates(false);
     }
-  }, [ensureLicenseValid, appInfo?.experimental_addon_installed_version]);
+  }, [ensureLicenseValid, handleRejection, appInfo?.experimental_addon_installed_version]);
 
   const uninstallAddon = useCallback(async () => {
     setUninstallingAddon(true);

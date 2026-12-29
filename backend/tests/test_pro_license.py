@@ -70,7 +70,7 @@ def test_only_authoritative_rejections_invalidate_the_active_addon(monkeypatch, 
         status_code = code
 
         def json(self):
-            return {"error": "activation_limit" if code == 403 else "error"}
+            return {"error": "activation_limit" if code == 403 else "invalid_license"}
 
     monkeypatch.setattr(client.requests, "get", lambda *args, **kwargs: Response())
     with pytest.raises(HTTPException) as error:
@@ -109,3 +109,42 @@ def test_frozen_build_does_not_pass_reserved_key_to_previous_wheels(monkeypatch,
     monkeypatch.setattr(settings, "get_experimental_addon_license_key", lambda: "dev")
     monkeypatch.setattr(plugin_loader, "_load_addon_module", lambda _: pytest.fail("loaded wheel"))
     assert not plugin_loader.load_experimental_addon(None)
+
+
+@pytest.mark.parametrize("body", [None, {"error": "access_denied"}, []])
+def test_proxy_denial_does_not_revoke_offline_access(monkeypatch, body):
+    rejected = []
+    monkeypatch.setattr(pro_license, "on_rejected", rejected.append)
+
+    class Response:
+        status_code = 403
+
+        def json(self):
+            if body is None:
+                raise ValueError("proxy HTML")
+            return body
+
+    monkeypatch.setattr(client.requests, "get", lambda *args, **kwargs: Response())
+    with pytest.raises(HTTPException):
+        addon_routes.check_experimental_addon_update()
+    assert not rejected
+
+
+def test_info_reports_same_request_revocation(monkeypatch):
+    monkeypatch.setattr(plugin_loader, "experimental_addon_features", ["json_checker"])
+    monkeypatch.setattr(plugin_loader, "experimental_addon_loaded", True)
+    monkeypatch.setattr(
+        info,
+        "get_java_status",
+        lambda **kwargs: {"ok": True, "message": "", "path": "", "major": 25},
+    )
+
+    def revoke():
+        plugin_loader.experimental_addon_features = []
+        plugin_loader.experimental_addon_loaded = False
+        return {}
+
+    monkeypatch.setattr(info, "_get_experimental_addon_update_snapshot", revoke)
+    snapshot = info.info()
+    assert not snapshot["experimental_addon_loaded"]
+    assert snapshot["experimental_addon_features"] == []
