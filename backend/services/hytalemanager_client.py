@@ -27,9 +27,13 @@ def site_error_to_http(res: requests.Response, key: str | None = None) -> HTTPEx
     if not isinstance(data, dict):
         data = {}
     # A CDN challenge or proxy outage must not revoke an offline grant.
-    if key and pro_license.on_rejected and (
-        (res.status_code == 401 and data.get("error") == "invalid_license")
-        or (res.status_code == 403 and data.get("error") == "activation_limit")
+    if (
+        key
+        and pro_license.on_rejected
+        and (
+            (res.status_code == 401 and data.get("error") == "invalid_license")
+            or (res.status_code == 403 and data.get("error") == "activation_limit")
+        )
     ):
         pro_license.on_rejected(key)
     msg = data.get("error") or data.get("detail") or f"Site request failed (HTTP {res.status_code})"
