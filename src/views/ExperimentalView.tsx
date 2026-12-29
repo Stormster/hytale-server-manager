@@ -26,7 +26,6 @@ const FEATURE_LABELS: Record<string, string> = {
   auto_update: "Server auto-update",
 };
 
-const PATREON_URL = "https://www.patreon.com/c/stormster";
 const LICENSE_URL = "https://hytalemanager.com/license";
 
 export const CUSTOM_COMMANDS_SECTION_ID = "hsm-custom-commands-section";
@@ -69,6 +68,7 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
   } | null>(null);
   /** null = unknown, true/false = result of last verify (for current key). */
   const [licenseVerified, setLicenseVerified] = useState<boolean | null>(null);
+  const [licenseError, setLicenseError] = useState("");
   const verifiedKeyRef = useRef<string>("");
   const updateInstallButtonRef = useRef<HTMLButtonElement | null>(null);
   const flashTimeoutRef = useRef<number | null>(null);
@@ -99,6 +99,7 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
     : null;
 
   const hasLicenseInput = Boolean(licenseKey.trim() || savedKeySet);
+  const canDownload = savedKeySet && !licenseKey.trim() && !verifyingLicense && !installingFromSite;
 
   /** Call verify API and update licenseVerified state. Returns true if valid. */
   const runVerify = useCallback(
@@ -118,10 +119,19 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
           body: JSON.stringify(body),
         });
         const valid = res.valid === true;
+        setLicenseError(valid ? "" : "License invalid or inactive.");
         setLicenseVerified(valid);
         verifiedKeyRef.current = key || "__stored__";
         return valid;
-      } catch {
+      } catch (err) {
+        const reason = (err as Error).message;
+        setLicenseError(
+          reason === "activation_limit"
+            ? "All five installations are in use. Contact support for an activation reset."
+            : reason === "invalid_license"
+              ? "License invalid or inactive. Check your key or recover it on the website."
+              : "Could not verify your license. Check your connection and try again.",
+        );
         setLicenseVerified(false);
         verifiedKeyRef.current = key || "__stored__";
         return false;
@@ -130,27 +140,17 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
     [licenseKey, savedKeySet],
   );
 
-  /** Auto-verify on startup when a saved key exists, or when the user enters a new key. */
+  // Verify saved keys only. Typing a key must never consume an activation.
   useEffect(() => {
-    const key = licenseKey.trim();
-    if (!key && !savedKeySet) {
+    if (licenseKey.trim() || !savedKeySet) {
       setLicenseVerified(null);
       verifiedKeyRef.current = "";
       return;
     }
-    const verifyToken = key || "__stored__";
-    if (verifiedKeyRef.current === verifyToken) return;
-    setLicenseVerified(null);
+    if (verifiedKeyRef.current === "__stored__") return;
     setVerifyingLicense(true);
-    runVerify(key || undefined).finally(() => setVerifyingLicense(false));
+    runVerify().finally(() => setVerifyingLicense(false));
   }, [licenseKey, savedKeySet, runVerify]);
-
-  /** When user changes the key in the input, clear verified state until they save or we re-run. */
-  useEffect(() => {
-    const key = licenseKey.trim();
-    const verifyToken = key || (savedKeySet ? "__stored__" : "");
-    if (verifyToken && verifyToken !== verifiedKeyRef.current) setLicenseVerified(null);
-  }, [licenseKey, savedKeySet]);
 
   useEffect(() => {
     if (scrollToSection !== "custom-commands" || !onScrollDone) return;
@@ -245,20 +245,22 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
   }, []);
   const onDragLeave = useCallback(() => setDragOver(false), []);
 
-  const saveLicense = () => {
+  const saveLicense = async () => {
     const key = licenseKey.trim();
     if (!key) {
       toast.error("Enter a license key to save.");
       return;
     }
+    setVerifyingLicense(true);
+    const valid = await runVerify(key);
+    setVerifyingLicense(false);
+    if (!valid) return;
     updateSettings.mutate(
       { experimental_addon_license_key: key },
       {
         onSuccess: () => {
+          verifiedKeyRef.current = "__stored__";
           setLicenseKey("");
-          toast.success("License key saved.");
-          setVerifyingLicense(true);
-          runVerify(key).finally(() => setVerifyingLicense(false));
         },
       },
     );
@@ -288,7 +290,6 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
     try {
       const valid = await runVerify(key || undefined);
       if (valid) toast.success("License key is valid.");
-      else toast.error("License key is invalid or inactive.");
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
@@ -296,23 +297,26 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
     }
   }, [licenseKey, savedKeySet, runVerify]);
 
-  /** Verify license first; return false if invalid or missing. */
+  /** Verify the saved license before downloading. */
   const ensureLicenseValid = useCallback(async (): Promise<boolean> => {
     const key = licenseKey.trim();
     if (!key && !savedKeySet) {
       toast.error("Enter your license key first.");
       return false;
     }
-    const verifyToken = key || "__stored__";
-    if (licenseVerified === false) {
-      toast.error("License key is invalid. Save a valid key and try again.");
+    if (key) {
+      toast.error("Save the key before continuing.");
       return false;
     }
-    if (licenseVerified === true && verifiedKeyRef.current === verifyToken) return true;
+    if (licenseVerified === false) {
+      toast.error("Verify your license before continuing.");
+      return false;
+    }
+    if (licenseVerified === true && verifiedKeyRef.current === "__stored__") return true;
     setVerifyingLicense(true);
     try {
       const valid = await runVerify(key || undefined);
-      if (!valid) toast.error("License key is invalid or inactive.");
+
       return valid;
     } finally {
       setVerifyingLicense(false);
@@ -322,17 +326,14 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
   const installFromSite = useCallback(
     async (options?: { forceReinstall?: boolean }) => {
       if (!(await ensureLicenseValid())) return;
-      const key = licenseKey.trim();
       const force = Boolean(options?.forceReinstall);
       const diskV = (appInfo?.experimental_addon_installed_version ?? "").trim();
       setInstallingFromSite(true);
       try {
         const body: {
-          license_key?: string;
           current_version?: string;
           force_reinstall?: boolean;
         } = {};
-        if (key) body.license_key = key;
         if (force) body.force_reinstall = true;
         else if (diskV) body.current_version = diskV;
 
@@ -374,13 +375,7 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
         setInstallingFromSite(false);
       }
     },
-    [
-      licenseKey,
-      savedKeySet,
-      ensureLicenseValid,
-      refetchAppInfo,
-      appInfo?.experimental_addon_installed_version,
-    ],
+    [ensureLicenseValid, refetchAppInfo, appInfo?.experimental_addon_installed_version],
   );
 
   const checkForUpdates = useCallback(async () => {
@@ -388,9 +383,7 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
     const diskV = (appInfo?.experimental_addon_installed_version ?? "").trim();
     setCheckingForUpdates(true);
     try {
-      const body: { license_key?: string; current_version?: string } = {};
-      const key = licenseKey.trim();
-      if (key) body.license_key = key;
+      const body: { current_version?: string } = {};
       if (diskV) body.current_version = diskV;
       const res = await api<{
         ok: boolean;
@@ -420,7 +413,7 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
     } finally {
       setCheckingForUpdates(false);
     }
-  }, [licenseKey, savedKeySet, ensureLicenseValid, appInfo?.experimental_addon_installed_version]);
+  }, [ensureLicenseValid, appInfo?.experimental_addon_installed_version]);
 
   const uninstallAddon = useCallback(async () => {
     setUninstallingAddon(true);
@@ -448,7 +441,13 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
         ? null
         : `Up to date${updateStatus.latest_version ? ` (latest v${updateStatus.latest_version})` : ""}`
     : null;
-  const showRestartRequired = updateStatus?.reason === "restart_required";
+  const showRestartRequired =
+    updateStatus?.reason === "restart_required" ||
+    (addonInstalled &&
+      !hasFeatures &&
+      savedKeySet &&
+      !licenseKey.trim() &&
+      licenseVerified === true);
 
   const licenseStatusLine = !hasLicenseInput ? null : verifyingLicense ? (
     <p className="text-xs text-muted-foreground">Verifying license…</p>
@@ -458,27 +457,24 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
       License verified
     </p>
   ) : licenseVerified === false ? (
-    <p className="flex items-center gap-1 text-xs text-status-crashed">
+    <p role="alert" className="flex items-center gap-1 text-xs text-status-crashed">
       <XCircle className="h-3.5 w-3.5 shrink-0" />
-      License invalid or inactive
+      {licenseError}
     </p>
   ) : null;
 
   const licensePlaceholder =
     savedKeySet && !licenseKey.trim()
       ? savedKeyPreview
-        ? `Saved (${savedKeyPreview}) — enter a new key to replace`
-        : "License key saved — enter a new key to replace"
-      : "Paste your license key from hytalemanager.com";
+        ? `Saved (${savedKeyPreview})`
+        : "License key saved"
+      : "Paste your license key";
 
   return (
     <div className="flex h-full flex-col">
       <div className="flex-1 overflow-y-auto">
         <div className="page-wrap space-y-4 px-6 py-5">
-          <PageHeader
-            title="Experimental"
-            subtitle="Unlock extra features with the Experimental addon."
-          />
+          <PageHeader title="Pro" subtitle="Manage your Hytale Manager Pro license and addon." />
 
           <div
             className={cn("grid items-start gap-4", addonUsable && hasFeatures && "xl:grid-cols-2")}
@@ -489,61 +485,34 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
                 addonUsable && hasFeatures ? "space-y-4" : "grid items-start gap-4 xl:grid-cols-2",
               )}
             >
-              {/* Support CTA / thank-you */}
               <Card>
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    {hasFeatures ? "Thank you for supporting" : "Get the Experimental addon"}
+                  <CardTitle className="text-base">
+                    {hasFeatures ? "Hytale Manager Pro" : "Get Pro"}
                   </CardTitle>
                   <p className="text-sm text-muted-foreground">
                     {hasFeatures
-                      ? "Your support helps keep development going. If you run into any problems with the addon or have feedback, please report issues on Patreon."
-                      : "JSON Checker, Custom Console Commands, server auto-update, and more."}
+                      ? "Your license covers this installation and all servers you manage here."
+                      : "Schedule server updates, check JSON files and save custom console commands."}
                   </p>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   {!hasFeatures && (
-                    <ol className="space-y-2 text-sm text-muted-foreground list-inside list-decimal">
-                      <li>
-                        <span className="text-foreground font-medium">Join Patreon</span> to become
-                        a supporter
-                      </li>
-                      <li>
-                        <span className="text-foreground font-medium">Connect your account</span> at
-                        hytalemanager.com/license and copy your key
-                      </li>
-                      <li>
-                        <span className="text-foreground font-medium">Paste the key below</span> and
-                        install the addon
-                      </li>
+                    <ol className="list-inside list-decimal space-y-2 text-sm text-muted-foreground">
+                      <li>Get your license key on the website.</li>
+                      <li>Paste the key here and select Save.</li>
+                      <li>Download the addon and restart the manager.</li>
                     </ol>
                   )}
-                  <div className="flex flex-wrap gap-2">
-                    {!hasFeatures && (
-                      <a
-                        href={LICENSE_URL}
-                        target="_blank"
-                        rel="noreferrer"
-                        className={buttonVariants({ variant: "default" })}
-                      >
-                        <ExternalLink className="h-4 w-4" />
-                        Get your license key
-                      </a>
-                    )}
-                    <a
-                      href={PATREON_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      className={
-                        hasFeatures
-                          ? buttonVariants({ variant: "default" })
-                          : buttonVariants({ variant: "outline" })
-                      }
-                    >
-                      <ExternalLink className="h-4 w-4" />
-                      {hasFeatures ? "Report issues on Patreon" : "Join Patreon"}
-                    </a>
-                  </div>
+                  <a
+                    href={LICENSE_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={buttonVariants({ variant: hasFeatures ? "outline" : "default" })}
+                  >
+                    <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                    {hasFeatures ? "Recover license" : "Buy Pro or recover a key"}
+                  </a>
                 </CardContent>
               </Card>
 
@@ -561,11 +530,11 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
                     : licenseVerified === true
                       ? "Valid"
                       : licenseVerified === false
-                        ? "Invalid"
+                        ? "Unverified"
                         : "—";
 
                 return (
-                  <Card>
+                  <Card className="min-w-0">
                     <CardHeader>
                       <CardTitle className="text-base">Addon & license</CardTitle>
                       <p className="text-sm text-muted-foreground">
@@ -582,7 +551,7 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
                             >
                               hytalemanager.com/license
                             </a>
-                            , then download and install.
+                            , save it and install the addon.
                           </>
                         )}
                       </p>
@@ -611,18 +580,21 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
 
                       <div className="space-y-2">
                         <Label htmlFor="experimental-license">License key</Label>
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap gap-2">
                           <Input
                             id="experimental-license"
                             type="password"
+                            disabled={verifyingLicense || updateSettings.isPending}
                             placeholder={licensePlaceholder}
                             value={licenseKey}
                             onChange={(e) => setLicenseKey(e.target.value)}
-                            className="font-mono text-sm"
+                            className="min-w-32 flex-1 font-mono text-sm"
                           />
                           <Button
                             onClick={saveLicense}
-                            disabled={updateSettings.isPending || !licenseKey.trim()}
+                            disabled={
+                              verifyingLicense || updateSettings.isPending || !licenseKey.trim()
+                            }
                           >
                             Save
                           </Button>
@@ -630,7 +602,7 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
                             <Button
                               variant="outline"
                               onClick={clearLicense}
-                              disabled={updateSettings.isPending}
+                              disabled={updateSettings.isPending || verifyingLicense}
                             >
                               Remove
                             </Button>
@@ -640,7 +612,7 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
                       </div>
 
                       <div className="flex flex-wrap gap-2">
-                        {licenseVerified === false && (
+                        {licenseVerified === false && !licenseKey.trim() && (
                           <Button
                             variant="outline"
                             onClick={verifyLicense}
@@ -650,10 +622,7 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
                           </Button>
                         )}
                         {!addonActive ? (
-                          <Button
-                            onClick={() => void installFromSite()}
-                            disabled={installingFromSite || verifyingLicense || !hasLicenseInput}
-                          >
+                          <Button onClick={() => void installFromSite()} disabled={!canDownload}>
                             {installingFromSite ? "Downloading..." : "Download & install addon"}
                           </Button>
                         ) : (
@@ -661,12 +630,7 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
                             <Button
                               variant="outline"
                               onClick={checkForUpdates}
-                              disabled={
-                                checkingForUpdates ||
-                                installingFromSite ||
-                                verifyingLicense ||
-                                !hasLicenseInput
-                              }
+                              disabled={checkingForUpdates || !canDownload}
                             >
                               {checkingForUpdates ? "Checking..." : "Check for updates"}
                             </Button>
@@ -674,9 +638,7 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
                               <Button
                                 ref={updateInstallButtonRef}
                                 onClick={() => void installFromSite()}
-                                disabled={
-                                  installingFromSite || verifyingLicense || !hasLicenseInput
-                                }
+                                disabled={!canDownload}
                                 className={
                                   highlightUpdateInstall ? ACTION_HIGHLIGHT_CLASS : undefined
                                 }
@@ -690,9 +652,7 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
                               <Button
                                 variant="outline"
                                 onClick={() => void installFromSite({ forceReinstall: true })}
-                                disabled={
-                                  installingFromSite || verifyingLicense || !hasLicenseInput
-                                }
+                                disabled={!canDownload}
                                 title="Re-download the latest addon from the site. Use if the install looks corrupted."
                               >
                                 {installingFromSite ? "Downloading..." : "Reinstall addon"}
@@ -717,7 +677,7 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
                       {showRestartRequired && (
                         <div className="flex flex-wrap items-center gap-2">
                           <p className="text-xs text-muted-foreground">
-                            Updated successfully. Restart required.
+                            Restart the manager to load Pro.
                           </p>
                           <Button
                             size="sm"
@@ -812,7 +772,7 @@ export function ExperimentalView({ scrollToSection, onScrollDone }: Experimental
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-base">
                       <CheckCircle2 className="h-4 w-4 text-status-running" aria-hidden="true" />
-                      Experimental addon active
+                      Pro addon active
                     </CardTitle>
                     <p className="text-sm text-muted-foreground">
                       Toggle individual features below. All are on by default.

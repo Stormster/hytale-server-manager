@@ -334,7 +334,10 @@ def update_settings(body: UpdateSettingsRequest):
         os.makedirs(path, exist_ok=True)
         settings.set_root_dir(path)
     if body.experimental_addon_license_key is not None:
+        from api.info import invalidate_experimental_addon_update_cache
+
         settings.set_experimental_addon_license_key(body.experimental_addon_license_key)
+        invalidate_experimental_addon_update_cache()
     if body.experimental_addon_feature_flags is not None:
         settings.set_experimental_addon_feature_flags(body.experimental_addon_feature_flags)
     app_flags = {

@@ -4,7 +4,6 @@
 
 [![Download Latest Release](https://raw.githubusercontent.com/Stormster/hytale-server-manager/badges/download.svg)](https://github.com/Stormster/hytale-server-manager/releases/latest)
 [![Installs](https://raw.githubusercontent.com/Stormster/hytale-server-manager/badges/installs.svg)](https://github.com/Stormster/hytale-server-manager/releases)
-[![Support on Patreon](https://raw.githubusercontent.com/Stormster/hytale-server-manager/badges/patreon.svg)](https://www.patreon.com/c/stormster)
 
 **Run and manage Hytale dedicated servers from your desktop.**<br>
 Multiple instances, a live console, backups, mods, and port forwarding in one window.
@@ -51,11 +50,11 @@ Multiple instances, a live console, backups, mods, and port forwarding in one wi
 
 </details>
 
-## Experimental addon
+## Hytale Manager Pro
 
-Patreon supporters get an optional addon that layers extra features on top of the base app, each one toggleable. Link your Patreon at [hytalemanager.com/license](https://hytalemanager.com/license) to get your key, then paste it into the Experimental tab.
+Pro adds scheduled server updates, a JSON checker and custom console commands. [Get or recover a license](https://hytalemanager.com/license), paste your key into the **Pro** tab, select **Save**, then **Download & install addon** and **Restart**.
 
-The app works fully without it. Nothing here is behind a paywall.
+The base manager remains free. An installation uses a random ID shared by the manager and the addon. After initial online verification, the addon can keep working offline for up to 30 days since the last successful check.
 
 ## Requirements
 

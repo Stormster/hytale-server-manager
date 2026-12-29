@@ -3,7 +3,7 @@ Load Experimental addon from the addons/ folder.
 
 Scans for experimental_addon.whl or experimental_addon.pyz. If present, imports the addon
 and calls register(app, license_key). Experimental addon code is never shipped with the
-public build – Patreon users receive the addon file + license key separately.
+public build. Pro users install the addon separately.
 """
 
 from __future__ import annotations
@@ -209,6 +209,8 @@ def load_experimental_addon(app: FastAPI) -> bool:
             from services import settings
 
             license_key = settings.get_experimental_addon_license_key().strip() or None
+            if license_key == "dev":  # Older wheels accepted this reserved development marker.
+                return False
         except Exception as e:
             print(
                 f"[plugin_loader] Could not read license key from settings: {e}",
@@ -228,5 +230,5 @@ def load_experimental_addon(app: FastAPI) -> bool:
     global experimental_addon_loaded, experimental_addon_features
     features = addon.register(app, license_key=license_key)
     experimental_addon_features = list(features) if features else []
-    experimental_addon_loaded = True
-    return True
+    experimental_addon_loaded = bool(features)
+    return experimental_addon_loaded

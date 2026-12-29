@@ -2,7 +2,7 @@
 Plugin interface for Experimental addon features.
 
 Open core: this file is public. Experimental addon code lives in a separate
-private module (experimental_addon.whl or experimental_addon.pyz) that Patreon users
+private module (experimental_addon.whl or experimental_addon.pyz) that Pro users
 receive via download link + license key.
 """
 

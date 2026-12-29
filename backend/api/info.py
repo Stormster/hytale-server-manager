@@ -80,6 +80,7 @@ def _get_experimental_addon_update_snapshot() -> dict:
         from fastapi import HTTPException
 
         from services.hytalemanager_client import request_site_json
+        from services.pro_license import license_headers
 
         current_v = get_installed_experimental_addon_version() or ""
         try:
@@ -91,7 +92,7 @@ def _get_experimental_addon_update_snapshot() -> dict:
                     "app_version": MANAGER_VERSION,
                     "current_version": current_v,
                 },
-                headers={"x-license-key": key},
+                headers=license_headers(key),
                 timeout=8,
             )
             snapshot["experimental_addon_latest_version"] = data.get("latest_version")

@@ -283,7 +283,7 @@ export function UpdateView({ onNavigate }: UpdateViewProps = {}) {
                 {appInfo?.experimental_addon_installed && (
                   <UpdateRow
                     icon={Sparkles}
-                    title="Experimental addon"
+                    title="Pro addon"
                     status={
                       appInfo.experimental_addon_update_error ? (
                         <UpdateStatus kind="error" text="Update check failed" />
