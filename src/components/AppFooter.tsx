@@ -43,10 +43,10 @@ export function AppFooter({
   );
   const credits = (
     <a
-      href="https://www.patreon.com/c/stormster"
+      href="https://hytalemanager.com/license"
       target="_blank"
       rel="noopener noreferrer"
-      title="Get access to experimental features"
+      title="Get or recover a Pro license"
       className={linkClass}
     >
       Made with <Heart className="h-3 w-3 fill-status-crashed text-status-crashed" /> by Stormster
@@ -63,11 +63,11 @@ export function AppFooter({
           ? "font-semibold text-status-busy hover:text-foreground"
           : "text-muted-foreground hover:text-foreground",
       )}
-      title="Open Experimental"
+      title="Open Pro"
     >
       {addonUpdateAvailable
-        ? `Experimental addon update: v${latestAddon}`
-        : `Experimental addon up to date (v${latestAddon})`}
+        ? `Pro addon update: v${latestAddon}`
+        : `Pro addon up to date (v${latestAddon})`}
     </button>
   ) : null;
   const issues = (

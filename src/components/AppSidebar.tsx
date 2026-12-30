@@ -2,12 +2,12 @@ import {
   Archive,
   Download,
   FileText,
-  FlaskConical,
   Globe,
   LayoutDashboard,
   Package,
   Shield,
   SlidersHorizontal,
+  Sparkles,
   Terminal,
 } from "lucide-react";
 import { AppFooter } from "@/components/AppFooter";
@@ -35,7 +35,7 @@ export const VIEW_LABELS: Record<ViewName, string> = {
   mods: "Mods",
   config: "Configuration",
   "port-forwarding": "Port Forwarding",
-  experimental: "Experimental",
+  experimental: "Pro",
   remote: "Remote",
   settings: "Settings",
 };
@@ -72,7 +72,7 @@ const topNav: NavGroup[] = [
 
 const bottomNav: NavItem[] = [
   { name: "remote", icon: Globe },
-  { name: "experimental", icon: FlaskConical },
+  { name: "experimental", icon: Sparkles },
   { name: "settings", icon: SlidersHorizontal },
 ];
 

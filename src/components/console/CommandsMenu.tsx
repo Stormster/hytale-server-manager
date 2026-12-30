@@ -240,7 +240,7 @@ export function CommandsMenu({
                   setOpen(false);
                 }}
                 className="mx-2 mt-0.5 mb-1 flex w-[calc(100%-0.5rem)] items-center justify-center gap-1.5 rounded-md border border-dashed py-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-                title="Open Experimental → Custom console commands to add or edit"
+                title="Open Pro → Custom console commands to add or edit"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Add New

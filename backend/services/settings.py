@@ -260,11 +260,11 @@ def set_instance_port(instance_name: str, game_port: int, webserver_port: int) -
     _save(s)
 
 
-# -- Experimental addon / Patreon license ------------------------------------
+# -- Pro addon license ------------------------------------
 
 
 def get_experimental_addon_license_key() -> str:
-    """Return the Experimental addon license key (from Patreon), or empty string.
+    """Return the Pro addon license key, or empty string.
     When HSM_DEV_ADDON is set (tauri:dev:addons), returns HSM_DEV_LICENSE_KEY so the app acts as if licensed.
     Set HSM_DEV_LICENSE_KEY in your environment (e.g. .env) — never commit the key."""
     from plugin_loader import dev_addon_env_value  # lazy: plugin_loader imports this module
@@ -277,10 +277,15 @@ def get_experimental_addon_license_key() -> str:
 
 def set_experimental_addon_license_key(key: str) -> None:
     """Store the Experimental addon license key. Restart app for addon to pick it up."""
+    from services import pro_license
+
     s = load()
+    previous = (s.get("experimental_addon_license_key") or "").strip()
     s["experimental_addon_license_key"] = (key or "").strip()
     s.pop("pro_license_key", None)
     _save(s)
+    if previous and previous != key.strip() and pro_license.on_rejected:
+        pro_license.on_rejected(previous)
 
 
 def get_experimental_addon_feature_flags() -> dict:

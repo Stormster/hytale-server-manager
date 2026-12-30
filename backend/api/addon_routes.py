@@ -26,6 +26,7 @@ from fastapi import Form
 
 from addon_signature import check_addon_signature
 from services.hytalemanager_client import request_site_json
+from services.pro_license import license_headers
 
 ADDON_FILENAME = "experimental_addon.whl"
 ADDON_PLUGIN_ID = "experimental_addon"
@@ -120,7 +121,7 @@ def _check_addon_update(
     data = request_site_json(
         "/api/addon/update/check",
         params=params,
-        headers={"x-license-key": effective_key},
+        headers=license_headers(effective_key),
     )
     return {"ok": True, **data}
 
@@ -136,7 +137,7 @@ def verify_experimental_license_post(
     """
     payload = body or VerifyLicenseBody()
     effective_key = _resolve_license_key(payload.license_key, x_license_key)
-    data = request_site_json("/api/verify-license", params={"key": effective_key})
+    data = request_site_json("/api/verify-license", headers=license_headers(effective_key))
     return {"ok": True, **data}
 
 
@@ -206,7 +207,7 @@ def install_experimental_addon_from_site(body: InstallFromSiteBody):
             "current_version": site_current,
             "app_version": body.app_version or MANAGER_VERSION,
         },
-        headers={"x-license-key": effective_key},
+        headers=license_headers(effective_key),
     )
 
     if not check.get("update_available"):
